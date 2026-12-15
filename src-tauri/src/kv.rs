@@ -79,3 +79,15 @@ pub fn kv_set(app: AppHandle, kv: State<'_, Kv>, key: String, value: Value) {
     }
     let _ = app.emit("kv-changed", Change { key, value });
 }
+
+/// Delete every stored key (settings, to-dos, Gemini key, calendar links, shelf).
+/// The file is removed too; the next kv_set recreates it.
+#[tauri::command]
+pub fn kv_clear(app: AppHandle, kv: State<'_, Kv>) {
+    if let Ok(mut map) = kv.data.lock() {
+        map.clear();
+    }
+    let _ = fs::remove_file(&kv.path);
+    let _ = fs::remove_file(kv.path.with_extension("json.tmp"));
+    let _ = app.emit("kv-cleared", ());
+}

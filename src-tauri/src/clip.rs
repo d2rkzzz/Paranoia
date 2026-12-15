@@ -276,6 +276,19 @@ pub fn clip_clear(app: AppHandle, store: State<'_, ClipStore>) {
     let _ = app.emit("clipboard-changed", ());
 }
 
+/// Delete all clipboard history, pinned items included (delete-all-data).
+#[tauri::command]
+pub fn clip_clear_all(app: AppHandle, store: State<'_, ClipStore>) {
+    if let Ok(mut items) = store.items.lock() {
+        for it in items.iter().filter(|x| x.kind == "image") {
+            let _ = fs::remove_file(&it.image);
+        }
+        items.clear();
+        store.save(&items);
+    }
+    let _ = app.emit("clipboard-changed", ());
+}
+
 #[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
     // Text copied from Paranoia itself (answers, translations) is recorded in history

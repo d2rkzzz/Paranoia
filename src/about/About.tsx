@@ -23,6 +23,15 @@ function Row({ label, value, onClick, badge }: { label: string; value: string; o
 
 export function About() {
   const [whatsNew, setWhatsNew] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  const deleteAll = async () => {
+    await invoke("kv_clear");
+    await invoke("clip_clear_all");
+    try { localStorage.clear(); } catch { /* cache only */ }
+    setConfirmDelete(false);
+    setDeleted(true);
+  };
   return (
     <div className="about-page">
       <div className="about-hero">
@@ -56,6 +65,7 @@ export function About() {
         <Row label="Lyrics" value="LRCLIB" onClick={() => open("https://lrclib.net")} />
         <Row label="Weather" value="Open-Meteo" onClick={() => open("https://open-meteo.com")} />
         <Row label="Prayer times" value="Aladhan" onClick={() => open("https://aladhan.com")} />
+        <Row label="Privacy policy" value="PRIVACY.md" onClick={() => open("https://github.com/d2rkzzz/Paranoia/blob/main/PRIVACY.md")} />
         <Row label="Made by" value="d2rkzzz" />
       </div>
 
@@ -70,7 +80,27 @@ export function About() {
       </ul>
       <div className="row" style={{ marginTop: 18 }}>
         <button className="btn" onClick={() => invoke("quit")}>Exit Paranoia</button>
+        {!confirmDelete && !deleted && (
+          <button className="btn" onClick={() => setConfirmDelete(true)}>Delete all my data</button>
+        )}
+        {confirmDelete && (
+          <>
+            <button className="btn" onClick={() => void deleteAll()}>Yes, delete everything</button>
+            <button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button>
+          </>
+        )}
       </div>
+      {confirmDelete && (
+        <p className="faint" style={{ marginTop: 8 }}>
+          This deletes your settings, to-dos, clipboard history, shelf, calendar links and
+          Gemini key from this PC. It cannot be undone.
+        </p>
+      )}
+      {deleted && (
+        <p className="faint" style={{ marginTop: 8 }}>
+          Done. Restart Paranoia to start fresh.
+        </p>
+      )}
     </div>
   );
 }

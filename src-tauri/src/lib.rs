@@ -724,6 +724,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             kv::kv_get,
             kv::kv_set,
+            kv::kv_clear,
             notch::notch_set_rects,
             notch::notch_set_pinned,
             notch::notch_set_dragging,
@@ -745,6 +746,7 @@ pub fn run() {
             clip::clip_delete,
             clip::clip_pin,
             clip::clip_clear,
+            clip::clip_clear_all,
             clip::copy_text,
             ocr::ocr_start,
             ocr::ocr_image,

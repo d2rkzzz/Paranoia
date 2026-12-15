@@ -132,6 +132,9 @@ applies live:
   clipboard history and images). Clipboard history is plain text on disk — clear it in
   **Settings → Clipboard & OCR** if you copied something sensitive from an app that doesn't
   mark it private.
+- Full details, including how to delete everything, are in [PRIVACY.md](PRIVACY.md).
+  Settings → About → "Delete all my data" wipes settings, to-dos, clipboard history,
+  shelf, calendar links and your Gemini key from this PC.
 - Network calls go only to the free services you actually use: `lrclib.net`,
   `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `api.aladhan.com`,
   `open.er-api.com`, `generativelanguage.googleapis.com` (only with your key), and your own
