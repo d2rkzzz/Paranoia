@@ -1,0 +1,789 @@
+mod alarm;
+mod clip;
+mod kv;
+mod media;
+mod notch;
+mod ocr;
+mod shelf;
+mod sys;
+mod sysmon;
+
+use tauri::{
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Listener, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+fn toggle_ask(app: &AppHandle, mode: &str) {
+    // Ask window is created lazily on first open: a hidden 760x560 WebView
+    // created up front cost a whole renderer process + GPU surface forever
+    // for a window most sessions never open. Mode rides in the URL hash so
+    // the first paint is already Ask/Translate; later opens use ask-open.
+    if app.get_webview_window("ask").is_none() {
+        let app2 = app.clone();
+        let mode2 = if mode == "toggle" { "ask".to_string() } else { mode.to_string() };
+        std::thread::spawn(move || {
+            let built = WebviewWindowBuilder::new(&app2, "ask", WebviewUrl::App(format!("index.html#{mode2}").into()))
+                .title("Ask Paranoia")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .resizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(true)
+                .inner_size(760.0, 560.0)
+                .build();
+            if let Ok(w) = built {
+                notch::make_tool_window(&w);
+                if let Ok(pos) = app2.cursor_position() {
+                    if let Ok(Some(m)) = w.monitor_from_point(pos.x, pos.y) {
+                        let size = w.outer_size().unwrap_or_default();
+                        let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
+                        let y = m.position().y + (m.size().height as f64 * 0.22) as i32;
+                        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+                    }
+                }
+                let _ = w.set_focus();
+            }
+        });
+        return;
+    }
+    let Some(w) = app.get_webview_window("ask") else { return };
+    let visible = w.is_visible().unwrap_or(false);
+    let focused = w.is_focused().unwrap_or(false);
+    if visible && focused && mode == "toggle" {
+        let _ = w.hide();
+        return;
+    }
+    // Center on the monitor that has the cursor, a little above the middle.
+    if let Ok(pos) = app.cursor_position() {
+        if let Ok(Some(m)) = w.monitor_from_point(pos.x, pos.y) {
+            let size = w.outer_size().unwrap_or_default();
+            let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
+            let y = m.position().y + (m.size().height as f64 * 0.22) as i32;
+            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+    let _ = w.show();
+    let _ = w.set_focus();
+    let _ = app.emit_to("ask", "ask-open", if mode == "toggle" { "ask" } else { mode }.to_string());
+}
+
+#[tauri::command]
+fn ask_open(app: AppHandle, mode: String) {
+    toggle_ask(&app, &mode);
+}
+
+#[tauri::command]
+fn ask_hide(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("ask") {
+        let _ = w.hide();
+    }
+}
+
+#[tauri::command]
+fn panel_open(app: AppHandle, tab: String) {
+    notch::open_panel(&app, &tab);
+}
+
+/// Which global hotkeys are active: (action, keys). Keys is empty when every choice was taken.
+#[derive(Default)]
+pub struct Hotkeys(pub std::sync::Mutex<Vec<(String, String)>>);
+
+#[tauri::command]
+fn hotkeys(state: tauri::State<'_, Hotkeys>) -> Vec<(String, String)> {
+    state.0.lock().map(|v| v.clone()).unwrap_or_default()
+}
+
+/// Currently registered shortcuts mapped to their action, so the global
+/// shortcut handler can dispatch by the live mapping instead of fixed combos.
+#[derive(Default)]
+pub struct ShortcutMap(pub std::sync::Mutex<Vec<(Shortcut, String)>>);
+
+/// (action, default combo). The defaults are exactly the combos Paranoia
+/// shipped with; a custom combo from settings replaces the default for that
+/// action, with the default (and its old fallbacks) as backup if the custom
+/// combo is invalid or already taken by another app.
+const SHORTCUT_ACTIONS: [(&str, &str); 10] = [
+    ("ask", "Ctrl+Alt+Space"),
+    ("ocr", "Ctrl+Alt+O"),
+    ("clipboard", "Ctrl+Alt+V"),
+    ("panel", "Ctrl+Alt+D"),
+    ("hide", "Ctrl+Alt+H"),
+    ("mic", "Ctrl+Alt+M"),
+    ("mute", "Ctrl+Alt+Shift+M"),
+    ("shelf", "Ctrl+Alt+S"),
+    ("calendar", "Ctrl+Alt+C"),
+    ("tasks", "Ctrl+Alt+T"),
+];
+
+/// Default combo plus the pre-existing fallbacks for an action, in order.
+fn fallback_choices(action: &str) -> Vec<(Shortcut, String)> {
+    let ca = Some(Modifiers::CONTROL | Modifiers::ALT);
+    let cs = Some(Modifiers::CONTROL | Modifiers::SHIFT);
+    let als = Some(Modifiers::ALT | Modifiers::SHIFT);
+    match action {
+        "ask" => vec![
+            (Shortcut::new(ca, Code::Space), "Ctrl+Alt+Space".to_string()),
+            (Shortcut::new(cs, Code::Space), "Ctrl+Shift+Space".to_string()),
+            (Shortcut::new(als, Code::Space), "Alt+Shift+Space".to_string()),
+        ],
+        "ocr" => vec![
+            (Shortcut::new(ca, Code::KeyO), "Ctrl+Alt+O".to_string()),
+            (Shortcut::new(cs, Code::KeyO), "Ctrl+Shift+O".to_string()),
+        ],
+        "clipboard" => vec![
+            (Shortcut::new(ca, Code::KeyV), "Ctrl+Alt+V".to_string()),
+            (Shortcut::new(cs, Code::KeyV), "Ctrl+Shift+V".to_string()),
+        ],
+        "panel" => vec![
+            (Shortcut::new(ca, Code::KeyD), "Ctrl+Alt+D".to_string()),
+            (Shortcut::new(cs, Code::KeyD), "Ctrl+Shift+D".to_string()),
+        ],
+        "hide" => vec![
+            (Shortcut::new(ca, Code::KeyH), "Ctrl+Alt+H".to_string()),
+            (Shortcut::new(cs, Code::KeyH), "Ctrl+Shift+H".to_string()),
+        ],
+        "mic" => vec![
+            (Shortcut::new(ca, Code::KeyM), "Ctrl+Alt+M".to_string()),
+            (Shortcut::new(cs, Code::KeyM), "Ctrl+Shift+M".to_string()),
+        ],
+        "mute" => vec![(
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::KeyM),
+            "Ctrl+Alt+Shift+M".to_string(),
+        )],
+        "shelf" => vec![(Shortcut::new(ca, Code::KeyS), "Ctrl+Alt+S".to_string())],
+        "calendar" => vec![(Shortcut::new(ca, Code::KeyC), "Ctrl+Alt+C".to_string())],
+        "tasks" => vec![(Shortcut::new(ca, Code::KeyT), "Ctrl+Alt+T".to_string())],
+        _ => Vec::new(),
+    }
+}
+
+/// Parse e.g. "Ctrl+Alt+Space" into a Shortcut plus its canonical label
+/// ("Ctrl+Alt+Space"). Returns None for anything unrecognized.
+fn parse_shortcut(s: &str) -> Option<(Shortcut, String)> {
+    let parts: Vec<&str> = s.split('+').map(|p| p.trim()).collect();
+    if parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    let (key_part, mod_parts) = parts.split_last()?;
+    let key_part = *key_part;
+
+    let mut mods: Option<Modifiers> = None;
+    let (mut ctrl, mut alt, mut shift, mut meta) = (false, false, false, false);
+    for part in mod_parts {
+        let bit = match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => {
+                ctrl = true;
+                Modifiers::CONTROL
+            }
+            "alt" => {
+                alt = true;
+                Modifiers::ALT
+            }
+            "shift" => {
+                shift = true;
+                Modifiers::SHIFT
+            }
+            "super" | "win" | "windows" | "meta" | "cmd" | "command" => {
+                meta = true;
+                Modifiers::SUPER
+            }
+            _ => return None,
+        };
+        mods = Some(match mods {
+            Some(m) => m | bit,
+            None => bit,
+        });
+    }
+
+    // Symbol keys first: normalizing below would strip some of them.
+    let symbol = match key_part {
+        "-" => Some((Code::Minus, "Minus")),
+        "=" => Some((Code::Equal, "Equal")),
+        "," => Some((Code::Comma, "Comma")),
+        "." => Some((Code::Period, "Period")),
+        "/" => Some((Code::Slash, "Slash")),
+        "\\" => Some((Code::Backslash, "Backslash")),
+        ";" => Some((Code::Semicolon, "Semicolon")),
+        "'" => Some((Code::Quote, "Quote")),
+        "[" => Some((Code::BracketLeft, "BracketLeft")),
+        "]" => Some((Code::BracketRight, "BracketRight")),
+        "`" => Some((Code::Backquote, "Backquote")),
+        _ => None,
+    };
+    let (code, key_label): (Code, String) = if let Some((c, label)) = symbol {
+        (c, label.to_string())
+    } else {
+        let norm: String = key_part
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '_' && *c != '-')
+            .collect::<String>()
+            .to_ascii_uppercase();
+        let (c, label): (Code, &str) = match norm.as_str() {
+            "A" | "KEYA" => (Code::KeyA, "A"),
+            "B" | "KEYB" => (Code::KeyB, "B"),
+            "C" | "KEYC" => (Code::KeyC, "C"),
+            "D" | "KEYD" => (Code::KeyD, "D"),
+            "E" | "KEYE" => (Code::KeyE, "E"),
+            "F" | "KEYF" => (Code::KeyF, "F"),
+            "G" | "KEYG" => (Code::KeyG, "G"),
+            "H" | "KEYH" => (Code::KeyH, "H"),
+            "I" | "KEYI" => (Code::KeyI, "I"),
+            "J" | "KEYJ" => (Code::KeyJ, "J"),
+            "K" | "KEYK" => (Code::KeyK, "K"),
+            "L" | "KEYL" => (Code::KeyL, "L"),
+            "M" | "KEYM" => (Code::KeyM, "M"),
+            "N" | "KEYN" => (Code::KeyN, "N"),
+            "O" | "KEYO" => (Code::KeyO, "O"),
+            "P" | "KEYP" => (Code::KeyP, "P"),
+            "Q" | "KEYQ" => (Code::KeyQ, "Q"),
+            "R" | "KEYR" => (Code::KeyR, "R"),
+            "S" | "KEYS" => (Code::KeyS, "S"),
+            "T" | "KEYT" => (Code::KeyT, "T"),
+            "U" | "KEYU" => (Code::KeyU, "U"),
+            "V" | "KEYV" => (Code::KeyV, "V"),
+            "W" | "KEYW" => (Code::KeyW, "W"),
+            "X" | "KEYX" => (Code::KeyX, "X"),
+            "Y" | "KEYY" => (Code::KeyY, "Y"),
+            "Z" | "KEYZ" => (Code::KeyZ, "Z"),
+            "0" | "DIGIT0" => (Code::Digit0, "0"),
+            "1" | "DIGIT1" => (Code::Digit1, "1"),
+            "2" | "DIGIT2" => (Code::Digit2, "2"),
+            "3" | "DIGIT3" => (Code::Digit3, "3"),
+            "4" | "DIGIT4" => (Code::Digit4, "4"),
+            "5" | "DIGIT5" => (Code::Digit5, "5"),
+            "6" | "DIGIT6" => (Code::Digit6, "6"),
+            "7" | "DIGIT7" => (Code::Digit7, "7"),
+            "8" | "DIGIT8" => (Code::Digit8, "8"),
+            "9" | "DIGIT9" => (Code::Digit9, "9"),
+            "SPACE" | "SPACEBAR" => (Code::Space, "Space"),
+            "F1" => (Code::F1, "F1"),
+            "F2" => (Code::F2, "F2"),
+            "F3" => (Code::F3, "F3"),
+            "F4" => (Code::F4, "F4"),
+            "F5" => (Code::F5, "F5"),
+            "F6" => (Code::F6, "F6"),
+            "F7" => (Code::F7, "F7"),
+            "F8" => (Code::F8, "F8"),
+            "F9" => (Code::F9, "F9"),
+            "F10" => (Code::F10, "F10"),
+            "F11" => (Code::F11, "F11"),
+            "F12" => (Code::F12, "F12"),
+            "ENTER" | "RETURN" => (Code::Enter, "Enter"),
+            "ESCAPE" | "ESC" => (Code::Escape, "Escape"),
+            "TAB" => (Code::Tab, "Tab"),
+            "BACKSPACE" => (Code::Backspace, "Backspace"),
+            "DELETE" | "DEL" => (Code::Delete, "Delete"),
+            "INSERT" | "INS" => (Code::Insert, "Insert"),
+            "HOME" => (Code::Home, "Home"),
+            "END" => (Code::End, "End"),
+            "PAGEUP" | "PGUP" => (Code::PageUp, "PageUp"),
+            "PAGEDOWN" | "PGDN" => (Code::PageDown, "PageDown"),
+            "ARROWUP" | "UP" => (Code::ArrowUp, "ArrowUp"),
+            "ARROWDOWN" | "DOWN" => (Code::ArrowDown, "ArrowDown"),
+            "ARROWLEFT" | "LEFT" => (Code::ArrowLeft, "ArrowLeft"),
+            "ARROWRIGHT" | "RIGHT" => (Code::ArrowRight, "ArrowRight"),
+            "MINUS" => (Code::Minus, "Minus"),
+            "EQUAL" | "EQUALS" => (Code::Equal, "Equal"),
+            "COMMA" => (Code::Comma, "Comma"),
+            "PERIOD" | "DOT" => (Code::Period, "Period"),
+            "SLASH" => (Code::Slash, "Slash"),
+            "BACKSLASH" => (Code::Backslash, "Backslash"),
+            "SEMICOLON" => (Code::Semicolon, "Semicolon"),
+            "QUOTE" | "APOSTROPHE" => (Code::Quote, "Quote"),
+            "BRACKETLEFT" | "LEFTBRACKET" => (Code::BracketLeft, "BracketLeft"),
+            "BRACKETRIGHT" | "RIGHTBRACKET" => (Code::BracketRight, "BracketRight"),
+            "BACKQUOTE" | "BACKTICK" | "GRAVE" => (Code::Backquote, "Backquote"),
+            _ => return None,
+        };
+        (c, label.to_string())
+    };
+
+    // A bare key (or Shift+key, which is just typing) must never become a
+    // global shortcut; only F-keys may stand alone.
+    let is_fkey = key_label.len() > 1
+        && key_label.starts_with('F')
+        && key_label[1..].chars().all(|c| c.is_ascii_digit());
+    if !ctrl && !alt && !meta && !is_fkey {
+        return None;
+    }
+
+    let mut label_parts: Vec<String> = Vec::new();
+    if ctrl {
+        label_parts.push("Ctrl".to_string());
+    }
+    if alt {
+        label_parts.push("Alt".to_string());
+    }
+    if shift {
+        label_parts.push("Shift".to_string());
+    }
+    if meta {
+        label_parts.push("Super".to_string());
+    }
+    label_parts.push(key_label);
+    Some((Shortcut::new(mods, code), label_parts.join("+")))
+}
+
+/// (Re)register all global shortcuts from the requested combos. Actions
+/// missing from `requested`, or whose combo is invalid/taken, fall back to
+/// their default and then the old fallback combos. Previously registered
+/// shortcuts are unregistered first. Returns the active (action, keys) list,
+/// keys empty when every choice was taken. Also updates Hotkeys/ShortcutMap.
+fn register_shortcuts(
+    app: &AppHandle,
+    requested: &std::collections::HashMap<String, String>,
+) -> Vec<(String, String)> {
+    let gs = app.global_shortcut();
+
+    // Unregister whatever we registered before (tracked in ShortcutMap).
+    let mut old: Vec<Shortcut> = Vec::new();
+    if let Some(st) = app.try_state::<ShortcutMap>() {
+        if let Ok(mut map) = st.0.lock() {
+            old = map.iter().map(|(sc, _)| sc.clone()).collect();
+            map.clear();
+        }
+    }
+    for sc in old {
+        let _ = gs.unregister(sc);
+    }
+
+    let mut active: Vec<(String, String)> = Vec::new();
+    let mut new_map: Vec<(Shortcut, String)> = Vec::new();
+    for (action, _default) in SHORTCUT_ACTIONS {
+        let mut choices: Vec<(Shortcut, String)> = Vec::new();
+        if let Some(want) = requested.get(action) {
+            match parse_shortcut(want) {
+                Some(parsed) => choices.push(parsed),
+                None => eprintln!("Hotkey {want} for {action} is not a valid combo, using default"),
+            }
+        }
+        for choice in fallback_choices(action) {
+            if !choices.iter().any(|(sc, _)| sc == &choice.0) {
+                choices.push(choice);
+            }
+        }
+        let mut got = String::new();
+        for (sc, label) in choices {
+            // Same combo requested for two actions: first action wins, the
+            // second falls through to its defaults instead of erroring.
+            if new_map.iter().any(|(taken, _)| taken == &sc) {
+                continue;
+            }
+            match gs.register(sc.clone()) {
+                Ok(()) => {
+                    got = label;
+                    new_map.push((sc, action.to_string()));
+                    break;
+                }
+                Err(e) => eprintln!("Hotkey {label} for {action} is taken: {e}"),
+            }
+        }
+        active.push((action.to_string(), got));
+    }
+
+    if let Some(st) = app.try_state::<ShortcutMap>() {
+        if let Ok(mut map) = st.0.lock() {
+            *map = new_map;
+        }
+    }
+    if let Some(st) = app.try_state::<Hotkeys>() {
+        if let Ok(mut h) = st.0.lock() {
+            *h = active.clone();
+        }
+    }
+    active
+}
+
+/// Apply new shortcut combos live. The frontend persists them itself in the
+/// kv "settings" JSON under `shortcuts` (read back on startup); this only
+/// re-registers and returns what actually became active. Note the tray menu
+/// accelerator labels are built once at startup and do not live-update.
+#[tauri::command]
+fn set_shortcuts(
+    app: AppHandle,
+    shortcuts: std::collections::HashMap<String, String>,
+) -> Vec<(String, String)> {
+    register_shortcuts(&app, &shortcuts)
+}
+
+fn key_for(app: &AppHandle, action: &str) -> Option<String> {
+    let st = app.state::<Hotkeys>();
+    let v = st.0.lock().ok()?;
+    v.iter().find(|(a, k)| a == action && !k.is_empty()).map(|(_, k)| k.clone())
+}
+
+
+/// Tray icon: the transparent pill logo only (no squircle tile, unlike the
+/// app/installer icon). Drawn as a 64x64 RGBA bitmap mirroring
+/// assets/tray-icon.svg so no binary asset has to ship; the pill fills the
+/// width and the dots are oversized so both stay readable at 16px.
+fn tray_icon() -> tauri::image::Image<'static> {
+    const S: usize = 64;
+    let mut rgba = vec![0u8; S * S * 4];
+    // Rounded-rect signed distance for the pill (x 3..61, y 17..47, r 15).
+    let pill_sdf = |x: f32, y: f32| -> f32 {
+        let (cx, cy, hx, hy, r) = (32.0f32, 32.0f32, 30.0f32, 21.0f32, 21.0f32);
+        let qx = (x - cx).abs() - (hx - r);
+        let qy = (y - cy).abs() - (hy - r);
+        let ax = qx.max(0.0);
+        let ay = qy.max(0.0);
+        (ax * ax + ay * ay).sqrt() + qx.max(qy).min(0.0) - r
+    };
+    let blend = |px: &mut [u8], c: (f32, f32, f32), a: f32| {
+        let a = a.clamp(0.0, 1.0);
+        for (i, v) in [c.0, c.1, c.2].iter().enumerate() {
+            px[i] = (px[i] as f32 * (1.0 - a) + v * a) as u8;
+        }
+        px[3] = (px[3] as f32 + (255.0 - px[3] as f32) * a) as u8;
+    };
+    for y in 0..S {
+        for x in 0..S {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let px = &mut rgba[(y * S + x) * 4..(y * S + x) * 4 + 4];
+            let d = pill_sdf(fx, fy);
+            if d < 1.0 {
+                // Glass pill body: lighter at the top edge, near-black core.
+                let t = ((fy - 11.0) / 42.0).clamp(0.0, 1.0);
+                let body = (14.0 + 26.0 * (1.0 - t).powi(3), 14.0 + 24.0 * (1.0 - t).powi(3), 18.0 + 30.0 * (1.0 - t).powi(3));
+                blend(px, body, (0.5 - d).clamp(0.0, 1.0));
+                // Rim light on the pill edge.
+                if d > -1.6 {
+                    blend(px, (190.0, 180.0, 220.0), 0.55 * (1.0 - (d + 1.6).abs() / 1.6).clamp(0.0, 1.0));
+                }
+            }
+            // Violet + amber dots, oversized for 16px legibility.
+            for (cx, col, hi) in [
+                (24.0f32, (168.0f32, 85.0f32, 247.0f32), (233.0f32, 213.0f32, 255.0f32)),
+                (40.0f32, (245.0f32, 158.0f32, 11.0f32), (254.0f32, 243.0f32, 199.0f32)),
+            ] {
+                let dd = ((fx - cx).powi(2) + (fy - 32.0).powi(2)).sqrt();
+                if dd < 11.5 {
+                    let shade = (1.0 - dd / 11.5).clamp(0.0, 1.0);
+                    let c = (
+                        col.0 + (hi.0 - col.0) * shade * 0.55,
+                        col.1 + (hi.1 - col.1) * shade * 0.55,
+                        col.2 + (hi.2 - col.2) * shade * 0.55,
+                    );
+                    blend(px, c, (10.5 - dd + 0.5).clamp(0.0, 1.0));
+                }
+            }
+        }
+    }
+    tauri::image::Image::new_owned(rgba, S as u32, S as u32)
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let ask = MenuItem::with_id(app, "ask", "Ask Paranoia", true, key_for(app, "ask").as_deref())?;
+    let translate = MenuItem::with_id(app, "translate", "Translate", true, None::<&str>)?;
+    let ocr = MenuItem::with_id(app, "ocr", "Smart OCR", true, key_for(app, "ocr").as_deref())?;
+    let minimized_on = app
+        .try_state::<kv::Kv>()
+        .and_then(|kv| kv.get("settings"))
+        .and_then(|s| s.get("minimized").and_then(|v| v.as_bool()))
+        .unwrap_or(false);
+    let minimize = CheckMenuItem::with_id(app, "minimize", "Minimize notch", true, minimized_on, None::<&str>)?;
+    let hide = CheckMenuItem::with_id(app, "hide", "Hide notch", true, false, key_for(app, "hide").as_deref())?;
+    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
+    let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, auto_on, None::<&str>)?;
+    let about = MenuItem::with_id(app, "about", "About Paranoia", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&ask, &translate, &ocr, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?;
+    let autostart_item = autostart.clone();
+    let hide_item = hide.clone();
+    // Keep the check mark in step when the hotkey or the panel shows/hides the notch.
+    let hide_sync = hide.clone();
+    app.listen_any("notch-hidden", move |e| {
+        let _ = hide_sync.set_checked(e.payload() == "true");
+    });
+    // Same sync for Minimize: panel button / Settings toggle emit this.
+    let minimize_sync = minimize.clone();
+    app.listen_any("minimized-changed", move |e| {
+        let _ = minimize_sync.set_checked(e.payload() == "true");
+    });
+    // And for Start with Windows when toggled from Settings (the tray's own
+    // toggle emits this too; setting the same state again is harmless).
+    let autostart_sync = autostart.clone();
+    app.listen_any("autostart-changed", move |e| {
+        let _ = autostart_sync.set_checked(e.payload() == "true");
+    });
+
+    TrayIconBuilder::with_id("main")
+        .icon(tray_icon())
+        .tooltip("Paranoia")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, ev| match ev.id().as_ref() {
+            "ask" => toggle_ask(app, "ask"),
+            "translate" => toggle_ask(app, "translate"),
+            "ocr" => ocr::begin(app),
+            "minimize" => {
+                // Frontend owns settings.minimized; ask it to flip and it
+                // emits minimized-changed back to sync the check mark.
+                let _ = app.emit_to("notch", "toggle-minimized", ());
+            }
+            "about" => sys::open_about(app),
+            "hide" => {
+                let h = notch::toggle_hidden(app);
+                let _ = hide_item.set_checked(h);
+            }
+            "settings" => sys::open_settings(app, None),
+            "autostart" => {
+                let al = app.autolaunch();
+                let on = al.is_enabled().unwrap_or(false);
+                let _ = if on { al.disable() } else { al.enable() };
+                let _ = autostart_item.set_checked(al.is_enabled().unwrap_or(!on));
+                let _ = app.emit("autostart-changed", al.is_enabled().unwrap_or(!on));
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, ev| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                notch::open_panel(tray.app_handle(), "home");
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            sys::open_settings(app, None);
+        }))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, sc, ev| {
+                    if ev.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    // Dispatch by the live mapping, so combos changed in
+                    // Settings (set_shortcuts) take effect without a restart.
+                    let action = {
+                        let Some(st) = app.try_state::<ShortcutMap>() else { return };
+                        let Ok(map) = st.0.lock() else { return };
+                        map.iter().find(|(s, _)| s == sc).map(|(_, a)| a.clone())
+                    };
+                    match action.as_deref() {
+                        Some("ask") => toggle_ask(app, "toggle"),
+                        Some("ocr") => ocr::begin(app),
+                        Some("clipboard") => notch::open_panel(app, "clipboard"),
+                        Some("panel") => notch::open_panel(app, "home"),
+                        Some("hide") => {
+                            notch::toggle_hidden(app);
+                        }
+                        Some("mic") => sysmon::mic_toggle(app),
+                        Some("mute") => sysmon::output_toggle(app),
+                        Some("shelf") => notch::open_panel(app, "shelf"),
+                        Some("calendar") => notch::open_panel(app, "calendar"),
+                        Some("tasks") => notch::open_panel(app, "tasks"),
+                        _ => {}
+                    }
+                })
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(notch::NotchState::default())
+        .manage(Hotkeys::default())
+        .manage(ShortcutMap::default())
+        .manage(media::MediaCtl::default())
+        .manage(ocr::OcrState::default())
+        .manage(alarm::AlarmState::default())
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            app.manage(kv::Kv::load(&handle));
+            app.manage(clip::ClipStore::load(&handle));
+
+            // The notch: transparent, click-through until the pointer reaches the pill.
+            let notch = WebviewWindowBuilder::new(app, "notch", WebviewUrl::App("index.html".into()))
+                .title("Paranoia")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .resizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                // Built visible (offscreen) so wry registers its WebView2
+                // child drop targets at creation; visible(false) left Shelf
+                // drag-enter never firing. place() moves it on screen next.
+                .visible(true)
+                .position(-10000.0, -10000.0)
+                .focused(false)
+                .drag_and_drop(true)
+                .inner_size(notch::NOTCH_W_COLLAPSED, notch::NOTCH_H)
+                .build()?;
+            notch::make_tool_window(&notch);
+            notch::place(&notch);
+            let _ = notch.set_ignore_cursor_events(true);
+            notch::show_no_activate(&notch);
+            {
+                let state = app.state::<notch::NotchState>();
+                let hide_fs = app
+                    .state::<kv::Kv>()
+                    .get("settings")
+                    .and_then(|s| s.get("hideFullscreen").and_then(|v| v.as_bool()))
+                    .unwrap_or(true);
+                if let Ok(mut st) = state.0.lock() {
+                    notch_init(&mut st, hide_fs);
+                    let peek = app
+                        .state::<kv::Kv>()
+                        .get("settings")
+                        .and_then(|s| s.get("peekKey").and_then(|v| v.as_str().map(String::from)))
+                        .unwrap_or_default();
+                    st.set_peek_key(notch::PeekKey::parse(&peek));
+                };
+            }
+            // Re-center when the display layout or scaling changes.
+            let n2 = notch.clone();
+            let h2 = handle.clone();
+            notch.on_window_event(move |e| match e {
+                tauri::WindowEvent::ScaleFactorChanged { .. } => notch::place(&n2),
+                // Shelf drops saved in Rust; the JS onDragDropEvent handler
+                // is the fallback and dedupe makes double delivery harmless.
+                tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Enter { .. })
+                | tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Over { .. }) => {
+                    shelf::on_drag_over(&h2)
+                }
+                tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+                    shelf::on_drop(&h2, paths.clone())
+                }
+                tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Leave) => {
+                    shelf::on_drag_leave(&h2)
+                }
+                _ => {}
+            });
+
+            // Ask Paranoia window: lazy (see toggle_ask), not created here.
+
+            // Register each hotkey: the custom combo from settings.shortcuts
+            // when present, otherwise (or when invalid/taken) the default,
+            // then the old fallbacks. Must run before build_tray so the tray
+            // labels show the active combos.
+            let mut requested: std::collections::HashMap<String, String> =
+                std::collections::HashMap::new();
+            for (action, _default) in SHORTCUT_ACTIONS {
+                let custom = app.state::<kv::Kv>().get("settings").and_then(|s| {
+                    s.get("shortcuts")
+                        .and_then(|sc| sc.get(action))
+                        .and_then(|v| v.as_str().map(String::from))
+                });
+                if let Some(combo) = custom {
+                    requested.insert(action.to_string(), combo);
+                }
+            }
+            register_shortcuts(&handle, &requested);
+
+            // Start with Windows by default on first install, so Paranoia is
+            // just there every day. Runs once: the flag is persisted, so if
+            // the user later turns it off (tray or Settings) it is never
+            // re-enabled. Existing installs (already onboarded) keep
+            // whatever they chose; they only get the flag. Must run before
+            // build_tray so the tray check mark shows the real state.
+            {
+                let kv = app.state::<kv::Kv>();
+                if kv.get("autostartInitialized").is_none() {
+                    let first_install = kv.get("onboarded").is_none();
+                    let al = handle.autolaunch();
+                    let done = !first_install
+                        || al.is_enabled().unwrap_or(false)
+                        || al.enable().is_ok();
+                    if done {
+                        kv.set("autostartInitialized", serde_json::Value::Bool(true));
+                    }
+                }
+            }
+
+            build_tray(&handle)?;
+
+            notch::start_poller(handle.clone());
+            media::start(handle.clone());
+            sysmon::start(handle.clone());
+            clip::start(handle.clone());
+
+            // First run: open Settings so people can add a Gemini key and a location.
+            let first = app.state::<kv::Kv>().get("onboarded").is_none();
+            let autostarted = std::env::args().any(|a| a == "--autostart");
+            if first && !autostarted {
+                sys::open_settings(&handle, Some("welcome"));
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            kv::kv_get,
+            kv::kv_set,
+            notch::notch_set_rects,
+            notch::notch_set_pinned,
+            notch::notch_set_dragging,
+            notch::notch_set_hide_fullscreen,
+            notch::notch_collapse,
+            notch::notch_set_peek_key,
+            notch::notch_toggle_hidden,
+            media::media_get,
+            media::media_control,
+            media::media_select,
+            media::media_set_follow,
+            sysmon::volume_get,
+            sysmon::volume_set,
+            sysmon::volume_set_mute,
+            sysmon::mic_get,
+            sysmon::mic_set_mute,
+            clip::clip_list,
+            clip::clip_copy,
+            clip::clip_delete,
+            clip::clip_pin,
+            clip::clip_clear,
+            clip::copy_text,
+            ocr::ocr_start,
+            ocr::ocr_image,
+            ocr::ocr_cancel,
+            ocr::ocr_recognize,
+            ocr::ocr_languages,
+            sys::battery,
+            sys::geolocate,
+            sys::open_path,
+            sys::reveal_path,
+            sys::open_url,
+            sys::copy_files,
+            sys::file_exists,
+            shelf::shelf_add_files,
+            shelf::shelf_meta,
+            sys::show_settings,
+            sys::quit,
+            ask_open,
+            hotkeys,
+            set_shortcuts,
+            ask_hide,
+            panel_open,
+            alarm::alarm_ring,
+            alarm::alarm_info,
+            alarm::alarm_silence,
+            alarm::alarm_stop,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Paranoia")
+        .run(|_app, event| {
+            // Closing Settings must not quit: Paranoia lives in the tray until "Exit".
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
+}
+
+fn notch_init(st: &mut notch::Inner, hide_fs: bool) {
+    st.set_hide_fullscreen(hide_fs);
+}

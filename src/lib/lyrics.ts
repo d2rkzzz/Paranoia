@@ -1,0 +1,126 @@
+// Synced lyrics from LRCLIB (free, no key).
+import { getJson } from "./net";
+
+export type LyricLine = { t: number; text: string };
+export type Lyrics = { synced: LyricLine[]; plain: string; instrumental: boolean } | null;
+
+type LrcRecord = {
+  trackName?: string;
+  artistName?: string;
+  duration?: number;
+  instrumental?: boolean;
+  plainLyrics?: string | null;
+  syncedLyrics?: string | null;
+};
+
+const mem = new Map<string, Lyrics>();
+const UA = { "Lrclib-Client": "Paranoia 0.1.0" };
+
+export function parseLrc(lrc: string): LyricLine[] {
+  const out: LyricLine[] = [];
+  for (const raw of lrc.split(/\r?\n/)) {
+    const tags = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)];
+    if (!tags.length) continue;
+    const text = raw.replace(/\[[^\]]*\]/g, "").trim();
+    for (const m of tags) {
+      const sec = parseInt(m[1], 10) * 60 + parseFloat(m[2].replace(":", "."));
+      out.push({ t: sec, text });
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+function toLyrics(r: LrcRecord): Lyrics {
+  return {
+    synced: r.syncedLyrics ? parseLrc(r.syncedLyrics) : [],
+    plain: r.plainLyrics ?? "",
+    instrumental: !!r.instrumental,
+  };
+}
+
+/** Clean up titles from YouTube and friends: "Artist - Song (Official Video)" -> "Song". */
+export function cleanTitle(title: string, artist: string) {
+  let t = title
+    .replace(/\s*[([](official|lyrics?|lyric video|audio|video|music video|mv|hd|4k|visualizer|remaster(ed)?[^)\]]*)[^)\]]*[)\]]/gi, "")
+    .replace(/\s*\|.*$/, "")
+    .trim();
+  let a = artist.replace(/\s*-\s*Topic$/i, "").replace(/VEVO$/i, "").trim();
+  const dash = t.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (dash && (!a || dash[1].toLowerCase().includes(a.toLowerCase()) || a.toLowerCase().includes(dash[1].toLowerCase()) || /^(youtube|chrome|edge)$/i.test(a))) {
+    a = dash[1].trim();
+    t = dash[2].trim();
+  }
+  t = t.replace(/\s*\(?(feat\.?|ft\.?)\s[^)]*\)?$/i, "").trim();
+  return { title: t, artist: a };
+}
+
+export async function fetchLyrics(title: string, artist: string, album: string, duration: number): Promise<Lyrics> {
+  const c = cleanTitle(title, artist);
+  const key = `${c.artist}|${c.title}|${Math.round(duration)}`;
+  if (mem.has(key)) return mem.get(key)!;
+  let result: Lyrics = null;
+  try {
+    const p = new URLSearchParams({ track_name: c.title, artist_name: c.artist });
+    if (album) p.set("album_name", album);
+    if (duration > 0) p.set("duration", String(Math.round(duration)));
+    const r = await getJson<LrcRecord>(`https://lrclib.net/api/get?${p}`, { headers: UA });
+    result = toLyrics(r);
+  } catch {
+    /* not an exact match: fall back to search */
+  }
+  if (!result || (!result.synced.length && !result.plain)) {
+    try {
+      const p = new URLSearchParams({ track_name: c.title });
+      if (c.artist) p.set("artist_name", c.artist);
+      const list = await getJson<LrcRecord[]>(`https://lrclib.net/api/search?${p}`, { headers: UA });
+      const scored = list
+        .filter((x) => x.syncedLyrics || x.plainLyrics)
+        .map((x) => ({ x, d: duration > 0 && x.duration ? Math.abs(x.duration - duration) : 0 }))
+        .filter((s) => duration <= 0 || s.d < 8)
+        .sort((a, b) => Number(!!b.x.syncedLyrics) - Number(!!a.x.syncedLyrics) || a.d - b.d);
+      if (scored[0]) result = toLyrics(scored[0].x);
+    } catch {
+      /* offline or not found */
+    }
+  }
+  mem.set(key, result);
+  return result;
+}
+
+export function lineAt(lines: LyricLine[], pos: number) {
+  let lo = 0,
+    hi = lines.length - 1,
+    idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].t <= pos + 0.25) {
+      idx = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return idx;
+}
+
+// Shared lyrics state for the panel and the collapsed pill, so a line keeps
+// showing in the pill after the pointer leaves the notch.
+import { useEffect, useMemo, useState } from "react";
+import type { Media } from "./hooks";
+
+export function useLyrics(media: Media, position: number, enabled: boolean) {
+  const [ly, setLy] = useState<Lyrics | undefined>(undefined);
+  useEffect(() => {
+    if (!enabled || !media.has) return;
+    let alive = true;
+    setLy(undefined);
+    const t = setTimeout(() => {
+      fetchLyrics(media.title, media.artist, media.album, media.duration).then((r) => alive && setLy(r));
+    }, 300);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [enabled, media.has, media.title, media.artist, media.album, Math.round(media.duration / 5)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const idx = useMemo(() => (ly?.synced.length ? lineAt(ly.synced, position) : -1), [ly, position]);
+  const current = idx >= 0 ? ly?.synced[idx]?.text || "♪" : "";
+  return { ly, idx, current };
+}

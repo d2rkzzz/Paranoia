@@ -1,0 +1,1248 @@
+import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { disable as autoOff, enable as autoOn, isEnabled as autoIs } from "@tauri-apps/plugin-autostart";
+import { useEffect, useState } from "react";
+import { Icon } from "../ui/Icon";
+import { LANGUAGES, KeySetup } from "../ask/Ask";
+import { testKey } from "../lib/gemini";
+import { loadCalendars } from "../lib/ical";
+import { fmtTime, useEvent, useHotkeys } from "../lib/hooks";
+import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, uid, useKv, useSettings, type IdleItemId, type IdleTransition, type Place, type Settings as S, type WidgetId } from "../lib/store";
+import { METHODS, methodFor, myLocation, prayerToday, searchPlaces, type PrayerDay } from "../lib/world";
+import { WIDGETS } from "../widgets/Widgets";
+import { checkForUpdate, CURRENT_VERSION, type UpdateResult } from "../lib/update";
+import iconUrl from "../../assets/icon.svg";
+import { About } from "../about/About";
+
+// macOS System Settings style: each section gets a coloured rounded-square
+// sidebar glyph, like the native sidebar icons.
+const SECTIONS = [
+  { id: "welcome", name: "Welcome", icon: "spark", color: "linear-gradient(180deg,#bf5af2,#8e44ec)" },
+  { id: "general", name: "General", icon: "gear", color: "linear-gradient(180deg,#98989d,#636366)" },
+  { id: "widgets", name: "Notch & widgets", icon: "home", color: "linear-gradient(180deg,#409cff,#0a64d8)" },
+  { id: "media", name: "Media Player", icon: "music", color: "linear-gradient(180deg,#ff6482,#e8324f)" },
+  { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)" },
+  { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)" },
+  { id: "ask", name: "Ask & Translate", icon: "translate", color: "linear-gradient(180deg,#7d7aff,#4a3aff)" },
+  { id: "calendar", name: "Calendar", icon: "today", color: "linear-gradient(180deg,#ff6961,#d92b20)" },
+  { id: "prayer", name: "Location & prayer", icon: "location", color: "linear-gradient(180deg,#30d158,#1d9e46)" },
+  { id: "tools", name: "Clipboard & OCR", icon: "clip", color: "linear-gradient(180deg,#ffb340,#f07d00)" },
+  { id: "shortcuts", name: "Shortcuts", icon: "key", color: "linear-gradient(180deg,#5e9bff,#2456c9)" },
+  { id: "about", name: "About", icon: "info", color: "linear-gradient(180deg,#48484a,#2c2c2e)" },
+];
+
+function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <button
+      className={`switch ${on ? "on" : ""}`}
+      onClick={() => onChange(!on)}
+      role="switch"
+      aria-checked={on}
+      disabled={disabled}
+      style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
+    />
+  );
+}
+
+function Opt({ title, desc, children }: { title: string; desc?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="set">
+      <div className="grow">
+        <div>{title}</div>
+        {desc && <div>{desc}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Slider({
+  title,
+  desc,
+  value,
+  min,
+  max,
+  step = 1,
+  format,
+  onChange,
+}: {
+  title: string;
+  desc?: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  format: (v: number) => string;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <Opt title={title} desc={desc}>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(+e.target.value)}
+        style={{
+          width: 160,
+          background: `linear-gradient(90deg, var(--accent) ${((value - min) / (max - min)) * 100}%, rgba(255,255,255,0.16) ${((value - min) / (max - min)) * 100}%)`,
+        }}
+        aria-label={title}
+      />
+      <span className="faint tnum" style={{ minWidth: 72, textAlign: "right" }}>
+        {format(value)}
+      </span>
+    </Opt>
+  );
+}
+
+function Welcome({ go }: { go: (s: string) => void }) {
+  const [s] = useSettings();
+  const [, setOnboarded] = useKv<boolean>("onboarded", false);
+  const { keys } = useHotkeys();
+  const steps = [
+    { done: !!s.geminiKey, label: "Add a free Gemini key for Ask and Translate", to: "ask" },
+    { done: !!s.place || s.useMyLocation, label: "Set your city for weather and prayer times", to: "prayer" },
+    { done: s.icalUrls.length > 0, label: "Connect Google Calendar (optional, read-only)", to: "calendar" },
+  ];
+  return (
+    <>
+      <div className="hero">
+        <img src={iconUrl} alt="" />
+        <div>
+          <h1>Welcome to Paranoia</h1>
+          <p className="lead" style={{ margin: 0 }}>
+            Move your pointer to the top center of the screen. The pill opens with your music, lyrics, widgets, to-dos and tools.
+          </p>
+        </div>
+      </div>
+      <h2>Quick setup</h2>
+      <div className="list">
+        {steps.map((st) => (
+          <button key={st.to} className="item" onClick={() => go(st.to)} style={{ textAlign: "left" }}>
+            <span className={`check ${st.done ? "on" : ""}`}>{st.done && <Icon name="check" size={12} />}</span>
+            <span className="grow">{st.label}</span>
+            <Icon name="chevR" size={14} />
+          </button>
+        ))}
+      </div>
+      <h2>Try it</h2>
+      <ul className="steps">
+        <li><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> Ask Paranoia. Press <kbd>Tab</kbd> there to translate.</li>
+        <li>Type <b>240*1.11=</b> or <b>100usd to idr =</b> in Ask for instant answers.</li>
+        <li><kbd>{keys.ocr || "Tray > Smart OCR"}</kbd> copy text from anything on screen (offline OCR).</li>
+        <li><kbd>{keys.clipboard || "Tray > Clipboard"}</kbd> clipboard history. Drag files onto the notch to keep them on the Shelf.</li>
+      </ul>
+      <div className="row" style={{ marginTop: 20 }}>
+        <button className="btn primary" onClick={() => setOnboarded(true)}>Got it</button>
+        <span className="faint">Paranoia keeps running in the tray. Everything stays on this PC.</span>
+      </div>
+    </>
+  );
+}
+
+function General() {
+  const [s, patch] = useSettings();
+  const [auto, setAuto] = useState(false);
+  useEffect(() => {
+    autoIs().then(setAuto).catch(() => {});
+  }, []);
+  useEvent<boolean>("autostart-changed", setAuto);
+  const { keys } = useHotkeys();
+  const ov = (k: keyof S["overlays"], v: boolean) => patch({ overlays: { ...s.overlays, [k]: v } });
+  const [upd, setUpd] = useState<UpdateResult | "checking" | null>(null);
+  const checkUpd = async () => { setUpd("checking"); setUpd(await checkForUpdate()); };
+  return (
+    <>
+      <h1>General</h1>
+      <p className="lead">Paranoia runs in the tray. Right-click the tray icon for Exit.</p>
+      <Opt title="Start with Windows" desc="Open Paranoia quietly when you sign in. On by default from the first install; turn it off here or in the tray and it stays off.">
+        <Toggle
+          on={auto}
+          onChange={async (v) => {
+            try {
+              if (v) await autoOn();
+              else await autoOff();
+              const now = await autoIs();
+              setAuto(now);
+              // Keep the tray check mark in step.
+              void emit("autostart-changed", now);
+            } catch {
+              /* ignore */
+            }
+          }}
+        />
+      </Opt>
+      <Opt title="Hide in full screen" desc="Hide the notch while a game, video or slideshow fills the screen.">
+        <Toggle on={s.hideFullscreen} onChange={(v) => patch({ hideFullscreen: v })} />
+      </Opt>
+      <Opt title="See behind the notch" desc={<>Hold this key with the pointer on the notch and it fades away, so you can see and click what is under it. It comes back when the pointer moves away. <kbd>{keys.hide || "Tray > Hide notch"}</kbd> hides or shows the notch completely.</>}>
+        <select className="field" style={{ width: 160 }} value={s.peekKey} onChange={(e) => patch({ peekKey: e.target.value as S["peekKey"] })}>
+          <option value="ctrl">Hold Ctrl</option>
+          <option value="alt">Hold Alt</option>
+          <option value="shift">Hold Shift</option>
+          <option value="off">Off</option>
+        </select>
+      </Opt>
+      <Opt
+        title="Minimize the notch"
+        desc={`Shrinks the pill to a tiny square (classic style) or a floating circle (floating / glass). Hover it to open the panel. The tray icon or ${keys.hide || "the hide shortcut"} still hides the notch completely.`}
+      >
+        <Toggle on={s.minimized} onChange={(v) => patch({ minimized: v })} />
+      </Opt>
+      <Opt title="Reduce GPU usage" desc="Stops the looping animations (beatwaves, spinning cover, title effects) and simplifies the Glass sheen. Turn this on if Task Manager shows the WebView2 GPU process eating CPU.">
+        <Toggle on={s.reduceGpu} onChange={(v) => patch({ reduceGpu: v })} />
+      </Opt>
+      <Opt title="24-hour clock">        <Toggle on={s.use24h} onChange={(v) => patch({ use24h: v })} />
+      </Opt>
+      <h2>Updates</h2>
+      <Opt title="Check for updates automatically" desc={`Paranoia ${CURRENT_VERSION}. Checks GitHub once a day and notifies you in the notch and Windows when a newer release is out. Nothing installs by itself.`}>
+        <Toggle on={s.autoUpdateCheck} onChange={(v) => patch({ autoUpdateCheck: v })} />
+      </Opt>
+      <Opt
+        title="Check now"
+        desc={
+          upd === "checking" ? "Checking…" :
+          upd?.state === "update" ? `Version ${upd.version} is available.` :
+          upd?.state === "current" ? "You are on the latest version." :
+          upd?.state === "none" ? "No release published yet." :
+          upd?.state === "error" ? "Could not check (offline?)." : "Manual check against GitHub Releases."
+        }
+      >
+        {upd && upd !== "checking" && upd.state === "update" && (
+          <button className="btn" onClick={() => void invoke("open_url", { url: upd.url })}>Download</button>
+        )}
+        <button className="btn" onClick={() => void checkUpd()} disabled={upd === "checking"}>Check for updates</button>
+      </Opt>
+      <h2>Overlays in the notch</h2>
+      <Opt title="Volume"><Toggle on={s.overlays.volume} onChange={(v) => ov("volume", v)} /></Opt>
+      <Opt title="Brightness" desc="Laptops and tablets with a built-in screen."><Toggle on={s.overlays.brightness} onChange={(v) => ov("brightness", v)} /></Opt>
+      <Opt title="Caps Lock"><Toggle on={s.overlays.caps} onChange={(v) => ov("caps", v)} /></Opt>
+      <Opt title="Keyboard language"><Toggle on={s.overlays.lang} onChange={(v) => ov("lang", v)} /></Opt>
+    </>
+  );
+}
+
+function Widgets() {
+  const [s, patch] = useSettings();
+  const [pending, setPending] = useState<WidgetId[]>([]);
+  const zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+  const [tz, setTz] = useState("");
+  const pick = (id: WidgetId) => {
+    const p = pending.includes(id) ? pending.filter((x) => x !== id) : [...pending, id];
+    if (p.length === 2) {
+      patch({ widgets: [p[0], p[1]] });
+      setPending([]);
+    } else setPending(p);
+  };
+  const shown = pending.length ? pending : s.widgets;
+  return (
+    <>
+      <h1>Notch & widgets</h1>
+      <h2>Style</h2>
+      <div className="styles">
+        {(["classic", "floating", "glass"] as const).map((st) => (
+          <button key={st} className={`style-opt ${s.notchStyle === st ? "on" : ""}`} onClick={() => patch({ notchStyle: st })}>
+            <div
+              className="style-prev"
+              style={
+                st === "classic"
+                  ? { top: 0, borderRadius: "0 0 10px 10px" }
+                  : st === "floating"
+                    ? { top: 10, borderRadius: 12 }
+                    : { top: 10, borderRadius: 12, background: "rgba(60,56,80,.6)", border: "1px solid rgba(255,255,255,.2)" }
+              }
+            />
+            <div style={{ textTransform: "capitalize", fontWeight: 500 }}>{st}</div>
+          </button>
+        ))}
+      </div>
+
+      <Slider title="Notch size" desc="Scales the pill and panel. Switch pages with the mouse wheel or Left/Right arrows while the panel is open." value={s.notchScale} min={80} max={105} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
+      <h2>Idle rotation</h2>
+      <Opt
+        title="Rotate the collapsed pill"
+        desc="When nothing is playing, the pill cycles through the items below. Music, overlays and a running focus session still take over. At least one item stays on."
+      >
+        <Toggle on={s.idleRotation.enabled} onChange={(v) => patch({ idleRotation: { ...s.idleRotation, enabled: v } })} />
+      </Opt>
+      {s.idleRotation.enabled && (
+        <>
+          {(
+            [
+              ["time", "Time", "Your clock"],
+              ["prayer", "Next prayer", "Time left, needs a city in Location & prayer"],
+              ["focus", "Focus", "Only while a focus or break session runs"],
+              ["weather", "Weather", "Needs a city in Location & prayer"],
+              ["moon", "Moon", "Phase and how lit it is"],
+              ["world", "World clock", "One of your world clock cities"],
+              ["logo", "Logo animation", "The purple and gold eyes look around, smile and close"],
+            ] as [IdleItemId, string, string][]
+          ).map(([id, name, desc]) => {
+            const on = s.idleRotation.items.includes(id);
+            const last = on && s.idleRotation.items.length === 1;
+            return (
+              <Opt key={id} title={name} desc={desc}>
+                {on && (
+                  <>
+                    <input
+                      className="field"
+                      type="number"
+                      min={2}
+                      max={30}
+                      style={{ width: 64 }}
+                      value={s.idleRotation.durations[id]}
+                      aria-label={`${name} seconds`}
+                      onChange={(e) =>
+                        patch({
+                          idleRotation: {
+                            ...s.idleRotation,
+                            durations: { ...s.idleRotation.durations, [id]: Math.min(30, Math.max(2, +e.target.value || 5)) },
+                          },
+                        })
+                      }
+                    />
+                    <span className="faint">sec</span>
+                  </>
+                )}
+                <Toggle
+                  on={on}
+                  disabled={last}
+                  onChange={(v) =>
+                    patch({
+                      idleRotation: {
+                        ...s.idleRotation,
+                        items: v ? [...s.idleRotation.items, id] : s.idleRotation.items.filter((x) => x !== id),
+                      },
+                    })
+                  }
+                />
+              </Opt>
+            );
+          })}
+          {s.idleRotation.items.includes("world") && (
+            <Opt title="World clock city">
+              <select
+                className="field"
+                style={{ width: 200 }}
+                value={s.clocks.includes(s.idleRotation.worldTz) ? s.idleRotation.worldTz : (s.clocks[0] ?? "")}
+                onChange={(e) => patch({ idleRotation: { ...s.idleRotation, worldTz: e.target.value } })}
+              >
+                {s.clocks.map((c) => (
+                  <option key={c} value={c}>{c.replace(/_/g, " ")}</option>
+                ))}
+              </select>
+            </Opt>
+          )}
+          <Opt title="Transition">
+            <select
+              className="field"
+              style={{ width: 200 }}
+              value={s.idleRotation.transition}
+              onChange={(e) => patch({ idleRotation: { ...s.idleRotation, transition: e.target.value as IdleTransition } })}
+            >
+              <option value="fade">Fade in / out</option>
+              <option value="slide-lr">Left to right</option>
+              <option value="slide-rl">Right to left</option>
+              <option value="slide-du">Down to up</option>
+              <option value="slide-ud">Up to down</option>
+              <option value="zoom">Zoom in / out</option>
+            </select>
+          </Opt>
+        </>
+      )}
+
+      <h2>Home widgets · choose 2 of 9</h2>
+      <p className="lead" style={{ marginTop: -4 }}>{pending.length === 1 ? "Now pick the second one." : "Click two widgets in the order you want them."}</p>
+      <div className="wgrid">
+        {WIDGETS.map((w) => {
+          const i = shown.indexOf(w.id);
+          return (
+            <button key={w.id} className={`wopt ${i >= 0 ? "on" : ""}`} onClick={() => pick(w.id)}>
+              <Icon name={w.icon} size={16} />
+              <span>{w.name}</span>
+              {i >= 0 && <span className="num">{i + 1}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <Opt title="Synced lyrics" desc="Line-by-line lyrics from LRCLIB under the music player.">
+        <Toggle on={s.lyrics} onChange={(v) => patch({ lyrics: v })} />
+      </Opt>
+
+      <h2>Weather</h2>
+      <Opt title="Units">
+        <select className="field" style={{ width: 160 }} value={s.tempUnit} onChange={(e) => patch({ tempUnit: e.target.value as S["tempUnit"] })}>
+          <option value="celsius">Celsius</option>
+          <option value="fahrenheit">Fahrenheit</option>
+        </select>
+      </Opt>
+
+      <h2>World clock</h2>
+      <div className="list">
+        {s.clocks.map((c) => (
+          <div key={c} className="item">
+            <span className="grow">{c.replace(/_/g, " ")}</span>
+            <button className="icon-btn" onClick={() => patch({ clocks: s.clocks.filter((x) => x !== c) })}><Icon name="x" size={13} /></button>
+          </div>
+        ))}
+      </div>
+      <div className="row" style={{ marginTop: 8 }}>
+        <input className="field grow" list="tzs" placeholder="Add a time zone, e.g. Asia/Jakarta" value={tz} onChange={(e) => setTz(e.target.value)} />
+        <datalist id="tzs">{zones.map((z) => <option key={z} value={z} />)}</datalist>
+        <button className="btn" disabled={!zones.includes(tz) || s.clocks.includes(tz)} onClick={() => (patch({ clocks: [...s.clocks, tz] }), setTz(""))}>Add</button>
+      </div>
+
+      <h2>Countdown</h2>
+      <div className="row">
+        <input className="field grow" value={s.countdown.label} onChange={(e) => patch({ countdown: { ...s.countdown, label: e.target.value } })} placeholder="Label" />
+        <input className="field" type="date" style={{ width: 170 }} value={s.countdown.date} onChange={(e) => patch({ countdown: { ...s.countdown, date: e.target.value } })} />
+      </div>
+
+      <h2>Focus & water</h2>
+      <Opt title="Focus length (minutes)">
+        <input className="field" type="number" min={1} max={180} style={{ width: 90 }} value={s.focusMinutes} onChange={(e) => patch({ focusMinutes: Math.max(1, +e.target.value || 25) })} />
+      </Opt>
+      <Opt title="Break length (minutes)">
+        <input className="field" type="number" min={1} max={60} style={{ width: 90 }} value={s.breakMinutes} onChange={(e) => patch({ breakMinutes: Math.max(1, +e.target.value || 5) })} />
+      </Opt>
+      <Opt title="Alarm when focus ends" desc="A full-screen alarm with a chime, like a phone alarm. Stop starts your break, +5 min keeps you focused a little longer.">
+        <Toggle on={s.focusAlarm} onChange={(v) => patch({ focusAlarm: v })} />
+      </Opt>
+      <Opt title="Pause music during the alarm" desc="The music starts again when you press Stop or +5 min.">
+        <Toggle on={s.alarmPauseMusic} onChange={(v) => patch({ alarmPauseMusic: v })} />
+      </Opt>
+      <Opt title="Daily water goal (glasses)">
+        <input className="field" type="number" min={1} max={30} style={{ width: 90 }} value={s.waterGoal} onChange={(e) => patch({ waterGoal: Math.max(1, +e.target.value || 8) })} />
+      </Opt>
+      <Opt title="Glass size (ml)">
+        <input className="field" type="number" min={50} max={1000} step={50} style={{ width: 90 }} value={s.waterGlassMl} onChange={(e) => patch({ waterGlassMl: Math.max(50, +e.target.value || 250) })} />
+      </Opt>
+    </>
+  );
+}
+
+function MediaPlayer() {
+  const [s, patch] = useSettings();
+  const covers = [
+    ["default", "Default"],
+    ["rounded", "Rounded"],
+    ["spin", "Rounded, rotating"],
+    ["bouncy", "Bouncy"],
+    ["off", "Off"],
+  ] as const;
+  const titles = [
+    ["default", "Default"],
+    ["glow", "Glow"],
+    ["flicker", "Flicker"],
+    ["neon", "Neon"],
+    ["glitch", "Glitch"],
+    ["gradient", "Gradient"],
+    ["off", "Off"],
+  ] as const;
+  return (
+    <>
+      <h1>Media Player</h1>
+      <p className="lead">How the song on Home looks. Changes apply live, play something and hover the notch to preview.</p>
+      <h2>Album cover</h2>
+      <div className="segmented">
+        {covers.map(([id, name]) => (
+          <button key={id} className={`wopt ${s.coverStyle === id ? "on" : ""}`} onClick={() => patch({ coverStyle: id })}>
+            <Icon name="music" size={16} />
+            <span>{name}</span>
+          </button>
+        ))}
+      </div>
+      {s.coverStyle === "spin" && (
+        <Slider
+          title="Rotation speed"
+          desc="Seconds for one full turn. Lower is faster."
+          value={s.coverSpinSeconds}
+          min={4}
+          max={30}
+          format={(v) => `${v}s / turn`}
+          onChange={(v) => patch({ coverSpinSeconds: v })}
+        />
+      )}
+      {s.coverStyle === "bouncy" && (
+        <Slider
+          title="Bouncy intensity"
+          desc="How hard the cover bounces with the music."
+          value={s.bouncyIntensity}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => patch({ bouncyIntensity: v })}
+        />
+      )}
+      <h2>Song title effect</h2>
+      <div className="segmented">
+        {titles.map(([id, name]) => (
+          <button key={id} className={`wopt ${s.titleEffect === id ? "on" : ""}`} onClick={() => patch({ titleEffect: id })}>
+            <span className={`title-${id}`}>{name}</span>
+          </button>
+        ))}
+      </div>
+      {s.titleEffect === "glitch" && (
+        <Slider
+          title="Glitch intensity"
+          desc="How strong and frequent the glitch slices are."
+          value={s.glitchIntensity}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => patch({ glitchIntensity: v })}
+        />
+      )}
+      {s.titleEffect === "gradient" && (
+        <Slider
+          title="Gradient speed"
+          desc="Seconds for one full sweep of the gradient across the title. Lower is faster."
+          value={s.gradientSeconds}
+          min={1}
+          max={10}
+          format={(v) => `${v}s`}
+          onChange={(v) => patch({ gradientSeconds: v })}
+        />
+      )}
+      <h2>Show / hide</h2>
+      <Opt title="Artist name">
+        <Toggle on={s.showArtist} onChange={(v) => patch({ showArtist: v })} />
+      </Opt>
+      <Opt title="Album name">
+        <Toggle on={s.showAlbum} onChange={(v) => patch({ showAlbum: v })} />
+      </Opt>
+      <Opt title="Source app" desc="The Spotify / browser chip next to the album name.">
+        <Toggle on={s.showSourceApp} onChange={(v) => patch({ showSourceApp: v })} />
+      </Opt>
+      <h2>Collapsed pill</h2>
+      <Opt
+        title="Pill time glow"
+        desc="In the collapsed pill, the clock time next to the cover is bold with a soft glow and shadow so it stands out at a glance. The song title itself shows on hover, and in the pill when lyrics are on."
+      >
+        <Toggle on={s.pillTitleGlow} onChange={(v) => patch({ pillTitleGlow: v })} />
+      </Opt>
+      {s.pillTitleGlow && (
+        <Slider
+          title="Glow intensity"
+          value={s.pillTitleGlowIntensity}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => patch({ pillTitleGlowIntensity: v })}
+        />
+      )}
+      <h2>Music apps</h2>
+      <Opt title="Follow playing app automatically" desc="When Spotify and a browser both have music, Paranoia shows and controls the one that is actually playing. Turn off to stick to the app you pick in the Home session chips.">
+        <Toggle on={s.followPlayingApp} onChange={(v) => patch({ followPlayingApp: v })} />
+      </Opt>
+      <h2>Lyrics</h2>
+      <Opt title="Synced lyrics" desc="Off by default. Toggle it any time with the lyrics button next to the play controls.">
+        <Toggle on={s.lyrics} onChange={(v) => patch({ lyrics: v })} />
+      </Opt>
+      <Opt title="Keep lyrics in the pill" desc="When lyrics are on and you move the pointer away, the collapsed pill keeps showing the current line, like a karaoke bar.">
+        <Toggle on={s.lyricsInPill} onChange={(v) => patch({ lyricsInPill: v })} />
+      </Opt>
+    </>
+  );
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const sn = s / 100;
+  const ln = l / 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = sn * Math.min(ln, 1 - ln);
+  const f = (n: number) => ln - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const to = (x: number) => Math.round(255 * x).toString(16).padStart(2, "0");
+  return `#${to(f(0))}${to(f(8))}${to(f(4))}`;
+}
+
+function Appearance() {
+  const [s, patch] = useSettings();
+  const [fontErr, setFontErr] = useState("");
+  const addFont = async (file: File | undefined) => {
+    setFontErr("");
+    if (!file) return;
+    if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) return setFontErr("Pick a .ttf, .otf, .woff or .woff2 font file.");
+    if (file.size > 3 * 1024 * 1024) return setFontErr("That font is over 3 MB. Pick a smaller file so settings stay light.");
+    if (s.customFonts.length >= 6) return setFontErr("You already have 6 custom fonts. Remove one first.");
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    }).catch(() => "");
+    const entry = {
+      id: uid(),
+      name: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim() || "Custom font",
+      // FileReader gives octet-stream for fonts; normalise so the store guard accepts it.
+      dataUrl: dataUrl.replace(/^data:[^;]*/, "data:font/woff2"),
+    };
+    if (!entry.dataUrl.startsWith("data:font/") || !(await registerCustomFont(entry))) {
+      return setFontErr("That file could not be loaded as a font. Try another one.");
+    }
+    patch({ customFonts: [...s.customFonts, entry], font: `custom:${entry.id}` });
+  };
+  const theme = (p: Partial<S["theme"]>) => patch({ theme: { ...s.theme, ...p } });
+  const modes = [
+    ["preset", "Preset"],
+    ["solid", "Solid"],
+    ["gradient", "Gradient"],
+  ] as const;
+  const surprise = () => {
+    if (Math.random() < 0.5) {
+      const preset = THEME_PRESETS[Math.floor(Math.random() * THEME_PRESETS.length)];
+      theme({ mode: "preset", preset: preset.id });
+    } else {
+      const h = Math.floor(Math.random() * 360);
+      const h2 = (h + 60 + Math.floor(Math.random() * 180)) % 360;
+      theme({ mode: "gradient", gradA: hslToHex(h, 85, 65), gradB: hslToHex(h2, 85, 60) });
+    }
+  };
+  const colorStyle: React.CSSProperties = { width: 52, height: 34, padding: 2, borderRadius: 8, cursor: "pointer" };
+  return (
+    <>
+      <h1>Appearance</h1>
+      <p className="lead">Accent colours and font for the notch and settings. Changes apply live.</p>
+      <h2>Theme</h2>
+      <div className="segmented">
+        {modes.map(([id, name]) => (
+          <button key={id} className={`wopt ${s.theme.mode === id ? "on" : ""}`} onClick={() => theme({ mode: id })}>
+            <span>{name}</span>
+          </button>
+        ))}
+      </div>
+      {s.theme.mode === "preset" && (
+        <div className="wgrid" style={{ marginTop: 8 }}>
+          {THEME_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              className={`wopt ${s.theme.preset === preset.id ? "on" : ""}`}
+              onClick={() => theme({ mode: "preset", preset: preset.id })}
+              style={{ flexDirection: "column", alignItems: "stretch", textAlign: "left" }}
+            >
+              <span
+                style={{
+                  height: 28,
+                  borderRadius: 8,
+                  background: `linear-gradient(120deg, ${preset.a}, ${preset.b}${preset.c ? `, ${preset.c}` : ""})`,
+                }}
+              />
+              <span>{preset.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {s.theme.mode === "solid" && (
+        <Opt title="Accent colour" desc="One colour used for accents and highlights.">
+          <input type="color" value={s.theme.solid} onChange={(e) => theme({ solid: e.target.value })} style={colorStyle} aria-label="Accent colour" />
+          <span className="faint tnum">{s.theme.solid}</span>
+        </Opt>
+      )}
+      {s.theme.mode === "gradient" && (
+        <>
+          <Opt title="Gradient start">
+            <input type="color" value={s.theme.gradA} onChange={(e) => theme({ gradA: e.target.value })} style={colorStyle} aria-label="Gradient start colour" />
+            <span className="faint tnum">{s.theme.gradA}</span>
+          </Opt>
+          <Opt title="Gradient end">
+            <input type="color" value={s.theme.gradB} onChange={(e) => theme({ gradB: e.target.value })} style={colorStyle} aria-label="Gradient end colour" />
+            <span className="faint tnum">{s.theme.gradB}</span>
+          </Opt>
+          <div
+            style={{
+              height: 28,
+              borderRadius: 8,
+              marginTop: 8,
+              background: `linear-gradient(120deg, ${s.theme.gradA}, ${s.theme.gradB})`,
+            }}
+          />
+        </>
+      )}
+      <div className="row" style={{ marginTop: 14 }}>
+        <button className="btn" onClick={surprise}>
+          <Icon name="spark" size={13} /> Surprise me
+        </button>
+        <span className="faint">A random preset, or a random two-colour gradient.</span>
+      </div>
+      <h2>Widgets</h2>
+      <Opt title="Widget gradients" desc="Warm-to-cool gradient on the Home widget squares. Off returns the flat look.">
+        <Toggle on={s.widgetGradients} onChange={(v) => patch({ widgetGradients: v })} />
+      </Opt>
+      <h2>Font</h2>
+      <div className="wgrid">
+        {FONTS.map((f) => (
+          <button key={f.id} className={`wopt ${s.font === f.id ? "on" : ""}`} onClick={() => patch({ font: f.id })} style={{ fontFamily: f.stack }}>
+            <span>{f.name}</span>
+          </button>
+        ))}
+        {s.customFonts.map((f) => (
+          <button
+            key={f.id}
+            className={`wopt ${s.font === `custom:${f.id}` ? "on" : ""}`}
+            onClick={() => patch({ font: `custom:${f.id}` })}
+            style={{ fontFamily: `"${customFontFamily(f.id)}", "Segoe UI", sans-serif` }}
+            title={f.name}
+          >
+            <span className="ellipsis">{f.name}</span>
+            <span
+              role="button"
+              aria-label={`Remove ${f.name}`}
+              title="Remove font"
+              style={{ marginLeft: "auto", opacity: 0.7, padding: "0 2px" }}
+              onClick={(e) => {
+                e.stopPropagation();
+                patch({
+                  customFonts: s.customFonts.filter((x) => x.id !== f.id),
+                  ...(s.font === `custom:${f.id}` ? { font: "segoe" } : {}),
+                });
+              }}
+            >
+              <Icon name="x" size={12} />
+            </span>
+          </button>
+        ))}
+        <label className="wopt" style={{ cursor: "pointer" }} title="Add a .ttf, .otf, .woff or .woff2 font (max 3 MB)">
+          <span>+ Add font</span>
+          <input
+            type="file"
+            accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+            style={{ display: "none" }}
+            onChange={(e) => { void addFont(e.target.files?.[0]); e.target.value = ""; }}
+          />
+        </label>
+      </div>
+      {fontErr && <div className="error" style={{ marginTop: 8 }}>{fontErr}</div>}
+      <p className="faint" style={{ fontSize: 12, margin: "8px 0 0" }}>
+        Custom fonts are stored in Paranoia's settings on this PC only (max 3 MB each, 6 total) and apply in the notch, Ask and Settings.
+      </p>
+    </>
+  );
+}
+
+function Sections() {
+  const [s, patch] = useSettings();
+  const rows: [keyof S["sections"], string][] = [
+    ["home", "Home"],
+    ["calendar", "Calendar"],
+    ["tasks", "To-do"],
+    ["tools", "Tools"],
+    ["shelf", "Shelf"],
+    ["clipboard", "Clipboard"],
+  ];
+  const visible = rows.filter(([id]) => s.sections[id]).length;
+  return (
+    <>
+      <h1>Sections</h1>
+      <p className="lead">Choose which sections show in the notch panel. At least one section stays visible.</p>
+      {rows.map(([id, name]) => {
+        const on = s.sections[id];
+        const last = on && visible <= 1;
+        return (
+          <Opt key={id} title={name} desc={last ? "At least one section stays visible" : undefined}>
+            <Toggle
+              on={on}
+              disabled={last}
+              onChange={(v) => {
+                if (!v && visible <= 1) return;
+                const next = { ...s.sections };
+                next[id] = v;
+                patch({ sections: next });
+              }}
+            />
+          </Opt>
+        );
+      })}
+    </>
+  );
+}
+
+const MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+
+function AskSection() {
+  const [s, patch] = useSettings();
+  const [test, setTest] = useState<{ busy: boolean; msg: string; ok?: boolean }>({ busy: false, msg: "" });
+  return (
+    <>
+      <h1>Ask & Translate</h1>
+      <p className="lead">Ask Paranoia and Translate use Google Gemini with your own free key. The key is saved only on this PC and sent only to Google.</p>
+      {s.geminiKey ? (
+        <Opt title="Gemini API key" desc={`Saved: ${s.geminiKey.slice(0, 6)}…${s.geminiKey.slice(-4)}`}>
+          <button
+            className="btn"
+            disabled={test.busy}
+            onClick={async () => {
+              setTest({ busy: true, msg: "Testing…" });
+              try {
+                await testKey(s.geminiKey, s.geminiModel);
+                setTest({ busy: false, msg: "Key works.", ok: true });
+              } catch (e) {
+                setTest({ busy: false, msg: (e as Error).message, ok: false });
+              }
+            }}
+          >
+            Test
+          </button>
+          <button className="btn ghost" onClick={() => patch({ geminiKey: "" })}>Remove</button>
+        </Opt>
+      ) : (
+        <div className="card" style={{ marginBottom: 8 }}>
+          <KeySetup />
+        </div>
+      )}
+      {test.msg && <div style={{ color: test.ok ? "var(--ok)" : test.ok === false ? "var(--bad)" : "var(--dim)", fontSize: 12 }}>{test.msg}</div>}
+      <Opt title="Model" desc="gemini-flash-latest always points to Google's current fast model on the free tier.">
+        <input className="field" list="models" style={{ width: 220 }} value={s.geminiModel} onChange={(e) => patch({ geminiModel: e.target.value.trim() })} />
+        <datalist id="models">{MODELS.map((m) => <option key={m} value={m} />)}</datalist>
+      </Opt>
+      <Opt title="Translate into" desc="Default target language. Change it any time in the Translate bar.">
+        <select className="field" style={{ width: 220 }} value={s.translateTarget} onChange={(e) => patch({ translateTarget: e.target.value })}>
+          {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
+        </select>
+      </Opt>
+      <h2>Quick math & currency</h2>
+      <p className="lead">
+        In Ask, end a sum with <b>=</b> to see the answer as you type (<b>1250*12/7=</b>). For money, type <b>100usd to idr =</b>. Rates come from open.er-api.com (free) and refresh every 6 hours. No key needed.
+      </p>
+    </>
+  );
+}
+
+// Google secret iCal links and iPhone (iCloud) public calendar links.
+const GOOGLE_ICAL = /^(https|webcal):\/\/calendar\.google\.com\/calendar\/ical\//i;
+const ICLOUD_ICAL = /^(https|webcal):\/\/p\d+-(caldav|calendars)\.icloud\.com\//i;
+const calKind = (u: string) => (ICLOUD_ICAL.test(u) ? "iPhone (iCloud)" : GOOGLE_ICAL.test(u) ? "Google" : "Calendar");
+const maskCal = (u: string) => u.replace(/private-[^/]+/, "private-•••").replace(/(\/published\/\d+\/).+$/, "$1•••");
+
+function Calendar() {
+  const [s, patch] = useSettings();
+  const [url, setUrl] = useState("");
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const valid = GOOGLE_ICAL.test(url.trim()) || ICLOUD_ICAL.test(url.trim());
+  const add = async () => {
+    const u = url.trim().replace(/^webcal:\/\//i, "https://");
+    if (s.icalUrls.includes(u)) {
+      setMsg({ text: "That calendar is already connected.", ok: false });
+      return;
+    }
+    setMsg({ text: "Checking…", ok: true });
+    const from = new Date();
+    const to = new Date();
+    to.setDate(to.getDate() + 30);
+    const r = await loadCalendars([u], from, to);
+    if (r.errors.length) setMsg({ text: r.errors[0], ok: false });
+    else {
+      patch({ icalUrls: [...s.icalUrls, u] });
+      localStorage.removeItem("c:cal");
+      setUrl("");
+      setMsg({ text: `Connected. ${r.events.length} event${r.events.length === 1 ? "" : "s"} in the next 30 days.`, ok: true });
+    }
+  };
+  return (
+    <>
+      <h1>Calendar</h1>
+      <p className="lead">Show your Google or iPhone calendar in Calendar, To-do and the This Week widget. Read-only: Paranoia never changes your calendar and needs no sign-in.</p>
+      <h2>iPhone calendar (iCloud)</h2>
+      <ol className="steps">
+        <li>On your iPhone, open the <b>Calendar</b> app and tap <b>Calendars</b> at the bottom.</li>
+        <li>Tap the <b>(i)</b> next to the calendar you want.</li>
+        <li>Turn on <b>Public Calendar</b>, tap <b>Share Link…</b> and copy it (it starts with <b>webcal://p…icloud.com</b>).</li>
+        <li>Send it to this PC (for example in a note or a message to yourself) and paste it below. Anyone with the link can read that calendar, so keep it private. Repeat for each calendar.</li>
+      </ol>
+      <p className="faint" style={{ fontSize: 12, margin: "6px 0 0" }}>
+        If your iPhone calendar is really a Google account (Settings &gt; Calendar &gt; Accounts shows Gmail), use the Google link instead.
+      </p>
+      <h2>Google Calendar</h2>
+      <ol className="steps">
+        <li>Open <b>calendar.google.com</b> on a computer.</li>
+        <li>Next to your calendar on the left, click <b>⋮ &gt; Settings and sharing</b>.</li>
+        <li>Scroll to <b>Integrate calendar</b> and copy <b>Secret address in iCal format</b>.</li>
+        <li>Paste it below. Keep it private: anyone with the link can read the calendar.</li>
+      </ol>
+      <div className="row" style={{ marginTop: 12 }}>
+        <input className="field grow" placeholder="webcal://p…-caldav.icloud.com/published/2/…  or  https://calendar.google.com/calendar/ical/…" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <button className="btn primary" disabled={!valid} onClick={add}>Connect</button>
+      </div>
+      {url && !valid && <div className="error" style={{ marginTop: 6 }}>That doesn't look like an iCloud calendar link or a Google Calendar iCal address.</div>}
+      {msg && <div style={{ marginTop: 6, fontSize: 12, color: msg.ok ? "var(--ok)" : "var(--bad)" }}>{msg.text}</div>}
+      <h2>Connected calendars</h2>
+      <div className="list">
+        {s.icalUrls.length === 0 && <div className="empty">None yet.</div>}
+        {s.icalUrls.map((u, i) => (
+          <div key={u} className="item">
+            <Icon name="today" size={15} />
+            <span className="grow ellipsis faint">{calKind(u)} {i + 1} · {maskCal(u)}</span>
+            <button className="btn sm ghost" onClick={() => (patch({ icalUrls: s.icalUrls.filter((x) => x !== u) }), localStorage.removeItem("c:cal"))}>Remove</button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+function Prayer() {
+  const [s, patch] = useSettings();
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState<Place[]>([]);
+  const [err, setErr] = useState("");
+  const [day, setDay] = useState<PrayerDay | null>(null);
+  const [locBusy, setLocBusy] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      searchPlaces(q).then(setRes).catch(() => setRes([]));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    const p = s.useMyLocation ? JSON.parse(localStorage.getItem("c:myloc") ?? "null")?.v ?? null : s.place;
+    if (!p) return setDay(null);
+    prayerToday(p, s.prayerMethod, s.prayerSchool).then(setDay).catch((e) => setErr(String(e.message ?? e)));
+  }, [s.place, s.useMyLocation, s.prayerMethod, s.prayerSchool]);
+
+  const useMine = async (on: boolean) => {
+    if (!on) return patch({ useMyLocation: false });
+    setLocBusy(true);
+    setErr("");
+    try {
+      const p = await myLocation();
+      localStorage.setItem("c:myloc", JSON.stringify({ t: Date.now(), v: p }));
+      patch({ useMyLocation: true });
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setLocBusy(false);
+    }
+  };
+  const auto = s.place && !s.useMyLocation ? methodFor(s.place.country) : null;
+  const autoName = auto !== null ? METHODS.find((m) => m[0] === auto)?.[1] : "nearest authority (chosen by Aladhan)";
+
+  return (
+    <>
+      <h1>Location & prayer</h1>
+      <p className="lead">Used by Weather and Next Prayer. Times come from the free Aladhan API; weather from Open-Meteo.</p>
+      <Opt title="Use my location" desc="Uses Windows Location services. Turn on location for desktop apps in Windows Settings if this fails.">
+        {locBusy && <span className="faint">Locating…</span>}
+        <Toggle on={s.useMyLocation} onChange={useMine} />
+      </Opt>
+      {!s.useMyLocation && (
+        <div style={{ padding: "12px 0" }}>
+          <div style={{ marginBottom: 6 }}>City {s.place && <span className="faint">· {s.place.name}</span>}</div>
+          <input className="field" placeholder="Search a city…" value={q} onChange={(e) => setQ(e.target.value)} />
+          {res.length > 0 && (
+            <div className="results">
+              {res.map((p) => (
+                <button key={`${p.lat},${p.lon}`} onClick={() => (patch({ place: p }), setQ(""), setRes([]))}>
+                  {p.name} <span className="faint">{p.lat.toFixed(2)}, {p.lon.toFixed(2)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {err && <div className="error">{err}</div>}
+      <Opt title="Calculation method" desc={`Automatic picks the official method for the country: ${autoName}.`}>
+        <select
+          className="field"
+          style={{ width: 280 }}
+          value={String(s.prayerMethod)}
+          onChange={(e) => patch({ prayerMethod: e.target.value === "auto" ? "auto" : +e.target.value })}
+        >
+          <option value="auto">Automatic (by country)</option>
+          {METHODS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </Opt>
+      <Opt title="Asr" desc="Standard (Shafi'i, Maliki, Hanbali) or Hanafi.">
+        <select className="field" style={{ width: 160 }} value={s.prayerSchool} onChange={(e) => patch({ prayerSchool: +e.target.value as 0 | 1 })}>
+          <option value={0}>Standard</option>
+          <option value={1}>Hanafi</option>
+        </select>
+      </Opt>
+      {day && (
+        <>
+          <h2>Today {day.method && <span className="faint">· {day.method}</span>}</h2>
+          <div className="wgrid" style={{ gridTemplateColumns: "repeat(6, 1fr)" }}>
+            {day.times.map((t) => (
+              <div key={t.name} className="card" style={{ padding: 10, textAlign: "center" }}>
+                <div className="faint" style={{ fontSize: 11 }}>{t.name}</div>
+                <div className="tnum" style={{ fontWeight: 600 }}>{fmtTime(t.at, s.use24h, day.tz)}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Tools() {
+  const [s, patch] = useSettings();
+  const [langs, setLangs] = useState<[string, string][]>([]);
+  const [cleared, setCleared] = useState(false);
+  useEffect(() => {
+    invoke<[string, string][]>("ocr_languages").then(setLangs);
+  }, []);
+  return (
+    <>
+      <h1>Clipboard & OCR</h1>
+      <h2>Clipboard history</h2>
+      <p className="lead">Everything you copy (text and images) is kept with no limit, only on this PC. Open it with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>. Pinned items survive Clear.</p>
+      <button className="btn" onClick={() => (invoke("clip_clear"), setCleared(true))}>
+        <Icon name="trash" size={13} /> {cleared ? "Cleared" : "Clear history (keep pinned)"}
+      </button>
+      <h2>Smart OCR</h2>
+      <p className="lead">Offline text recognition by Windows. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>, drag a box, and the text is copied.</p>
+      <Opt title="OCR language" desc="Add more in Windows Settings > Time & language > Language (install the language pack with OCR).">
+        <select className="field" style={{ width: 240 }} value={s.ocrLang} onChange={(e) => patch({ ocrLang: e.target.value })}>
+          <option value="auto">Automatic (my Windows languages)</option>
+          {langs.map(([tag, name]) => <option key={tag} value={tag}>{name}</option>)}
+        </select>
+      </Opt>
+    </>
+  );
+}
+
+const SHORTCUT_DEFAULTS: Record<string, string> = {
+  ask: "Ctrl+Alt+Space",
+  ocr: "Ctrl+Alt+O",
+  clipboard: "Ctrl+Alt+V",
+  panel: "Ctrl+Alt+D",
+  hide: "Ctrl+Alt+H",
+  mic: "Ctrl+Alt+M",
+  mute: "Ctrl+Alt+Shift+M",
+  shelf: "Ctrl+Alt+S",
+  calendar: "Ctrl+Alt+C",
+  tasks: "Ctrl+Alt+T",
+};
+
+const SHORTCUT_GROUPS: [string, [string, string][]][] = [
+  ["General", [
+    ["ask", "Ask Paranoia (open / close)"],
+    ["ocr", "Smart OCR"],
+    ["panel", "Open the notch panel"],
+    ["hide", "Hide or show the notch"],
+  ]],
+  ["Sections", [
+    ["clipboard", "Clipboard history"],
+    ["shelf", "Open the Shelf"],
+    ["calendar", "Open Calendar"],
+    ["tasks", "Open To-do"],
+  ]],
+  ["Media", [
+    ["mic", "Mute or unmute the microphone"],
+    ["mute", "Mute or unmute the output"],
+  ]],
+];
+const SHORTCUT_ACTIONS: [string, string][] = SHORTCUT_GROUPS.flatMap(([, rows]) => rows);
+
+function Shortcuts() {
+  const [s, patch] = useSettings();
+  const { keys, defaults, refresh } = useHotkeys();
+  const [capturing, setCapturing] = useState<string | null>(null);
+  const [dupMsg, setDupMsg] = useState("");
+
+  useEffect(() => {
+    if (!capturing) return;
+    const action = capturing;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setCapturing(null);
+        return;
+      }
+      if (e.key === "Control" || e.key === "Alt" || e.key === "Shift" || e.key === "Meta") return;
+      // Physical key (e.code), not e.key: Shift+1 reports "!" and AZERTY
+      // layouts report different letters, neither of which the Rust parser
+      // could register. e.code names match the parser exactly.
+      const code = e.code;
+      const isFKey = /^F([1-9]|1[0-2])$/.test(code);
+      const supported =
+        isFKey ||
+        /^(Key[A-Z]|Digit[0-9]|Space|Enter|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Minus|Equal|Comma|Period|Slash|Backslash|Semicolon|Quote|BracketLeft|BracketRight|Backquote)$/.test(code);
+      if (!supported) return;
+      // Shift alone is just typing a capital; require Ctrl, Alt or Win.
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && !isFKey) return;
+      const key = code.replace(/^Key/, "").replace(/^Digit/, "");
+      const parts: string[] = [];
+      if (e.ctrlKey) parts.push("Ctrl");
+      if (e.altKey) parts.push("Alt");
+      if (e.shiftKey) parts.push("Shift");
+      if (e.metaKey) parts.push("Win");
+      parts.push(key);
+      const combo = parts.join("+");
+      const norm = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
+      const clash = SHORTCUT_ACTIONS.find(
+        ([a]) => a !== action && norm(s.shortcuts[a] ?? SHORTCUT_DEFAULTS[a]) === norm(combo),
+      );
+      if (clash) {
+        setDupMsg(`${combo} is already used for "${clash[1]}". Pick a different combination.`);
+        setCapturing(null);
+        return;
+      }
+      setDupMsg("");
+      const shortcuts = { ...SHORTCUT_DEFAULTS, ...s.shortcuts, [action]: combo };
+      patch({ shortcuts });
+      void invoke<[string, string][]>("set_shortcuts", { shortcuts }).then(refresh).catch(() => {});
+      setCapturing(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+    // s.shortcuts is read as it was when capture started; patch/refresh are stable enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [capturing, patch]);
+
+  const reset = () => {
+    const shortcuts = { ...SHORTCUT_DEFAULTS };
+    patch({ shortcuts });
+    void invoke<[string, string][]>("set_shortcuts", { shortcuts }).then(refresh).catch(() => {});
+    setCapturing(null);
+    setDupMsg("");
+  };
+
+  const rows: [string, string][] = [
+    ["Tab (in Ask)", "Switch between Ask and Translate"],
+    ["Enter / Shift + Enter", "Send or translate / new line"],
+    ["Ctrl + N (in Ask)", "New chat"],
+    ["Ctrl + Z / Ctrl + Shift + Z", "Undo / redo in Translate"],
+    ["Esc", "Close Ask, Translate or OCR"],
+    ["Hold Ctrl over the notch", "See and click behind it (key can be changed in General)"],
+  ];
+  const normCombo = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
+  const moved = Object.keys(defaults).filter(
+    (a) => normCombo(keys[a] ?? "") !== normCombo(s.shortcuts[a] ?? defaults[a]),
+  );
+  return (
+    <>
+      <h1>Shortcuts</h1>
+      <p className="lead">Click Edit, then press the new key combination. It needs Ctrl, Alt or Win (Shift can join them), except F-keys, which can be used alone. Esc cancels.</p>
+      {moved.length > 0 && (
+        <div className="card" style={{ marginBottom: 14, borderColor: "rgba(255,194,97,.4)" }}>
+          <div style={{ color: "var(--warn)", fontWeight: 600, marginBottom: 4 }}>Some shortcuts could not be registered</div>
+          <div className="faint" style={{ fontSize: 12, lineHeight: 1.5 }}>
+            {moved.map((a) => `${s.shortcuts[a] ?? defaults[a]} → ${keys[a] || "none free"}`).join(" · ")}. Another app probably owns that combination, so Paranoia fell back to a free one. Pick a different combination, or close the other app's shortcut and restart Paranoia. Tray menu labels refresh after a restart.
+          </div>
+        </div>
+      )}
+      {SHORTCUT_GROUPS.map(([group, rows]) => (
+        <div key={group}>
+          <h2>{group}</h2>
+          <div className="list">
+            {rows.map(([action, label]) => (
+              <div key={action} className="item">
+                <span className="grow">{label}</span>
+                <kbd>{capturing === action ? "Press keys…" : s.shortcuts[action] ?? SHORTCUT_DEFAULTS[action]}</kbd>
+                <button className="btn sm ghost" onClick={() => setCapturing(capturing === action ? null : action)}>
+                  {capturing === action ? "Cancel" : "Edit"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      {capturing && (
+        <div className="faint" style={{ fontSize: 12, marginTop: 8 }}>
+          Listening… press a combination with Ctrl, Alt or Win (F1–F12 can be used alone), or Esc to cancel.
+        </div>
+      )}
+      {dupMsg && <div className="error" style={{ marginTop: 8 }}>{dupMsg}</div>}
+      <div className="row" style={{ marginTop: 14 }}>
+        <button className="btn" onClick={reset}>
+          Reset to defaults
+        </button>
+        <span className="faint">Defaults use Ctrl+Alt plus a letter (Space for Ask, Shift+M for output mute).</span>
+      </div>
+      <h2>Fixed shortcuts</h2>
+      <div className="list">
+        {rows.map(([key, v]) => (
+          <div key={v} className="item">
+            <span className="grow">{v}</span>
+            <kbd>{key}</kbd>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+
+export function Settings() {
+  const [sec, setSec] = useState(() => (location.hash.slice(1) && SECTIONS.some((x) => x.id === location.hash.slice(1)) ? location.hash.slice(1) : "general"));
+  const [query, setQuery] = useState("");
+  useEvent<string>("settings-section", (x) => SECTIONS.some((s) => s.id === x) && setSec(x));
+  useEffect(() => {
+    if (sec === "welcome") void kvSet("onboarded", true);
+  }, [sec]);
+  // No native title bar: Esc closes, like the integrated close button.
+  // Skip when typing so Esc still clears/blurs fields first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      void getCurrentWindow().close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const shown = SECTIONS.filter((x) => x.name.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <div className="settings">
+      <header className="set-titlebar" data-tauri-drag-region>
+        <button
+          className="set-close"
+          onClick={() => void getCurrentWindow().close()}
+          aria-label="Close settings"
+          title="Close"
+        >
+          <Icon name="x" size={13} />
+        </button>
+      </header>
+      <nav className="side">
+        <div className="brand">
+          <img src={iconUrl} alt="" />
+          <div>
+            <div>Paranoia</div>
+            <div className="brand-sub">Version 0.1.0</div>
+          </div>
+        </div>
+        <label className="side-search">
+          <Icon name="search" size={13} />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search settings" />
+          {query && (
+            <button className="side-search-clear" onClick={() => setQuery("")} aria-label="Clear search">
+              <Icon name="x" size={11} />
+            </button>
+          )}
+        </label>
+        {shown.map((x) => (
+          <button key={x.id} className={`nav ${sec === x.id ? "on" : ""}`} onClick={() => setSec(x.id)}>
+            <span className="nav-ico" style={{ background: x.color }}>
+              <Icon name={x.icon} size={13} />
+            </span>
+            {x.name}
+          </button>
+        ))}
+        {shown.length === 0 && <div className="side-empty">No results</div>}
+      </nav>
+      <main className="content">
+        <div className="content-page" key={sec}>
+        {sec === "welcome" && <Welcome go={setSec} />}
+        {sec === "general" && <General />}
+        {sec === "widgets" && <Widgets />}
+        {sec === "media" && <MediaPlayer />}
+        {sec === "appearance" && <Appearance />}
+        {sec === "sections" && <Sections />}
+        {sec === "ask" && <AskSection />}
+        {sec === "calendar" && <Calendar />}
+        {sec === "prayer" && <Prayer />}
+        {sec === "tools" && <Tools />}
+        {sec === "shortcuts" && <Shortcuts />}
+        {sec === "about" && <About />}
+        </div>
+      </main>
+    </div>
+  );
+}

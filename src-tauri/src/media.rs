@@ -1,0 +1,388 @@
+//! Now Playing through Windows System Media Transport Controls (SMTC).
+//! Works with anything that publishes to SMTC: Spotify, Apple Music, browsers (YouTube), etc.
+
+use base64::Engine;
+use serde::Serialize;
+use std::{
+    sync::{mpsc, Mutex},
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, Emitter, Manager, State};
+use windows::{
+    Media::Control::{
+        GlobalSystemMediaTransportControlsSession as Session,
+        GlobalSystemMediaTransportControlsSessionManager as Manager_,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+    },
+    Storage::Streams::DataReader,
+    Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED},
+};
+
+#[derive(Serialize, Clone, PartialEq, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    pub id: String,
+    pub app: String,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    pub selected: bool,
+}
+
+#[derive(Serialize, Clone, PartialEq, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaState {
+    pub has: bool,
+    pub session_id: String,
+    pub sessions: Vec<SessionInfo>,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub app: String,
+    pub playing: bool,
+    pub position: f64,
+    pub duration: f64,
+    pub cover_key: String,
+    pub sampled_at: u64,
+}
+
+pub enum Cmd {
+    Select(String),
+    SetFollow(bool),
+    Toggle,
+    Play,
+    Pause,
+    Next,
+    Prev,
+    Seek(f64),
+}
+
+pub struct MediaCtl {
+    pub tx: Mutex<Option<mpsc::Sender<Cmd>>>,
+    pub last: Mutex<MediaState>,
+    pub cover: Mutex<Option<String>>,
+    /// App id the user picked in the session switcher ("" = none).
+    pub selected: Mutex<String>,
+    /// Follow whichever app is actually playing (default on).
+    pub follow: Mutex<bool>,
+}
+
+impl Default for MediaCtl {
+    fn default() -> Self {
+        MediaCtl { tx: Mutex::new(None), last: Mutex::new(MediaState::default()), cover: Mutex::new(None), selected: Mutex::new(String::new()), follow: Mutex::new(true) }
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Current time as a WinRT DateTime (100 ns ticks since 1601-01-01).
+fn now_ticks() -> i64 {
+    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    (d.as_nanos() / 100) as i64 + 116_444_736_000_000_000
+}
+
+fn friendly_app(aumid: &str) -> String {
+    let a = aumid.to_lowercase();
+    let name = if a.contains("spotify") {
+        "Spotify"
+    } else if a.contains("applemusic") || a.contains("apple music") || a.contains("itunes") {
+        "Apple Music"
+    } else if a.contains("chrome") {
+        "Chrome"
+    } else if a.contains("msedge") || a.contains("edge") {
+        "Edge"
+    } else if a.contains("firefox") {
+        "Firefox"
+    } else if a.contains("opera") {
+        "Opera"
+    } else if a.contains("brave") {
+        "Brave"
+    } else if a.contains("zunemusic") || a.contains("media player") {
+        "Media Player"
+    } else if a.contains("vlc") {
+        "VLC"
+    } else {
+        ""
+    };
+    if name.is_empty() {
+        aumid.trim_end_matches(".exe").split(['!', '\\', '_']).next().unwrap_or("").to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+fn read_state(s: &Session) -> windows::core::Result<MediaState> {
+    let props = s.TryGetMediaPropertiesAsync()?.join()?;
+    let info = s.GetPlaybackInfo()?;
+    let playing = info.PlaybackStatus()? == Status::Playing;
+    let tl = s.GetTimelineProperties()?;
+    let start = tl.StartTime()?.Duration as f64 / 1e7;
+    let end = tl.EndTime()?.Duration as f64 / 1e7;
+    let mut pos = tl.Position()?.Duration as f64 / 1e7 - start;
+    let duration = (end - start).max(0.0);
+    if playing {
+        let last = tl.LastUpdatedTime()?.UniversalTime;
+        if last > 0 {
+            let drift = (now_ticks() - last) as f64 / 1e7;
+            if drift > 0.0 && drift < 6.0 * 3600.0 {
+                pos += drift;
+            }
+        }
+    }
+    if duration > 0.0 {
+        pos = pos.clamp(0.0, duration);
+    }
+    let title = props.Title()?.to_string();
+    let artist = props.Artist()?.to_string();
+    let album = props.AlbumTitle()?.to_string();
+    let artist = if artist.is_empty() { props.AlbumArtist().map(|a| a.to_string()).unwrap_or_default() } else { artist };
+    let app = friendly_app(&s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default());
+    Ok(MediaState {
+        has: !title.is_empty(),
+        session_id: s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default(),
+        sessions: Vec::new(),
+        cover_key: format!("{title}\u{1}{artist}\u{1}{album}"),
+        title,
+        artist,
+        album,
+        app,
+        playing,
+        position: pos.max(0.0),
+        duration,
+        sampled_at: now_ms(),
+    })
+}
+
+fn read_cover(s: &Session) -> Option<String> {
+    let props = s.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+    let thumb = props.Thumbnail().ok()?;
+    let stream = thumb.OpenReadAsync().ok()?.join().ok()?;
+    let size = stream.Size().ok()? as u32;
+    if size == 0 || size > 8_000_000 {
+        return None;
+    }
+    let reader = DataReader::CreateDataReader(&stream).ok()?;
+    reader.LoadAsync(size).ok()?.join().ok()?;
+    let mut buf = vec![0u8; size as usize];
+    reader.ReadBytes(&mut buf).ok()?;
+    let mime = if buf.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
+    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&buf)))
+}
+
+pub fn start(app: AppHandle) {
+    let (tx, rx) = mpsc::channel::<Cmd>();
+    if let Ok(mut t) = app.state::<MediaCtl>().tx.lock() {
+        *t = Some(tx);
+    }
+    thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let manager = loop {
+            match Manager_::RequestAsync().and_then(|op| op.join()) {
+                Ok(m) => break m,
+                Err(_) => thread::sleep(Duration::from_secs(3)),
+            }
+        };
+        let mut cover_key = String::new();
+        let mut cover_tries = 0u32;
+        let mut cover_done = false;
+        let mut last_emitted = MediaState::default();
+        let mut poll_ms = 500u64;
+        // Other sessions' title/artist for the switcher chips: fetching
+        // media properties is a COM round trip per session, and doing it
+        // every 500ms poll for apps that are not even shown was pure waste.
+        // Cache by app id, refresh every ~4s or when the id set changes.
+        let mut meta_cache: std::collections::HashMap<String, (String, String)> = std::collections::HashMap::new();
+        let mut meta_age = 99u32;
+        loop {
+            // Commands wake us instantly; the poll itself adapts to activity:
+            // playing 500ms, paused/nothing 1s (idle audit, still snappy when music starts).
+            let cmd = rx.recv_timeout(Duration::from_millis(poll_ms)).ok();
+            if let Some(c) = &cmd {
+                match c {
+                    Cmd::Select(id) => {
+                        if let Ok(mut s) = app.state::<MediaCtl>().selected.lock() { *s = id.clone(); }
+                    }
+                    Cmd::SetFollow(v) => {
+                        if let Ok(mut f) = app.state::<MediaCtl>().follow.lock() { *f = *v; }
+                    }
+                    _ => {}
+                }
+            }
+            // Enumerate every SMTC session, deduped by app id (Chrome tabs share
+            // one id; keep a playing one over a paused duplicate).
+            let mut sessions: Vec<(String, Session)> = Vec::new();
+            if let Ok(list) = manager.GetSessions() {
+                if let Ok(n) = list.Size() {
+                    for i in 0..n {
+                        let Ok(s) = list.GetAt(i) else { continue };
+                        let id = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
+                        if id.is_empty() { continue; }
+                        let playing = s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == Status::Playing).unwrap_or(false);
+                        match sessions.iter().position(|(x, _)| *x == id) {
+                            Some(idx) => {
+                                let cur_playing = sessions[idx].1.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == Status::Playing).unwrap_or(false);
+                                if playing && !cur_playing { sessions[idx].1 = s; }
+                            }
+                            None => sessions.push((id, s)),
+                        }
+                    }
+                }
+            }
+            let current_id = manager.GetCurrentSession().ok()
+                .and_then(|s| s.SourceAppUserModelId().ok()).map(|a| a.to_string()).unwrap_or_default();
+            let follow = app.state::<MediaCtl>().follow.lock().map(|f| *f).unwrap_or(true);
+            let picked = app.state::<MediaCtl>().selected.lock().map(|s| s.clone()).unwrap_or_default();
+            let is_playing = |s: &Session| s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == Status::Playing).unwrap_or(false);
+            // Which session Paranoia shows and controls:
+            // follow mode -> the playing one (prefer Windows' current session);
+            // manual pick -> that app while it exists; else current / first.
+            let picked_exists = sessions.iter().any(|(id, _)| *id == picked);
+            let chosen_id = if follow {
+                sessions.iter().find(|(id, s)| *id == current_id && is_playing(s))
+                    .or_else(|| sessions.iter().find(|(_, s)| is_playing(s)))
+                    .map(|(id, _)| id.clone())
+                    .or_else(|| if picked_exists { Some(picked.clone()) } else { None })
+                    .unwrap_or_else(|| current_id.clone())
+            } else if picked_exists {
+                picked.clone()
+            } else {
+                current_id.clone()
+            };
+            let session: Option<&Session> = sessions.iter().find(|(id, _)| *id == chosen_id)
+                .or_else(|| sessions.first())
+                .map(|(_, s)| s);
+
+            // Controls always target the shown session, even mashing Next:
+            // the session is re-resolved by app id on every command above.
+            if let (Some(cmd), Some(s)) = (cmd, session) {
+                let _ = match cmd {
+                    Cmd::Toggle => s.TryTogglePlayPauseAsync().and_then(|o| o.join()),
+                    Cmd::Play => s.TryPlayAsync().and_then(|o| o.join()),
+                    Cmd::Pause => s.TryPauseAsync().and_then(|o| o.join()),
+                    Cmd::Next => s.TrySkipNextAsync().and_then(|o| o.join()),
+                    Cmd::Prev => s.TrySkipPreviousAsync().and_then(|o| o.join()),
+                    Cmd::Seek(sec) => {
+                        let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
+                        s.TryChangePlaybackPositionAsync(start + (sec * 1e7) as i64).and_then(|o| o.join())
+                    }
+                    Cmd::Select(_) | Cmd::SetFollow(_) => Ok(true),
+                };
+                thread::sleep(Duration::from_millis(150));
+            }
+            let mut state = session.and_then(|s| read_state(s).ok()).unwrap_or_default();
+            // Session list for the switcher UI (only meaningful with >1 app).
+            meta_age += 1;
+            let ids_now: Vec<&String> = sessions.iter().map(|(id, _)| id).collect();
+            if meta_age >= 8 || ids_now.iter().any(|id| !meta_cache.contains_key(*id)) {
+                meta_age = 0;
+                meta_cache.retain(|id, _| ids_now.contains(&id));
+                for (id, s) in &sessions {
+                    if *id == state.session_id { continue; }
+                    if let Some(props) = s.TryGetMediaPropertiesAsync().ok().and_then(|op| op.join().ok()) {
+                        meta_cache.insert(id.clone(), (
+                            props.Title().map(|x| x.to_string()).unwrap_or_default(),
+                            props.Artist().map(|x| x.to_string()).unwrap_or_default(),
+                        ));
+                    }
+                }
+            }
+            let session_list: Vec<SessionInfo> = sessions.iter().map(|(id, s)| {
+                let (title, artist) = if *id == state.session_id {
+                    (state.title.clone(), state.artist.clone())
+                } else {
+                    meta_cache.get(id).cloned().unwrap_or_default()
+                };
+                SessionInfo { id: id.clone(), app: friendly_app(id), title, artist, playing: is_playing(s), selected: *id == state.session_id }
+            }).filter(|s| !s.title.is_empty()).collect();
+            state.sessions = session_list;
+            poll_ms = if state.playing { 500 } else { 1000 };
+
+            if state.has && state.cover_key != cover_key {
+                cover_key = state.cover_key.clone();
+                cover_tries = 0;
+                cover_done = false;
+            }
+            // Players often publish the artwork a moment after the title, so retry a few times.
+            if state.has && !cover_done && cover_tries < 8 {
+                cover_tries += 1;
+                let cover = session.and_then(read_cover);
+                cover_done = cover.is_some();
+                if cover_done || cover_tries == 1 {
+                    if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
+                        *c = cover.clone();
+                    }
+                    let _ = app.emit("media-cover", cover);
+                }
+            }
+            if !state.has && !cover_key.is_empty() {
+                cover_key.clear();
+                let _ = app.emit("media-cover", Option::<String>::None);
+            }
+
+            let changed = {
+                let mut a = state.clone();
+                let mut b = last_emitted.clone();
+                a.position = 0.0;
+                b.position = 0.0;
+                a.sampled_at = 0;
+                b.sampled_at = 0;
+                let expected = last_emitted.position
+                    + if last_emitted.playing { (state.sampled_at.saturating_sub(last_emitted.sampled_at)) as f64 / 1000.0 } else { 0.0 };
+                a != b || (state.position - expected).abs() > 1.5
+            };
+            if let Ok(mut l) = app.state::<MediaCtl>().last.lock() {
+                *l = state.clone();
+            }
+            if changed {
+                let _ = app.emit("media", state.clone());
+                last_emitted = state;
+            }
+        }
+    });
+}
+
+#[tauri::command]
+pub fn media_get(ctl: State<'_, MediaCtl>) -> (MediaState, Option<String>) {
+    let s = ctl.last.lock().map(|s| s.clone()).unwrap_or_default();
+    let c = ctl.cover.lock().map(|c| c.clone()).unwrap_or_default();
+    (s, c)
+}
+
+#[tauri::command]
+pub fn media_control(ctl: State<'_, MediaCtl>, action: String, value: Option<f64>) {
+    let cmd = match action.as_str() {
+        "toggle" => Cmd::Toggle,
+        "play" => Cmd::Play,
+        "pause" => Cmd::Pause,
+        "next" => Cmd::Next,
+        "prev" => Cmd::Prev,
+        "seek" => Cmd::Seek(value.unwrap_or(0.0)),
+        _ => return,
+    };
+    if let Ok(tx) = ctl.tx.lock() {
+        if let Some(tx) = tx.as_ref() {
+            let _ = tx.send(cmd);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn media_select(ctl: State<'_, MediaCtl>, id: String) {
+    if let Ok(mut s) = ctl.selected.lock() { *s = id.clone(); }
+    if let Ok(tx) = ctl.tx.lock() {
+        if let Some(tx) = tx.as_ref() { let _ = tx.send(Cmd::Select(id)); }
+    }
+}
+
+#[tauri::command]
+pub fn media_set_follow(ctl: State<'_, MediaCtl>, follow: bool) {
+    if let Ok(mut f) = ctl.follow.lock() { *f = follow; }
+    if let Ok(tx) = ctl.tx.lock() {
+        if let Some(tx) = tx.as_ref() { let _ = tx.send(Cmd::SetFollow(follow)); }
+    }
+}

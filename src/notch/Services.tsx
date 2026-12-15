@@ -1,0 +1,152 @@
+// Background jobs that run in the notch window (it is always alive):
+// to-do reminders, focus timer transitions, and calendar alerts.
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { useEffect, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { FOCUS0, focusAction, useCalendar, useFocus, type Focus } from "../lib/data";
+import { fmtTime } from "../lib/hooks";
+import { kvGet, kvSet, pushNote, useSettings, type Todo } from "../lib/store";
+import { checkForUpdate } from "../lib/update";
+import { prayerToday, resolvePlace } from "../lib/world";
+
+export const OV_EVENT = "paranoia-overlay";
+
+export type Ov = { kind: string; value: number; on: boolean; label: string; icon?: string; at: number };
+
+export function flash(label: string, icon = "bell") {
+  window.dispatchEvent(new CustomEvent(OV_EVENT, { detail: { kind: "note", value: 0, on: true, label, icon } }));
+}
+
+async function notify(title: string, body: string, kind: string, icon: string) {
+  flash(`${title}${body ? " · " + body : ""}`, icon);
+  await pushNote(title, body, kind);
+  try {
+    let ok = await isPermissionGranted();
+    if (!ok) ok = (await requestPermission()) === "granted";
+    if (ok) sendNotification({ title, body });
+  } catch {
+    /* toast not available; the notch flash and Today list still show it */
+  }
+}
+
+export function Services() {
+  const [s] = useSettings();
+  const [focus] = useFocus();
+  const { events } = useCalendar(s.icalUrls);
+  const alerted = useRef(new Set<string>());
+
+  // To-do reminders.
+  useEffect(() => {
+    const check = async () => {
+      const todos = await kvGet<Todo[]>("todos", []);
+      const now = Date.now();
+      let changed = false;
+      const next = todos.map((t) => {
+        if (!t.remind || t.reminded || t.done || !t.date) return t;
+        const [y, m, d] = t.date.split("-").map(Number);
+        const [hh, mm] = (t.time ?? "09:00").split(":").map(Number);
+        const at = new Date(y, m - 1, d, hh, mm).getTime();
+        if (at > now) return t;
+        changed = true;
+        // Only alert for reminders that are due now, not ones missed long ago.
+        if (now - at < 6 * 3600_000) void notify("Reminder", t.text, "reminder", "bell");
+        return { ...t, reminded: true };
+      });
+      if (changed) await kvSet("todos", next);
+    };
+    check();
+    const id = setInterval(check, 15_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Focus timer: when time is up, move focus -> break -> idle.
+  useEffect(() => {
+    if (!focus.endsAt) return;
+    const ms = focus.endsAt - Date.now();
+    const id = setTimeout(async () => {
+      if (focus.mode === "focus") {
+        await focusAction("skip", s.focusMinutes, s.breakMinutes);
+        const body = `Take a ${s.breakMinutes}-minute break.`;
+        // Ring only for a session that just ended, not one that ran out while Paranoia was closed.
+        if (s.focusAlarm && Date.now() - (focus.endsAt ?? 0) < 2 * 60_000) {
+          await pushNote("Focus session done", body, "focus");
+          const sessions = (await kvGet<Focus>("focus", FOCUS0)).sessions;
+          await invoke("alarm_ring", {
+            info: { kind: "focus", title: "Focus session done", body: `${body} Session ${sessions} today.` },
+            pauseMusic: s.alarmPauseMusic,
+          });
+        } else {
+          await notify("Focus session done", body, "focus", "timer");
+        }
+      } else {
+        await focusAction("reset", s.focusMinutes, s.breakMinutes);
+        await notify("Break is over", "Ready for the next focus session?", "focus", "timer");
+      }
+    }, Math.max(0, ms));
+    return () => clearTimeout(id);
+  }, [focus.endsAt, focus.mode, s.focusMinutes, s.breakMinutes]);
+
+  // Calendar: alert 10 minutes before timed events.
+  useEffect(() => {
+    const check = () => {
+      const now = Date.now();
+      for (const e of events) {
+        if (e.allDay) continue;
+        const dt = e.start.getTime() - now;
+        if (dt > 0 && dt <= 10 * 60_000 && !alerted.current.has(e.id)) {
+          alerted.current.add(e.id);
+          void notify(e.title, `Starts at ${fmtTime(e.start, s.use24h)}${e.location ? " · " + e.location : ""}`, "calendar", "today");
+        }
+      }
+    };
+    check();
+    const id = setInterval(check, 30_000);
+    return () => clearInterval(id);
+  }, [events, s.use24h]);
+
+  // Prayer time: Windows toast + notch flash when a prayer arrives.
+  const prayerAlerted = useRef(new Set<string>());
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      const place = await resolvePlace(s.useMyLocation, s.place).catch(() => null);
+      if (!place || !alive) return;
+      const r = await prayerToday(place, s.prayerMethod, s.prayerSchool).catch(() => null);
+      if (!r || !alive) return;
+      for (const t of r.times) {
+        if (t.name === "Sunrise") continue;
+        const key = `${t.name}:${t.at.getTime()}`;
+        const dt = t.at.getTime() - Date.now();
+        if (dt <= 0 && dt > -5 * 60_000 && !prayerAlerted.current.has(key)) {
+          prayerAlerted.current.add(key);
+          void notify(`${t.name} prayer`, fmtTime(t.at, s.use24h), "prayer", "moon");
+        }
+      }
+    };
+    void check();
+    const id = setInterval(check, 60_000);
+    return () => { alive = false; clearInterval(id); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.useMyLocation, JSON.stringify(s.place), s.prayerMethod, s.prayerSchool, s.use24h]);
+
+  // Update check: at most once a day, silent unless a newer release exists
+  // (no release published yet = 404 = no nag). Notify once per version.
+  useEffect(() => {
+    if (!s.autoUpdateCheck) return;
+    let alive = true;
+    const t = setTimeout(async () => {
+      const last = await kvGet<number>("lastUpdateCheck", 0);
+      if (Date.now() - last < 24 * 3600_000) return;
+      await kvSet("lastUpdateCheck", Date.now());
+      const r = await checkForUpdate();
+      if (!alive || r.state !== "update") return;
+      const told = await kvGet<string>("notifiedUpdateVersion", "");
+      if (told === r.version) return;
+      await kvSet("notifiedUpdateVersion", r.version);
+      void notify("Paranoia update available", `Version ${r.version} is out. Open Settings to download.`, "update", "spark");
+    }, 30_000);
+    return () => { alive = false; clearTimeout(t); };
+  }, [s.autoUpdateCheck]);
+
+  return null;
+}

@@ -1,0 +1,591 @@
+//! The notch window: a transparent, always-on-top window at the top center of the
+//! primary monitor. It stays click-through while collapsed; a cursor poller expands it
+//! when the pointer reaches the pill and collapses it when the pointer leaves the panel.
+
+use serde::Deserialize;
+use std::{
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
+use windows::Win32::{
+    Foundation::{HWND, POINT, RECT},
+    UI::HiDpi::GetDpiForWindow,
+    UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LBUTTON, VK_MENU, VK_SHIFT},
+    Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY},
+    UI::WindowsAndMessaging::{
+        GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+        GetWindowThreadProcessId, IsZoomed, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    },
+};
+
+pub const NOTCH_W: f64 = 760.0;
+/// Collapsed width: widest pill is lyrics (470) + shadow. A 760-wide
+/// transparent surface made WebView2 composite 26% more pixels than this
+/// on every animated frame for empty space nobody sees.
+pub const NOTCH_W_COLLAPSED: f64 = 560.0;
+/// The window is only as tall as what is on screen: a 760x600 transparent
+/// always-on-top surface forced WebView2's GPU process to composite the
+/// whole area on every animated frame (beatwaves, spinning cover), which
+/// showed up as ~11% CPU / "Very high" power while everything else sat at
+/// 0%. Collapsed it is pill + shadow; open it is panel + shadow.
+pub const NOTCH_H: f64 = 84.0;
+pub const NOTCH_H_OPEN: f64 = 472.0;
+
+#[derive(Deserialize, Clone, Copy, Default, Debug)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    fn contains(&self, px: f64, py: f64, pad: f64) -> bool {
+        // The pill touches the top edge, so treat everything above it as inside too:
+        // flicking the pointer to the very top of the screen should open it.
+        px >= self.x - pad && px <= self.x + self.w + pad && py <= self.y + self.h + pad && py >= -50.0
+    }
+}
+
+#[derive(Default)]
+pub struct Inner {
+    pill: Rect,
+    panel: Rect,
+    expanded: bool,
+    pinned: bool,
+    forced: bool,
+    /// A file drag from Explorer/the desktop is over the notch. While set,
+    /// nothing may collapse, peek, fullscreen-hide, resize or toggle
+    /// click-through: any of those mid-OLE-drag cancels drop delivery, so
+    /// the drag looks accepted (enter/over fire) but `drop` never arrives.
+    dragging: bool,
+    hide_fullscreen: bool,
+    hidden_for_fullscreen: bool,
+    /// Key that, held over the pill, fades it out so you can see and click what is behind.
+    peek_key: PeekKey,
+    peeking: bool,
+    /// Hidden by the user (hotkey or tray) until they show it again.
+    user_hidden: bool,
+}
+
+#[derive(Default, Clone, Copy, PartialEq)]
+pub enum PeekKey {
+    #[default]
+    Ctrl,
+    Alt,
+    Shift,
+    Off,
+}
+
+impl PeekKey {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "alt" => PeekKey::Alt,
+            "shift" => PeekKey::Shift,
+            "off" => PeekKey::Off,
+            _ => PeekKey::Ctrl,
+        }
+    }
+    fn down(self) -> bool {
+        let vk = match self {
+            PeekKey::Ctrl => VK_CONTROL,
+            PeekKey::Alt => VK_MENU,
+            PeekKey::Shift => VK_SHIFT,
+            PeekKey::Off => return false,
+        };
+        unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 }
+    }
+}
+
+/// Left mouse button currently held. A file drag from the desktop starts
+/// with the button down long before the cursor reaches the pill.
+fn left_button_down() -> bool {
+    unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+impl Inner {
+    pub fn set_hide_fullscreen(&mut self, v: bool) {
+        self.hide_fullscreen = v;
+    }
+    pub fn set_peek_key(&mut self, k: PeekKey) {
+        self.peek_key = k;
+    }
+}
+
+#[derive(Default)]
+pub struct NotchState(pub Mutex<Inner>);
+
+fn hwnd_of(win: &WebviewWindow) -> Option<HWND> {
+    win.hwnd().ok()
+}
+
+/// Remove the window from Alt+Tab and the taskbar.
+pub fn make_tool_window(win: &WebviewWindow) {
+    if let Some(h) = hwnd_of(win) {
+        unsafe {
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let ex = (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+        }
+    }
+}
+
+/// Show through Tauri so its own visibility state stays in sync. The window was built with
+/// `focused(false)`, so showing it does not take focus from the app the user is in.
+pub fn show_no_activate(win: &WebviewWindow) {
+    let _ = win.show();
+}
+
+fn hide(win: &WebviewWindow) {
+    let _ = win.hide();
+}
+
+/// Put the notch window at the top center of the primary monitor.
+pub fn place(win: &WebviewWindow) {
+    let mon = win.primary_monitor().ok().flatten().or_else(|| win.current_monitor().ok().flatten());
+    if let Some(m) = mon {
+        let s = m.scale_factor();
+        // Keep the current mode's size (place() also runs on DPI change,
+        // possibly while the panel is open).
+        let cur = win.inner_size().map(|sz| sz.height as f64 / s).unwrap_or(NOTCH_H);
+        let open = cur > 200.0;
+        let logical_h = if open { NOTCH_H_OPEN } else { NOTCH_H };
+        let w = ((if open { NOTCH_W } else { NOTCH_W_COLLAPSED }) * s).round() as u32;
+        let h = (logical_h * s).round() as u32;
+        let x = m.position().x + (m.size().width as i32 - w as i32) / 2;
+        let y = m.position().y;
+        let _ = win.set_size(PhysicalSize::new(w, h));
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+/// Resize the window surface to the mode: grow before the panel animates
+/// in, shrink only after the close animation has finished.
+pub fn set_height(win: &WebviewWindow, open: bool) {
+    let s = win.scale_factor().unwrap_or(1.0);
+    let h = if open { NOTCH_H_OPEN } else { NOTCH_H };
+    let w = if open { NOTCH_W } else { NOTCH_W_COLLAPSED };
+    // Grow/shrink around the center so the pill never jumps sideways.
+    if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
+        let new_w = (w * s).round() as i32;
+        let x = pos.x + (size.width as i32 - new_w) / 2;
+        let _ = win.set_position(PhysicalPosition::new(x, pos.y));
+    }
+    let _ = win.set_size(PhysicalSize::new(
+        (w * s).round() as u32,
+        (h * s).round() as u32,
+    ));
+}
+
+fn shrink_later(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(550));
+        let state = app.state::<NotchState>();
+        // !dragging too: a shrink scheduled just before a drag started must
+        // not resize the window under the in-flight OLE drag.
+        let still_closed = state.0.lock().map(|st| !st.expanded && !st.dragging).unwrap_or(false);
+        if still_closed {
+            if let Some(win) = app.get_webview_window("notch") {
+                set_height(&win, false);
+            }
+        }
+    });
+}
+
+fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: bool) {
+    // Never collapse under a file drag (e.g. the focus-loss notch_collapse
+    // when Explorer keeps focus during the drag).
+    if !value && st.dragging {
+        return;
+    }
+    if st.expanded == value {
+        return;
+    }
+    st.expanded = value;
+    if !value {
+        st.forced = false;
+        st.pinned = false;
+    }
+    if value {
+        set_height(win, true);
+    }
+    let _ = win.set_ignore_cursor_events(!value);
+    let _ = app.emit_to("notch", "notch-expanded", value);
+    if !value {
+        shrink_later(app);
+    }
+}
+
+/// True when the foreground window covers the whole primary monitor (games, videos, slides).
+fn foreground_is_fullscreen() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == std::process::id() {
+            return false;
+        }
+        let mut buf = [0u16; 64];
+        let n = GetClassNameW(fg, &mut buf);
+        let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+            return false;
+        }
+        // A maximized window can cover the whole monitor when the taskbar auto-hides;
+        // that is normal work, not a full-screen game or video.
+        if IsZoomed(fg).as_bool() {
+            return false;
+        }
+        let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        if mon != MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY) {
+            return false;
+        }
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+            return false;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(fg, &mut r).is_err() {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+}
+
+enum Act {
+    None,
+    Expand,
+    Collapse,
+    Hide,
+    Show,
+    Peek(bool),
+}
+
+/// Cursor poller. It never holds the state lock while talking to the window: Tauri window
+/// getters wait for the main thread, and the main thread takes the same lock in commands.
+pub fn start_poller(app: AppHandle) {
+    thread::spawn(move || {
+        let hwnd = loop {
+            if let Some(w) = app.get_webview_window("notch") {
+                if let Ok(h) = w.hwnd() {
+                    break h.0 as isize;
+                }
+            }
+            thread::sleep(Duration::from_millis(100));
+        };
+        let hwnd = HWND(hwnd as *mut _);
+        let mut inside_since: Option<Instant> = None;
+        let mut outside_since: Option<Instant> = None;
+        let mut last_fs_check = Instant::now();
+        let mut peek_out_since: Option<Instant> = None;
+        // Adaptive rate (idle audit): 25ms while expanded or near the pill so
+        // hover still feels instant, 80ms when the cursor is far away,
+        // 300ms while hidden. The 90ms hover dwell absorbs the slow rate.
+        let mut sleep_ms = 40u64;
+        // Click-through state last applied by this poller (the window is
+        // built click-through). Tracked so we only call into Tauri when it
+        // actually flips, not every poll.
+        let mut ignore_applied = true;
+        loop {
+            thread::sleep(Duration::from_millis(sleep_ms));
+            // Window geometry and cursor straight from Win32 (no main-thread round trip).
+            let mut r = RECT::default();
+            let mut pt = POINT::default();
+            if unsafe { GetWindowRect(hwnd, &mut r) }.is_err() || unsafe { GetCursorPos(&mut pt) }.is_err() {
+                continue;
+            }
+            let dpi = unsafe { GetDpiForWindow(hwnd) };
+            let scale = if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 };
+            let lx = (pt.x - r.left) as f64 / scale;
+            let ly = (pt.y - r.top) as f64 / scale;
+            let fs_due = last_fs_check.elapsed() > Duration::from_millis(1000);
+            let fs = if fs_due {
+                last_fs_check = Instant::now();
+                Some(foreground_is_fullscreen())
+            } else {
+                None
+            };
+
+            let button_down = left_button_down();
+            // Pill rect arrives in 760-wide coordinates; collapsed window is
+            // 560 wide, so its local pill x is shifted by half the difference.
+            let pill_shift = (NOTCH_W - NOTCH_W_COLLAPSED) / 2.0;
+            let (act, next_sleep, want_ignore) = {
+                let state = app.state::<NotchState>();
+                let Ok(mut st) = state.0.lock() else { continue };
+                let mut act = Act::None;
+                if let Some(fs) = fs {
+                    let fs = fs && st.hide_fullscreen;
+                    if fs && !st.hidden_for_fullscreen && !st.expanded && !st.dragging {
+                        st.hidden_for_fullscreen = true;
+                        act = Act::Hide;
+                    } else if !fs && st.hidden_for_fullscreen {
+                        st.hidden_for_fullscreen = false;
+                        act = if st.user_hidden { Act::None } else { Act::Show };
+                    }
+                }
+                // Peek: hold the key over the pill and it fades away (and stays away while the
+                // pointer is still there), so whatever is behind it can be seen and clicked.
+                // !dragging: Ctrl is both the peek key and the copy-drag
+                // modifier, so a Ctrl+drag over the pill must not peek.
+                if matches!(act, Act::None) && !st.hidden_for_fullscreen && !st.user_hidden && !st.expanded && !st.dragging {
+                    let near = st.pill.w > 0.0 && st.pill.contains(lx + pill_shift, ly, 36.0);
+                    if !st.peeking && near && st.peek_key.down() {
+                        st.peeking = true;
+                        inside_since = None;
+                        peek_out_since = None;
+                        act = Act::Peek(true);
+                    } else if st.peeking {
+                        if near || st.peek_key.down() {
+                            peek_out_since = None;
+                        } else if peek_out_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(350) {
+                            peek_out_since = None;
+                            st.peeking = false;
+                            act = Act::Peek(false);
+                        }
+                    }
+                }
+                if st.dragging {
+                    // Hold the panel open for the whole drag and keep the
+                    // hover timers reset, so the 260ms collapse grace only
+                    // starts once the drag ends (drop/leave), not mid-drag.
+                    inside_since = None;
+                    outside_since = None;
+                } else if matches!(act, Act::None) && !st.hidden_for_fullscreen && !st.user_hidden && !st.peeking {
+                    if !st.expanded {
+                        outside_since = None;
+                        if st.pill.w > 0.0 && st.pill.contains(lx + pill_shift, ly, 4.0) {
+                            let t = *inside_since.get_or_insert_with(Instant::now);
+                            if t.elapsed() >= Duration::from_millis(90) {
+                                inside_since = None;
+                                st.expanded = true;
+                                act = Act::Expand;
+                            }
+                        } else {
+                            inside_since = None;
+                        }
+                    } else {
+                        inside_since = None;
+                        let inside = st.panel.w > 0.0 && st.panel.contains(lx, ly, 14.0);
+                        if inside {
+                            outside_since = None;
+                            st.forced = false;
+                        } else if !st.pinned && !st.forced {
+                            let t = *outside_since.get_or_insert_with(Instant::now);
+                            if t.elapsed() >= Duration::from_millis(260) {
+                                outside_since = None;
+                                st.expanded = false;
+                                st.pinned = false;
+                                act = Act::Collapse;
+                            }
+                        }
+                    }
+                }
+                let near = (st.pill.w > 0.0 && st.pill.contains(lx + if st.expanded { 0.0 } else { pill_shift }, ly, 140.0))
+                    || (st.expanded && st.panel.contains(lx, ly, 140.0));
+                // Shelf drag fix: a click-through (WS_EX_TRANSPARENT) window
+                // is skipped by Windows OLE drag hit-testing, so DragEnter
+                // never fires when a file drag crosses the collapsed pill —
+                // and turning click-through off 90ms later, once the panel
+                // expands under the already-inside cursor, does not make
+                // OLE re-enter. So while the left button is held (a drag
+                // may be in flight) and the cursor is approaching the pill,
+                // force click-through OFF before the drag reaches it. The
+                // 140px pad matches the near zone above; normal hover with
+                // the button up is unchanged, and releasing the button
+                // while collapsed restores click-through next poll.
+                let drag_approach = button_down && st.pill.w > 0.0 && st.pill.contains(lx + if st.expanded { 0.0 } else { pill_shift }, ly, 140.0);
+                let want_ignore = !(st.expanded || st.dragging || drag_approach)
+                    || st.user_hidden || st.hidden_for_fullscreen || st.peeking;
+                let next_sleep = if st.user_hidden || st.hidden_for_fullscreen {
+                    300
+                } else if st.expanded || st.peeking {
+                    25
+                } else if near {
+                    40
+                } else {
+                    120
+                };
+                (act, next_sleep, want_ignore)
+            };
+            sleep_ms = next_sleep;
+            if want_ignore != ignore_applied {
+                if let Some(win) = app.get_webview_window("notch") {
+                    let _ = win.set_ignore_cursor_events(want_ignore);
+                    ignore_applied = want_ignore;
+                }
+            }
+            if matches!(act, Act::None) {
+                continue;
+            }
+            let Some(win) = app.get_webview_window("notch") else { continue };
+            match act {
+                Act::Expand | Act::Collapse => {
+                    let open = matches!(act, Act::Expand);
+                    if open {
+                        set_height(&win, true);
+                    }
+                    let _ = win.set_ignore_cursor_events(!open);
+                    ignore_applied = !open;
+                    let _ = app.emit_to("notch", "notch-expanded", open);
+                    if !open {
+                        shrink_later(&app);
+                    }
+                }
+                Act::Hide => hide(&win),
+                Act::Show => show_no_activate(&win),
+                Act::Peek(on) => {
+                    let _ = app.emit_to("notch", "notch-peek", on);
+                }
+                Act::None => {}
+            }
+        }
+    });
+}
+
+#[tauri::command]
+pub fn notch_set_rects(state: State<'_, NotchState>, pill: Rect, panel: Rect) {
+    if let Ok(mut st) = state.0.lock() {
+        st.pill = pill;
+        st.panel = panel;
+    }
+}
+
+#[tauri::command]
+pub fn notch_set_pinned(state: State<'_, NotchState>, pinned: bool) {
+    if let Ok(mut st) = state.0.lock() {
+        st.pinned = pinned;
+    }
+}
+
+/// A file drag entered/left the notch (Shelf drop). On enter, force the
+/// panel open exactly once and pin it there: the poller then cannot
+/// collapse, peek or fullscreen-hide, and no resize/click-through toggle
+/// happens again until the drag ends — toggling either mid-OLE-drag is
+/// what made drops silently vanish. On leave/drop, clear the pin and let
+/// normal hover resume (the poller's 260ms grace covers a cursor that is
+/// already outside the panel; a drop inside it simply stays open).
+#[tauri::command]
+pub fn notch_set_dragging(app: AppHandle, dragging: bool) {
+    set_dragging(&app, dragging);
+}
+
+/// Shared by the JS command and the Rust shelf drop handler.
+pub fn set_dragging(app: &AppHandle, dragging: bool) {
+    let Some(win) = app.get_webview_window("notch") else { return };
+    let state = app.state::<NotchState>();
+    let Ok(mut st) = state.0.lock() else { return };
+    if dragging {
+        st.dragging = true;
+        st.forced = true;
+        if st.hidden_for_fullscreen || st.user_hidden {
+            st.hidden_for_fullscreen = false;
+            st.user_hidden = false;
+            show_no_activate(&win);
+            let _ = app.emit("notch-hidden", false);
+        }
+        if st.peeking {
+            st.peeking = false;
+            let _ = app.emit_to("notch", "notch-peek", false);
+        }
+        if st.expanded {
+            // Already open: do not resize or re-toggle click-through under
+            // the drag; just make sure the frontend knows it is open.
+            let _ = app.emit_to("notch", "notch-expanded", true);
+        } else {
+            set_expanded(app, &win, &mut st, true);
+            st.forced = true;
+        }
+    } else {
+        st.dragging = false;
+        st.forced = false;
+        st.pinned = false;
+    }
+}
+
+#[tauri::command]
+pub fn notch_set_hide_fullscreen(state: State<'_, NotchState>, value: bool) {
+    if let Ok(mut st) = state.0.lock() {
+        st.hide_fullscreen = value;
+    }
+}
+
+#[tauri::command]
+pub fn notch_collapse(app: AppHandle, state: State<'_, NotchState>) {
+    if let (Some(win), Ok(mut st)) = (app.get_webview_window("notch"), state.0.lock()) {
+        set_expanded(&app, &win, &mut st, false);
+    }
+}
+
+/// Open the panel from a hotkey or the tray, optionally on a given tab.
+pub fn open_panel(app: &AppHandle, tab: &str) {
+    let Some(win) = app.get_webview_window("notch") else { return };
+    let state = app.state::<NotchState>();
+    if let Ok(mut st) = state.0.lock() {
+        if st.hidden_for_fullscreen || st.user_hidden {
+            st.hidden_for_fullscreen = false;
+            st.user_hidden = false;
+            show_no_activate(&win);
+            let _ = app.emit("notch-hidden", false);
+        }
+        if st.peeking {
+            st.peeking = false;
+            let _ = app.emit_to("notch", "notch-peek", false);
+        }
+        set_expanded(app, &win, &mut st, true);
+        st.forced = true;
+    }
+    let _ = app.emit_to("notch", "notch-open", tab.to_string());
+    let _ = win.set_focus();
+}
+
+#[tauri::command]
+pub fn notch_set_peek_key(state: State<'_, NotchState>, key: String) {
+    if let Ok(mut st) = state.0.lock() {
+        st.peek_key = PeekKey::parse(&key);
+    }
+}
+
+/// Hide or show the whole notch (hotkey and tray). Returns the new hidden state.
+pub fn toggle_hidden(app: &AppHandle) -> bool {
+    let Some(win) = app.get_webview_window("notch") else { return false };
+    let state = app.state::<NotchState>();
+    let hidden = {
+        let Ok(mut st) = state.0.lock() else { return false };
+        st.user_hidden = !st.user_hidden;
+        if st.user_hidden {
+            st.expanded = false;
+            st.forced = false;
+            st.pinned = false;
+            st.dragging = false;
+            st.peeking = false;
+        }
+        st.user_hidden
+    };
+    if hidden {
+        let _ = win.set_ignore_cursor_events(true);
+        let _ = app.emit_to("notch", "notch-expanded", false);
+        let _ = app.emit_to("notch", "notch-peek", false);
+        hide(&win);
+    } else {
+        let fs_hidden = state.0.lock().map(|s| s.hidden_for_fullscreen).unwrap_or(false);
+        if !fs_hidden {
+            set_height(&win, false);
+            show_no_activate(&win);
+        }
+    }
+    let _ = app.emit("notch-hidden", hidden);
+    hidden
+}
+
+#[tauri::command]
+pub fn notch_toggle_hidden(app: AppHandle) -> bool {
+    toggle_hidden(&app)
+}

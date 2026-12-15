@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="424" viewBox="80 300 864 424">
+  <!-- Tray icon: the black glass notch pill only, transparent background, no
+       squircle tile. The app/installer icon is the same pill on a square canvas
+       (assets/icon.svg). The tray bitmap is drawn in Rust (tray_icon in lib.rs) mirroring this. -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="34%" r="85%">
+      <stop offset="0" stop-color="#262233"/>
+      <stop offset="0.55" stop-color="#17141f"/>
+      <stop offset="1" stop-color="#100e16"/>
+    </radialGradient>
+    <linearGradient id="pill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#454b58"/>
+      <stop offset="0.18" stop-color="#23262e"/>
+      <stop offset="0.46" stop-color="#060608"/>
+      <stop offset="0.82" stop-color="#0b0b0f"/>
+      <stop offset="1" stop-color="#26282f"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="0.5" stop-color="#e8ecf4"/>
+      <stop offset="1" stop-color="#fbbf24"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="violet" cx="42%" cy="38%" r="72%">
+      <stop offset="0" stop-color="#e9d5ff"/>
+      <stop offset="0.45" stop-color="#a855f7"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </radialGradient>
+    <radialGradient id="amber" cx="42%" cy="38%" r="72%">
+      <stop offset="0" stop-color="#fef3c7"/>
+      <stop offset="0.45" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <clipPath id="tile">
+      <rect x="24" y="176" width="976" height="672" rx="336"/>
+    </clipPath>
+    <clipPath id="pill-clip">
+      <rect x="24" y="176" width="976" height="672" rx="336"/>
+    </clipPath>
+  </defs>
+
+  <g>
+    <!-- glass pill -->
+    <rect x="24" y="176" width="976" height="672" rx="336" fill="url(#pill)"/>
+    <g clip-path="url(#pill-clip)">
+      <ellipse cx="512" cy="250" rx="430" ry="150" fill="url(#sheen)"/>
+      <ellipse cx="512" cy="800" rx="400" ry="90" fill="#ffffff" opacity="0.07" filter="url(#soft)"/>
+      <!-- dot glow -->
+      <circle cx="368" cy="512" r="175" fill="#9333ea" opacity="0.65" filter="url(#glow)"/>
+      <circle cx="656" cy="512" r="175" fill="#f59e0b" opacity="0.6" filter="url(#glow)"/>
+    </g>
+    <!-- dots -->
+    <circle cx="368" cy="512" r="120" fill="url(#violet)"/>
+    <circle cx="656" cy="512" r="120" fill="url(#amber)"/>
+    <!-- rim light -->
+    <rect x="26" y="178" width="972" height="668" rx="334" fill="none" stroke="url(#rim)" stroke-opacity="0.55" stroke-width="4"/>
+    <path d="M 200 205 Q 512 175 824 205" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>

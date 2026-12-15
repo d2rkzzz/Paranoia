@@ -1,0 +1,140 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useEffect, useRef, useState } from "react";
+
+export function useNow(ms = 1000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+/** Clock that only re-renders on the minute (idle audit), unless seconds are
+ *  actually on screen (focus timer / open panel), then it ticks each second. */
+export function useMinuteClock(seconds: boolean) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    setNow(new Date());
+    if (seconds) {
+      const t = setInterval(() => setNow(new Date()), 1000);
+      return () => clearInterval(t);
+    }
+    let t = 0;
+    const arm = () => {
+      const d = new Date();
+      t = window.setTimeout(() => { setNow(new Date()); arm(); }, 60_000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 30);
+    };
+    arm();
+    return () => window.clearTimeout(t);
+  }, [seconds]);
+  return now;
+}
+
+export function useEvent<T>(name: string, fn: (payload: T) => void) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    const un = listen<T>(name, (e) => ref.current(e.payload));
+    return () => {
+      un.then((f) => f());
+    };
+  }, [name]);
+}
+
+export type MediaSession = { id: string; app: string; title: string; artist: string; playing: boolean; selected: boolean };
+
+export type Media = {
+  has: boolean;
+  sessionId: string;
+  sessions: MediaSession[];
+  title: string;
+  artist: string;
+  album: string;
+  app: string;
+  playing: boolean;
+  position: number;
+  duration: number;
+  coverKey: string;
+  sampledAt: number;
+};
+
+const EMPTY: Media = { has: false, sessionId: "", sessions: [], title: "", artist: "", album: "", app: "", playing: false, position: 0, duration: 0, coverKey: "", sampledAt: 0 };
+
+/** Now Playing from Windows media controls, with a smoothly advancing position. */
+export function useMedia(tickActive = true) {
+  const [media, setMedia] = useState<Media>(EMPTY);
+  const [cover, setCover] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    invoke<[Media, string | null]>("media_get").then(([m, c]) => {
+      setMedia(m);
+      setCover(c);
+    });
+  }, []);
+  useEvent<Media>("media", setMedia);
+  useEvent<string | null>("media-cover", setCover);
+  useEffect(() => {
+    // Collapsed pill with no lyrics on screen needs no position updates:
+    // ticking re-rendered the whole notch twice a second for a clock that
+    // changes once a minute. Panel open / lyric pill still tick.
+    if (!media.playing || !tickActive) return;
+    // 500ms is plenty for progress + lyric line; 200ms re-rendered the whole notch 5x/s.
+    const t = setInterval(() => setTick((x) => x + 1), 500);
+    return () => clearInterval(t);
+  }, [media.playing, tickActive]);
+  void tick;
+  const elapsed = media.playing ? (Date.now() - media.sampledAt) / 1000 : 0;
+  const position = media.duration > 0 ? Math.min(media.duration, media.position + elapsed) : media.position + elapsed;
+  return { media, cover, position };
+}
+
+export function mediaControl(action: "toggle" | "next" | "prev" | "seek", value?: number) {
+  return invoke("media_control", { action, value });
+}
+
+export function fmtDur(sec: number) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function fmtTime(d: Date, use24h: boolean, tz?: string) {
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: tz });
+}
+
+export function ymd(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function startOfWeek(d = new Date()) {
+  const s = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dow = (s.getDay() + 6) % 7; // Monday first
+  s.setDate(s.getDate() - dow);
+  return s;
+}
+
+const HOTKEY_DEFAULTS: Record<string, string> = { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H" };
+
+/** The global hotkeys that are actually active (another app may own the default ones). */
+export function useHotkeys() {
+  const [keys, setKeys] = useState<Record<string, string>>(HOTKEY_DEFAULTS);
+  useEffect(() => {
+    invoke<[string, string][]>("hotkeys").then((list) => {
+      if (list.length) setKeys(Object.fromEntries(list));
+    });
+  }, []);
+  const refresh = (list: [string, string][]) => {
+    if (list.length) setKeys(Object.fromEntries(list));
+  };
+  return { keys, defaults: HOTKEY_DEFAULTS, refresh };
+}
+
+export function mediaSelect(id: string) {
+  return invoke("media_select", { id });
+}
+export function mediaSetFollow(follow: boolean) {
+  return invoke("media_set_follow", { follow });
+}

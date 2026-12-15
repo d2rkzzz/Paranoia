@@ -1,0 +1,418 @@
+// Ask Paranoia (Ctrl+Alt+Space) and Translate (Tab). Uses the user's own free Gemini key.
+import { invoke } from "@tauri-apps/api/core";
+import { LogicalSize, getCurrentWindow } from "@tauri-apps/api/window";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "../ui/Icon";
+import { Markdown } from "../ui/Markdown";
+import { ask, translate, type Turn } from "../lib/gemini";
+import { useEvent } from "../lib/hooks";
+import { quick, type QuickResult } from "../lib/math";
+import { useSettings } from "../lib/store";
+
+export const LANGUAGES = [
+  "English", "Indonesian", "Malay", "Arabic", "Chinese (Simplified)", "Chinese (Traditional)", "Japanese", "Korean",
+  "Hindi", "Urdu", "Bengali", "Thai", "Vietnamese", "Filipino", "Turkish", "Persian", "Russian", "Ukrainian", "Polish",
+  "German", "French", "Spanish", "Portuguese", "Italian", "Dutch", "Swedish", "Norwegian", "Danish", "Finnish",
+  "Greek", "Hebrew", "Czech", "Romanian", "Hungarian", "Swahili", "Javanese", "Sundanese", "Tamil",
+];
+const MAX_TR = 800;
+
+export function KeySetup({ onSaved }: { onSaved?: () => void }) {
+  const [, patch] = useSettings();
+  const [key, setKey] = useState("");
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <div style={{ fontWeight: 600 }}>Add your free Gemini API key</div>
+      <ol className="steps">
+        <li>
+          Open{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), invoke("open_url", { url: "https://aistudio.google.com/apikey" }))} style={{ color: "var(--accent)" }}>
+            aistudio.google.com/apikey
+          </a>{" "}
+          and sign in with a Google account.
+        </li>
+        <li>Click <b>Create API key</b> and copy it.</li>
+        <li>Paste it below. It is saved only on this PC.</li>
+      </ol>
+      <div className="row">
+        <input className="field grow" type="password" placeholder="Paste your key (starts with AIza…)" value={key} onChange={(e) => setKey(e.target.value)} />
+        <button
+          className="btn primary"
+          disabled={key.trim().length < 20}
+          onClick={() => {
+            patch({ geminiKey: key.trim() });
+            setKey("");
+            onSaved?.();
+          }}
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function Ask() {
+  const [s, patch, ready] = useSettings();
+  const [mode, setMode] = useState<"ask" | "translate">(() => (location.hash === "#translate" ? "translate" : "ask"));
+  const cardRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const srcRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // Ask state
+  const [input, setInput] = useState("");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [qr, setQr] = useState<QuickResult>(null);
+  const [copied, setCopied] = useState("");
+  const abort = useRef<AbortController | null>(null);
+
+  // Translate state
+  const [src, setSrc] = useState("");
+  const [out, setOut] = useState("");
+  const [detected, setDetected] = useState("");
+  const [trBusy, setTrBusy] = useState(false);
+  const [trErr, setTrErr] = useState("");
+  const hist = useRef<{ stack: string[]; pos: number; at: number }>({ stack: [""], pos: 0, at: 0 });
+
+  const focusInput = () =>
+    requestAnimationFrame(() => {
+      const el = mode === "ask" ? inputRef.current : srcRef.current;
+      el?.focus();
+      el?.select();
+    });
+
+  useEvent<string>("ask-open", (m) => {
+    const next = m === "translate" ? "translate" : "ask";
+    setMode(next);
+    requestAnimationFrame(() => {
+      const el = next === "ask" ? inputRef.current : srcRef.current;
+      el?.focus();
+      el?.select();
+    });
+  });
+  useEffect(() => void focusInput(), [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Hide when focus moves to another app.
+  useEffect(() => {
+    const un = getCurrentWindow().onFocusChanged(({ payload }) => {
+      if (!payload) invoke("ask_hide");
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+
+  // Size the window to the card so nothing invisible blocks clicks.
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      getCurrentWindow().setSize(new LogicalSize(760, Math.ceil(el.getBoundingClientRect().height) + 52));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight, behavior: "smooth" });
+  }, [turns, busy]);
+
+  // Live quick math / currency.
+  useEffect(() => {
+    let alive = true;
+    const t = setTimeout(() => {
+      quick(input)
+        .then((r) => alive && setQr(r))
+        .catch(() => alive && setQr(null));
+    }, 120);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [input]);
+
+  const copy = async (text: string, tag: string) => {
+    await invoke("copy_text", { text });
+    setCopied(tag);
+    setTimeout(() => setCopied(""), 1300);
+  };
+
+  const send = async () => {
+    const q = input.trim();
+    if (!q || busy) return;
+    if (qr) {
+      copy(qr.value.replace(/[^\d.,\-eE+]/g, "").replace(/,/g, ""), "quick");
+      return;
+    }
+    const history: Turn[] = [...turns, { role: "user", text: q }];
+    setTurns(history);
+    setInput("");
+    setErr("");
+    setBusy(true);
+    abort.current = new AbortController();
+    try {
+      const a = await ask(s.geminiKey, s.geminiModel, history, abort.current.signal);
+      setTurns([...history, { role: "model", text: a }]);
+    } catch (e) {
+      const m = (e as Error).message;
+      if (m !== "NO_KEY") setErr(m);
+      setTurns(turns);
+      setInput(q);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const newChat = () => {
+    abort.current?.abort();
+    setTurns([]);
+    setErr("");
+    setInput("");
+    setBusy(false);
+    inputRef.current?.focus();
+  };
+
+  const setSource = (v: string, force = false) => {
+    const h = hist.current;
+    const now = Date.now();
+    if (!force && now - h.at < 700 && h.pos === h.stack.length - 1 && h.pos > 0) h.stack[h.pos] = v;
+    else {
+      h.stack = h.stack.slice(0, h.pos + 1);
+      h.stack.push(v);
+      h.pos = h.stack.length - 1;
+    }
+    h.at = now;
+    setSrc(v);
+  };
+  const undo = (redo: boolean) => {
+    const h = hist.current;
+    const pos = redo ? Math.min(h.stack.length - 1, h.pos + 1) : Math.max(0, h.pos - 1);
+    h.pos = pos;
+    h.at = 0;
+    setSrc(h.stack[pos]);
+  };
+
+  const runTranslate = async () => {
+    const t = src.trim();
+    if (!t || trBusy) return;
+    setTrBusy(true);
+    setTrErr("");
+    try {
+      const r = await translate(s.geminiKey, s.geminiModel, t, s.translateTarget);
+      setOut(r.translation);
+      setDetected(r.detected);
+    } catch (e) {
+      const m = (e as Error).message;
+      if (m !== "NO_KEY") setTrErr(m);
+    } finally {
+      setTrBusy(false);
+    }
+  };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      invoke("ask_hide");
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      setMode(mode === "ask" ? "translate" : "ask");
+    } else if (mode === "ask" && e.ctrlKey && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      newChat();
+    }
+  };
+
+  const noKey = ready && !s.geminiKey;
+  const lastAnswer = [...turns].reverse().find((t) => t.role === "model")?.text ?? "";
+
+  return (
+    <div className="ask-root" onMouseDown={(e) => e.target === e.currentTarget && invoke("ask_hide")} onKeyDown={onKey}>
+      <div className="ask-card" ref={cardRef}>
+        <div className="ask-top">
+          <Icon name={mode === "ask" ? "spark" : "translate"} size={20} className="grad-icon" />
+          {mode === "ask" ? (
+            <textarea
+              ref={inputRef}
+              className="ask-input"
+              rows={1}
+              placeholder={turns.length ? "Ask a follow-up…" : "Ask Paranoia anything, or type 12*8= or 100usd to idr ="}
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                e.target.style.height = "auto";
+                e.target.style.height = e.target.scrollHeight + "px";
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+            />
+          ) : (
+            <div className="grow" style={{ fontSize: 15, color: "var(--dim)" }}>
+              Translate to{" "}
+              <select className="field" style={{ width: "auto", display: "inline-block", height: 28 }} value={s.translateTarget} onChange={(e) => patch({ translateTarget: e.target.value })}>
+                {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
+              </select>
+            </div>
+          )}
+          <div className="mode" title="Switch with Tab">
+            <button className={mode === "ask" ? "on" : ""} onClick={() => setMode("ask")}>Ask</button>
+            <button className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>Translate</button>
+          </div>
+        </div>
+
+        {noKey && !(mode === "ask" && qr) && (
+          <div className="quick" style={{ display: "block" }}>
+            <KeySetup onSaved={focusInput} />
+          </div>
+        )}
+
+        {mode === "ask" && qr && (
+          <div className="quick">
+            <span className="muted">{qr.text}</span>
+            <span className="quick-val grad-text tnum">{qr.value}</span>
+            <span className="grow" />
+            {qr.note && <span className="faint" style={{ fontSize: 11 }}>{qr.note}</span>}
+            <button className="btn sm" onClick={() => copy(qr.value, "quick")}>{copied === "quick" ? "Copied" : "Copy"}</button>
+          </div>
+        )}
+
+        {mode === "ask" && (turns.length > 0 || busy || err) && (
+          <div className="ask-body" ref={bodyRef}>
+            {turns.map((t, i) =>
+              t.role === "user" ? (
+                <div key={i} className="msg-user">{t.text}</div>
+              ) : (
+                <div key={i} className="msg-model">
+                  <Markdown text={t.text} />
+                </div>
+              ),
+            )}
+            {busy && (
+              <div className="thinking">
+                <i />
+                <i />
+                <i />
+              </div>
+            )}
+            {err && <div className="error">{err}</div>}
+          </div>
+        )}
+
+        {mode === "translate" && !noKey && (
+          <div className="tr">
+            <div>
+              <div className="row faint" style={{ fontSize: 11 }}>
+                <span className="grow">{detected ? `Detected: ${detected}` : "Auto-detect"}</span>
+                <span className="tnum" style={{ color: src.length >= MAX_TR ? "var(--warn)" : undefined }}>{src.length}/{MAX_TR}</span>
+              </div>
+              <textarea
+                ref={srcRef}
+                maxLength={MAX_TR}
+                placeholder="Type or paste text. Enter to translate, Shift+Enter for a new line."
+                value={src}
+                onChange={(e) => setSource(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    runTranslate();
+                  } else if (e.ctrlKey && e.key.toLowerCase() === "z") {
+                    e.preventDefault();
+                    undo(e.shiftKey);
+                  } else if (e.ctrlKey && e.key.toLowerCase() === "y") {
+                    e.preventDefault();
+                    undo(true);
+                  }
+                }}
+              />
+            </div>
+            <div>
+              <div className="row faint" style={{ fontSize: 11 }}>
+                <span className="grow">{s.translateTarget}</span>
+                {out && (
+                  <button
+                    className="btn sm ghost"
+                    title="Swap languages"
+                    onClick={() => {
+                      if (detected && LANGUAGES.includes(detected)) patch({ translateTarget: detected });
+                      setSource(out, true);
+                      setOut("");
+                      setDetected("");
+                    }}
+                  >
+                    <Icon name="swap" size={12} />
+                  </button>
+                )}
+              </div>
+              <div className="tr-out">
+                {trBusy ? (
+                  <div className="thinking">
+                    <i />
+                    <i />
+                    <i />
+                  </div>
+                ) : trErr ? (
+                  <span className="error">{trErr}</span>
+                ) : out ? (
+                  out
+                ) : (
+                  <span className="faint">Translation appears here.</span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="ask-foot">
+          {mode === "ask" ? (
+            <>
+              <span><kbd>Enter</kbd> {qr ? "copy result" : "send"}</span>
+              <span><kbd>Shift+Enter</kbd> new line</span>
+              <span><kbd>Tab</kbd> translate</span>
+              <span className="grow" />
+              {lastAnswer && (
+                <button className="btn sm ghost" onClick={() => copy(lastAnswer, "answer")}>
+                  <Icon name="copy" size={12} /> {copied === "answer" ? "Copied" : "Copy"}
+                </button>
+              )}
+              {turns.length > 0 && (
+                <button className="btn sm ghost" onClick={newChat} title="Ctrl+N">
+                  <Icon name="plus" size={12} /> New chat
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <span><kbd>Enter</kbd> translate</span>
+              <span><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd> undo / redo</span>
+              <span><kbd>Tab</kbd> ask</span>
+              <span className="grow" />
+              {out && (
+                <button className="btn sm ghost" onClick={() => copy(out, "tr")}>
+                  <Icon name="copy" size={12} /> {copied === "tr" ? "Copied" : "Copy"}
+                </button>
+              )}
+              <button
+                className="btn sm ghost"
+                onClick={() => {
+                  setSource("", true);
+                  setOut("");
+                  setDetected("");
+                  srcRef.current?.focus();
+                }}
+              >
+                Clear
+              </button>
+            </>
+          )}
+          <span><kbd>Esc</kbd> close</span>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,138 @@
+// Shared app data hooks: calendar events, focus timer, water.
+import { useEffect, useState } from "react";
+import { loadCalendars, type CalEvent } from "./ical";
+import { ymd, startOfWeek } from "./hooks";
+import { kvGet, kvSet, useKv, type Todo } from "./store";
+
+// ---------------------------------------------------------------- calendar
+
+type Stored = { at: number; urls: string; events: (Omit<CalEvent, "start" | "end"> & { start: string; end: string })[]; errors: string[] };
+
+function revive(s: Stored): CalEvent[] {
+  return s.events.map((e) => ({ ...e, start: new Date(e.start), end: new Date(e.end) }));
+}
+
+/** Events from the iCal links, from 7 days ago to ~6 weeks ahead. Refreshed every 15 minutes. */
+export function useCalendar(urls: string[]) {
+  const key = urls.join("\n");
+  const [state, setState] = useState<{ events: CalEvent[]; errors: string[]; loading: boolean }>(() => {
+    try {
+      const raw = localStorage.getItem("c:cal");
+      if (raw) {
+        const s = JSON.parse(raw) as Stored;
+        if (s.urls === key) return { events: revive(s), errors: s.errors, loading: false };
+      }
+    } catch {
+      /* ignore */
+    }
+    return { events: [], errors: [], loading: urls.length > 0 };
+  });
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    if (!urls.length) {
+      setState({ events: [], errors: [], loading: false });
+      return;
+    }
+    let alive = true;
+    const load = async (force: boolean) => {
+      try {
+        const raw = localStorage.getItem("c:cal");
+        if (!force && raw) {
+          const s = JSON.parse(raw) as Stored;
+          if (s.urls === key && Date.now() - s.at < 15 * 60_000) return;
+        }
+      } catch {
+        /* ignore */
+      }
+      setState((s) => ({ ...s, loading: true }));
+      const from = new Date();
+      from.setDate(from.getDate() - 7);
+      from.setHours(0, 0, 0, 0);
+      const to = new Date();
+      to.setDate(to.getDate() + 45);
+      const { events, errors } = await loadCalendars(urls, from, to);
+      if (!alive) return;
+      const stored: Stored = { at: Date.now(), urls: key, errors, events: events.map((e) => ({ ...e, start: e.start.toISOString(), end: e.end.toISOString() })) };
+      try {
+        localStorage.setItem("c:cal", JSON.stringify(stored));
+      } catch {
+        /* ignore */
+      }
+      setState({ events, errors, loading: false });
+    };
+    load(nonce > 0);
+    const t = setInterval(() => load(false), 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, nonce]);
+  return { ...state, refresh: () => setNonce((n) => n + 1) };
+}
+
+export type WeekItem = { id: string; title: string; when: Date; allDay: boolean; kind: "event" | "todo"; source?: string; done?: boolean };
+
+export function weekItems(events: CalEvent[], todos: Todo[], from = startOfWeek()): WeekItem[] {
+  const to = new Date(from);
+  to.setDate(to.getDate() + 7);
+  const out: WeekItem[] = [];
+  for (const e of events) if (e.start < to && e.end > from) out.push({ id: e.id, title: e.title, when: e.start, allDay: e.allDay, kind: "event", source: e.source });
+  for (const t of todos) {
+    if (!t.date) continue;
+    const [y, m, d] = t.date.split("-").map(Number);
+    const [hh, mm] = (t.time ?? "00:00").split(":").map(Number);
+    const when = new Date(y, m - 1, d, hh, mm);
+    if (when >= from && when < to) out.push({ id: t.id, title: t.text, when, allDay: !t.time, kind: "todo", done: t.done });
+  }
+  return out.sort((a, b) => a.when.getTime() - b.when.getTime());
+}
+
+// ---------------------------------------------------------------- focus
+
+export type Focus = { mode: "idle" | "focus" | "break"; endsAt: number | null; left: number | null; sessions: number; date: string; total?: number };
+export const FOCUS0: Focus = { mode: "idle", endsAt: null, left: null, sessions: 0, date: "" };
+
+export function useFocus() {
+  return useKv<Focus>("focus", FOCUS0);
+}
+
+export async function focusAction(action: "start" | "pause" | "resume" | "reset" | "skip" | "break" | "extend", focusMin: number, breakMin: number) {
+  const f = await kvGet<Focus>("focus", FOCUS0);
+  const today = ymd(new Date());
+  const sessions = f.date === today ? f.sessions : 0;
+  let next: Focus = f;
+  if (action === "start") next = { mode: "focus", endsAt: Date.now() + focusMin * 60_000, left: null, sessions, date: today, total: focusMin * 60_000 };
+  if (action === "break") next = { mode: "break", endsAt: Date.now() + breakMin * 60_000, left: null, sessions, date: today, total: breakMin * 60_000 };
+  // "+5 min" on the alarm: back to focus for a few more minutes. The session that
+  // just ended was already counted, so take it back; it is counted again at the end.
+  if (action === "extend")
+    next = { mode: "focus", endsAt: Date.now() + focusMin * 60_000, left: null, sessions: f.mode === "break" ? Math.max(0, sessions - 1) : sessions, date: today, total: focusMin * 60_000 };
+  if (action === "pause" && f.endsAt) next = { ...f, left: Math.max(0, f.endsAt - Date.now()), endsAt: null };
+  if (action === "resume" && f.left !== null) next = { ...f, endsAt: Date.now() + f.left, left: null };
+  if (action === "reset") next = { ...FOCUS0, sessions, date: today };
+  if (action === "skip") {
+    next = f.mode === "focus"
+      ? { mode: "break", endsAt: Date.now() + breakMin * 60_000, left: null, sessions: sessions + 1, date: today, total: breakMin * 60_000 }
+      : { ...FOCUS0, sessions, date: today };
+  }
+  await kvSet("focus", next);
+}
+
+export function focusRemaining(f: Focus, now = Date.now()) {
+  if (f.left !== null) return f.left;
+  if (f.endsAt) return Math.max(0, f.endsAt - now);
+  return 0;
+}
+
+// ---------------------------------------------------------------- water
+
+export type Water = { date: string; count: number };
+
+export function useWater(): [number, (delta: number) => void] {
+  const [w, setW] = useKv<Water>("water", { date: "", count: 0 });
+  const today = ymd(new Date());
+  const count = w.date === today ? w.count : 0;
+  return [count, (delta: number) => setW((old) => ({ date: today, count: Math.max(0, (old.date === today ? old.count : 0) + delta) }))];
+}

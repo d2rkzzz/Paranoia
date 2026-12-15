@@ -1,0 +1,348 @@
+// The 9 widgets. Two are shown on the Home page; pick them in Settings > Notch & widgets
+// (or hover a widget and click the swap button).
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+import { Icon } from "../ui/Icon";
+import { fmtTime, useNow } from "../lib/hooks";
+import { focusAction, focusRemaining, useCalendar, useFocus, useWater, weekItems } from "../lib/data";
+import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
+import { useKv, useSettings, type Place, type Todo, type WidgetId } from "../lib/store";
+
+export const WIDGETS: { id: WidgetId; name: string; icon: string }[] = [
+  { id: "weather", name: "Weather", icon: "sun" },
+  { id: "prayer", name: "Next Prayer", icon: "mosque" },
+  { id: "clock", name: "World Clock", icon: "globe" },
+  { id: "moon", name: "Moon", icon: "moon" },
+  { id: "focus", name: "Focus", icon: "timer" },
+  { id: "battery", name: "Battery", icon: "battery" },
+  { id: "countdown", name: "Countdown", icon: "flag" },
+  { id: "week", name: "This Week", icon: "week" },
+  { id: "water", name: "Water", icon: "drop" },
+];
+
+function Head({ icon, children }: { icon: string; children: React.ReactNode }) {
+  return (
+    <div className="w-head">
+      <Icon name={icon} size={13} />
+      <span className="ellipsis">{children}</span>
+    </div>
+  );
+}
+
+function usePlace(): [Place | null, string | null] {
+  const [s] = useSettings();
+  const [p, setP] = useState<Place | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    resolvePlace(s.useMyLocation, s.place)
+      .then((r) => alive && (setP(r), setErr(r ? null : "Set a city in Settings")))
+      .catch((e) => alive && setErr(String(e)));
+    return () => {
+      alive = false;
+    };
+  }, [s.useMyLocation, s.place?.lat, s.place?.lon]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [p, err];
+}
+
+function WeatherW() {
+  const [s] = useSettings();
+  const [place, perr] = usePlace();
+  const [w, setW] = useState<Weather | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!place) return;
+    let alive = true;
+    const load = () => weather(place, s.tempUnit).then((r) => alive && (setW(r), setErr(""))).catch((e) => alive && setErr(String(e.message ?? e)));
+    load();
+    const t = setInterval(load, 10 * 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [place, s.tempUnit]);
+  const kind = w ? weatherKind(w.code) : "sun";
+  return (
+    <>
+      <Head icon="sun">{place?.name.split(",")[0] ?? "Weather"}</Head>
+      {!place ? (
+        <div className="w-sub">{perr ?? "Loading…"}</div>
+      ) : w ? (
+        <div className="row" style={{ flex: 1 }}>
+          <Icon name={kind === "sun" && !w.isDay ? "moon" : kind} size={34} className="grad-icon" />
+          <div className="grow">
+            <div className="w-big tnum">{Math.round(w.temp)}{w.unit}</div>
+            <div className="w-sub ellipsis">{weatherText(w.code)} · H {Math.round(w.hi)}° L {Math.round(w.lo)}°</div>
+          </div>
+        </div>
+      ) : (
+        <div className="w-sub">{err || "Loading…"}</div>
+      )}
+    </>
+  );
+}
+
+function PrayerW() {
+  const [s] = useSettings();
+  const [place, perr] = usePlace();
+  const now = useNow(15_000);
+  const [np, setNp] = useState<{ name: string; at: Date; tz: string } | null>(null);
+  const [err, setErr] = useState("");
+  const minute = Math.floor(now.getTime() / 60_000);
+  useEffect(() => {
+    if (!place) return;
+    nextPrayer(place, s.prayerMethod, s.prayerSchool)
+      .then((r) => (setNp({ ...r.next, tz: r.day.tz }), setErr("")))
+      .catch((e) => setErr(String(e.message ?? e)));
+  }, [place, s.prayerMethod, s.prayerSchool, np && np.at.getTime() < now.getTime() ? minute : 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const left = np ? Math.max(0, np.at.getTime() - now.getTime()) : 0;
+  const h = Math.floor(left / 3600_000);
+  const m = Math.floor((left % 3600_000) / 60_000);
+  return (
+    <>
+      <Head icon="mosque">Next prayer</Head>
+      {!place ? (
+        <div className="w-sub">{perr ?? "Loading…"}</div>
+      ) : np ? (
+        <>
+          <div className="w-big">{np.name}</div>
+          <div className="w-sub tnum">
+            {fmtTime(np.at, s.use24h, np.tz)} · in {h > 0 ? `${h}h ` : ""}{m}m
+          </div>
+        </>
+      ) : (
+        <div className="w-sub">{err || "Loading…"}</div>
+      )}
+    </>
+  );
+}
+
+function tzCity(tz: string) {
+  return tz.split("/").pop()!.replace(/_/g, " ");
+}
+
+function ClockW() {
+  const [s] = useSettings();
+  const now = useNow(10_000);
+  const compact = s.clocks.length > 3;
+  return (
+    <>
+      <Head icon="globe">World clock</Head>
+      <div
+        className="col"
+        style={{ gap: compact ? 2 : 3, flex: 1, minHeight: 0, overflowY: "auto", fontSize: compact ? 12 : undefined, lineHeight: compact ? 1.3 : undefined }}
+      >
+        {s.clocks.length === 0 && <div className="w-sub">Add a city in Settings</div>}
+        {s.clocks.map((tz) => {
+          let t = "";
+          let day = "";
+          try {
+            t = fmtTime(now, s.use24h, tz);
+            day = now.toLocaleDateString("en-US", { weekday: "short", timeZone: tz });
+          } catch {
+            t = "?";
+          }
+          return (
+            <div key={tz} className="row" style={{ justifyContent: "space-between" }}>
+              <span className="ellipsis muted">{tzCity(tz)}</span>
+              <span className="tnum">
+                <span className="faint" style={{ fontSize: 11 }}>{day} </span>
+                {t}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export function MoonGlyph({ size = 40, age }: { size?: number; age: number }) {
+  // Draw the lit part: two half-ellipses whose widths follow the phase.
+  const r = size / 2;
+  const phase = age / 29.530588853;
+  const k = Math.cos(phase * 2 * Math.PI); // 1 new, -1 full
+  const rx = Math.abs(k) * r;
+  const waxing = phase < 0.5;
+  const sweepOuter = waxing ? 1 : 0;
+  const sweepInner = k > 0 ? (waxing ? 0 : 1) : waxing ? 1 : 0;
+  const d = `M ${r} 0 A ${r} ${r} 0 0 ${sweepOuter} ${r} ${size} A ${rx} ${r} 0 0 ${sweepInner} ${r} 0 Z`;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      <circle cx={r} cy={r} r={r} fill="#24222e" />
+      <path d={d} fill="#f4ecd8" />
+    </svg>
+  );
+}
+
+function MoonW() {
+  const now = useNow(60_000);
+  const m = moon(now);
+  return (
+    <>
+      <Head icon="moon">Moon</Head>
+      <div className="row" style={{ flex: 1 }}>
+        <MoonGlyph age={m.age} size={40} />
+        <div className="grow">
+          <div style={{ fontWeight: 600, fontSize: 15 }}>{m.name}</div>
+          <div className="w-sub">{Math.round(m.illum * 100)}% lit · full {m.nextFull.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function fmtClock(ms: number) {
+  const s = Math.ceil(ms / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function FocusW() {
+  const [s] = useSettings();
+  const [f] = useFocus();
+  useNow(500);
+  const left = focusRemaining(f);
+  const running = f.endsAt !== null;
+  return (
+    <>
+      <Head icon="timer">{f.mode === "break" ? "Break" : "Focus"}</Head>
+      <div className="row" style={{ flex: 1 }}>
+        <div className="w-big tnum grow">{f.mode === "idle" ? fmtClock(s.focusMinutes * 60_000) : fmtClock(left)}</div>
+        {f.mode === "idle" ? (
+          <button className="icon-btn" onClick={() => focusAction("start", s.focusMinutes, s.breakMinutes)} title="Start">
+            <Icon name="play" />
+          </button>
+        ) : (
+          <>
+            <button className="icon-btn" onClick={() => focusAction(running ? "pause" : "resume", s.focusMinutes, s.breakMinutes)} title={running ? "Pause" : "Resume"}>
+              <Icon name={running ? "pause" : "play"} />
+            </button>
+            <button className="icon-btn" onClick={() => focusAction("reset", s.focusMinutes, s.breakMinutes)} title="Stop">
+              <Icon name="x" />
+            </button>
+          </>
+        )}
+      </div>
+      <div className="w-sub">{f.sessions} session{f.sessions === 1 ? "" : "s"} today</div>
+    </>
+  );
+}
+
+type Bat = { hasBattery: boolean; percent: number; charging: boolean; plugged: boolean; saver: boolean; secondsLeft: number };
+
+function BatteryW() {
+  const [b, setB] = useState<Bat | null>(null);
+  useEffect(() => {
+    const load = () => invoke<Bat>("battery").then(setB);
+    load();
+    const t = setInterval(load, 20_000);
+    return () => clearInterval(t);
+  }, []);
+  if (!b) return <Head icon="battery">Battery</Head>;
+  const hrs = b.secondsLeft > 0 ? `${Math.floor(b.secondsLeft / 3600)}h ${Math.floor((b.secondsLeft % 3600) / 60)}m left` : b.plugged ? "Plugged in" : "";
+  return (
+    <>
+      <Head icon="battery">Battery</Head>
+      {b.hasBattery ? (
+        <>
+          <div className="row">
+            <div className="w-big tnum">{b.percent}%</div>
+            {(b.charging || b.plugged) && <Icon name="bolt" size={18} className="grad-icon" />}
+          </div>
+          <div className="ov-bar" style={{ flex: "none" }}>
+            <div style={{ width: `${b.percent}%`, background: b.percent <= 15 ? "var(--bad)" : undefined }} />
+          </div>
+          <div className="w-sub">{b.charging ? "Charging" : hrs}{b.saver ? " · Saver on" : ""}</div>
+        </>
+      ) : (
+        <div className="w-sub">No battery. This PC runs on AC power.</div>
+      )}
+    </>
+  );
+}
+
+function CountdownW() {
+  const [s] = useSettings();
+  const now = useNow(60_000);
+  const [y, m, d] = s.countdown.date.split("-").map(Number);
+  const target = new Date(y, (m || 1) - 1, d || 1);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((target.getTime() - today.getTime()) / 86400000);
+  return (
+    <>
+      <Head icon="flag">{s.countdown.label || "Countdown"}</Head>
+      <div className="w-big tnum">{days === 0 ? "Today" : `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"}`}</div>
+      <div className="w-sub">{days < 0 ? "ago · " : days > 0 ? "to go · " : ""}{target.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</div>
+    </>
+  );
+}
+
+function WeekW() {
+  const [s] = useSettings();
+  const [todos] = useKv<Todo[]>("todos", []);
+  const { events } = useCalendar(s.icalUrls);
+  const now = useNow(60_000);
+  const items = weekItems(events, todos);
+  const upcoming = items.filter((i) => !i.done && (i.allDay ? i.when.getTime() + 86400000 > now.getTime() : i.when > now));
+  const next = upcoming[0];
+  return (
+    <>
+      <Head icon="week">This week</Head>
+      <div className="w-big tnum">{items.length} <span className="w-sub">item{items.length === 1 ? "" : "s"}</span></div>
+      <div className="w-sub ellipsis">
+        {next ? `Next: ${next.title} · ${next.when.toLocaleDateString("en-US", { weekday: "short" })}${next.allDay ? "" : " " + fmtTime(next.when, s.use24h)}` : "Nothing else this week"}
+      </div>
+    </>
+  );
+}
+
+function WaterW() {
+  const [s] = useSettings();
+  const [count, add] = useWater();
+  return (
+    <>
+      <Head icon="drop">Water</Head>
+      <div className="row" style={{ flex: 1 }}>
+        <div className="grow">
+          <div className="w-big tnum">
+            {count}
+            <span className="w-sub">/{s.waterGoal}</span>
+          </div>
+          <div className="w-sub">{count * s.waterGlassMl} ml</div>
+        </div>
+        <button className="icon-btn" onClick={() => add(-1)} title="Remove a glass">
+          <Icon name="x" size={14} />
+        </button>
+        <button className="btn sm primary" onClick={() => add(1)}>
+          <Icon name="plus" size={14} /> Glass
+        </button>
+      </div>
+    </>
+  );
+}
+
+const MAP: Record<WidgetId, () => React.ReactNode> = {
+  weather: WeatherW,
+  prayer: PrayerW,
+  clock: ClockW,
+  moon: MoonW,
+  focus: FocusW,
+  battery: BatteryW,
+  countdown: CountdownW,
+  week: WeekW,
+  water: WaterW,
+};
+
+export function Widget({ id, onSwap }: { id: WidgetId; onSwap?: () => void }) {
+  const C = MAP[id] ?? WeatherW;
+  return (
+    <div className="widget">
+      <C />
+      {onSwap && (
+        <button className="icon-btn w-swap" onClick={onSwap} title="Show the next widget">
+          <Icon name="swap" size={13} />
+        </button>
+      )}
+    </div>
+  );
+}

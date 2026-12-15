@@ -1,0 +1,99 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useState } from "react";
+import { Icon } from "../ui/Icon";
+import { useEvent, useNow } from "../lib/hooks";
+import { focusAction, focusRemaining, useFocus, useWater } from "../lib/data";
+import { useSettings } from "../lib/store";
+import { fmtClock } from "../widgets/Widgets";
+
+export function Tools() {
+  const [s] = useSettings();
+  const [f] = useFocus();
+  const [water, addWater] = useWater();
+  const [ocr, setOcr] = useState<string>(() => localStorage.getItem("last-ocr") ?? "");
+  useNow(500);
+  useEvent<string>("ocr-result", (t) => {
+    setOcr(t);
+    localStorage.setItem("last-ocr", t);
+  });
+
+  const total = f.mode !== "idle" && f.total ? f.total : (f.mode === "break" ? s.breakMinutes : s.focusMinutes) * 60_000;
+  const left = f.mode === "idle" ? total : focusRemaining(f);
+  const frac = f.mode === "idle" ? 0 : 1 - left / total;
+  const running = f.endsAt !== null;
+  const R = 56;
+  const C = 2 * Math.PI * R;
+  const act = (a: Parameters<typeof focusAction>[0]) => focusAction(a, s.focusMinutes, s.breakMinutes);
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, height: "100%" }}>
+      <div className="card col" style={{ alignItems: "center" }}>
+        <div className="label" style={{ alignSelf: "flex-start" }}>{f.mode === "break" ? "Break" : "Focus"}</div>
+        <div className="focus-ring">
+          <svg width="124" height="124">
+            <circle cx="62" cy="62" r={R} stroke="rgba(255,255,255,.1)" strokeWidth="6" fill="none" />
+            <defs>
+              <linearGradient id="fg" x1="0" x2="1">
+                <stop offset="0" stopColor="#ffb06b" />
+                <stop offset=".5" stopColor="#ff6fae" />
+                <stop offset="1" stopColor="#8a7dff" />
+              </linearGradient>
+            </defs>
+            <circle cx="62" cy="62" r={R} stroke="url(#fg)" strokeWidth="6" fill="none" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: "stroke-dashoffset .5s" }} />
+          </svg>
+          <div style={{ textAlign: "center" }}>
+            <div className="focus-time tnum">{fmtClock(left)}</div>
+            <div className="faint" style={{ fontSize: 11 }}>{f.sessions} today</div>
+          </div>
+        </div>
+        <div className="row">
+          {f.mode === "idle" ? (
+            <button className="btn primary sm" onClick={() => act("start")}><Icon name="play" size={12} /> Start {s.focusMinutes}m</button>
+          ) : (
+            <>
+              <button className="btn sm" onClick={() => act(running ? "pause" : "resume")}>{running ? "Pause" : "Resume"}</button>
+              <button className="btn sm" onClick={() => act("skip")}>Skip</button>
+              <button className="btn sm ghost" onClick={() => act("reset")}>Stop</button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="card col">
+        <div className="label">Water</div>
+        <div style={{ textAlign: "center" }}>
+          <span style={{ fontSize: 30, fontWeight: 600 }} className="tnum">{water}</span>
+          <span className="muted"> / {s.waterGoal} glasses</span>
+        </div>
+        <div className="glasses">
+          {Array.from({ length: Math.max(s.waterGoal, water) }, (_, i) => (
+            <div key={i} className={`glass ${i < water ? "full" : ""}`} />
+          ))}
+        </div>
+        <div className="faint" style={{ textAlign: "center", fontSize: 12 }}>
+          {water * s.waterGlassMl} ml of {s.waterGoal * s.waterGlassMl} ml
+        </div>
+        <div className="row" style={{ justifyContent: "center", marginTop: "auto" }}>
+          <button className="btn sm" onClick={() => addWater(-1)}>−</button>
+          <button className="btn sm primary" onClick={() => addWater(1)}><Icon name="drop" size={12} /> Add glass</button>
+        </div>
+      </div>
+
+      <div className="card col">
+        <div className="label">Smart OCR</div>
+        <div className="faint" style={{ fontSize: 12, lineHeight: 1.5 }}>
+          Drag a box around any text on screen. It is read offline by Windows and copied. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>
+        </div>
+        <button className="btn primary sm" onClick={() => invoke("ocr_start")}>
+          <Icon name="scan" size={13} /> Capture text
+        </button>
+        {ocr && (
+          <>
+            <div className="clip-text" style={{ WebkitLineClamp: 4, background: "#0e0e14", padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
+            <button className="btn sm" onClick={() => invoke("copy_text", { text: ocr })}><Icon name="copy" size={12} /> Copy again</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
