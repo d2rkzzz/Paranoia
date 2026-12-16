@@ -228,10 +228,10 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
 .scroll { overflow-y: auto; min-height: 0; }
 
 /* home */
-.home { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 12px; height: 100%; }
-.home > *, .panel-body > *, .music-top > .grow { min-width: 0; }
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 236px; grid-template-rows: minmax(0, 1fr); gap: 12px; height: 100%; }
+.home > *, .panel-body > *, .music-top > .grow { min-width: 0; min-height: 0; }
 .island { max-width: calc(100vw - 16px); max-height: calc(100vh - 8px); }
-.music { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.music { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }
 .music-top { display: flex; gap: 14px; align-items: center; }
 .cover { width: 92px; height: 92px; border-radius: 14px; object-fit: cover; background: linear-gradient(135deg, #24203a, #111); flex: none; display: grid; place-items: center; color: var(--faint); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
 .m-title { font-size: 16px; font-weight: 600; }
