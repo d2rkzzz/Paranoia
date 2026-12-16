@@ -46,7 +46,10 @@ pub fn win_notifications_status(request: bool) -> String {
         }
         return "error".into();
     }
-    listener.GetAccessStatus().map(|s| status_name(s).to_string()).unwrap_or_else(|_| "error".into())
+    // The listener has no GetAccessStatus in the WinRT contract; access is
+    // only reported by RequestAccessAsync, so a plain status read cannot
+    // know without asking. The UI only calls this with request=true.
+    "unspecified".into()
 }
 
 /// Toasts currently in the Windows notification center, newest last as
@@ -55,7 +58,13 @@ pub fn win_notifications_status(request: bool) -> String {
 pub fn win_notifications_recent() -> WinNotes {
     let empty = |status: &str| WinNotes { status: status.into(), items: vec![] };
     let Ok(listener) = UserNotificationListener::Current() else { return empty("error") };
-    let status = listener.GetAccessStatus().map(status_name).unwrap_or("error");
+    // Asking every poll is safe: once decided, Windows returns the stored
+    // answer without prompting again. It is also the only way to read it.
+    let status = listener
+        .RequestAccessAsync()
+        .and_then(|op| op.get())
+        .map(status_name)
+        .unwrap_or("error");
     if status != "allowed" {
         return empty(status);
     }

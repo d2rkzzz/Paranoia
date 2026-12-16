@@ -147,7 +147,7 @@ export function Services() {
   }, [s.useMyLocation, JSON.stringify(s.place), s.prayerMethod, s.prayerSchool, s.use24h]);
 
   // Windows notifications mirrored into the island (opt-in). Polls the
-  // notification center every 5s; only ids never seen before flash, and
+  // notification center every 15s; only ids never seen before flash, and
   // Paranoia's own toasts are skipped so they do not echo.
   const seenWin = useRef<Set<number> | null>(null);
   useEffect(() => {
@@ -177,7 +177,7 @@ export function Services() {
       }
     };
     void check();
-    const id = setInterval(check, 5_000);
+    const id = setInterval(check, 15_000);
     return () => { alive = false; clearInterval(id); };
   }, [s.winNotifications]);
 
