@@ -228,6 +228,7 @@ function General() {
       <Opt title="Brightness" desc="Laptops and tablets with a built-in screen."><Toggle on={s.overlays.brightness} onChange={(v) => ov("brightness", v)} /></Opt>
       <Opt title="Caps Lock"><Toggle on={s.overlays.caps} onChange={(v) => ov("caps", v)} /></Opt>
       <Opt title="Keyboard language"><Toggle on={s.overlays.lang} onChange={(v) => ov("lang", v)} /></Opt>
+      <Opt title="Bluetooth audio" desc="AirPods and other Bluetooth headphones flash in the pill when they connect, with battery when Windows reports it."><Toggle on={s.overlays.bluetooth} onChange={(v) => ov("bluetooth", v)} /></Opt>
     </>
   );
 }

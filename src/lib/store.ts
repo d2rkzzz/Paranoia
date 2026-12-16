@@ -109,7 +109,7 @@ export type Settings = {
   focusAlarm: boolean;
   peekKey: "ctrl" | "alt" | "shift" | "off";
   alarmPauseMusic: boolean;
-  overlays: { volume: boolean; brightness: boolean; caps: boolean; lang: boolean };
+  overlays: { volume: boolean; brightness: boolean; caps: boolean; lang: boolean; bluetooth: boolean };
   lyrics: boolean;
   lyricsInPill: boolean;
   coverStyle: "default" | "rounded" | "spin" | "bouncy" | "off";
@@ -169,7 +169,7 @@ export const DEFAULT_SETTINGS: Settings = {
   focusAlarm: true,
   peekKey: "ctrl",
   alarmPauseMusic: true,
-  overlays: { volume: true, brightness: true, caps: true, lang: true },
+  overlays: { volume: true, brightness: true, caps: true, lang: true, bluetooth: true },
   lyrics: false,
   lyricsInPill: true,
   coverStyle: "default",

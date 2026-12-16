@@ -1,14 +1,26 @@
-//! Watches volume, brightness, Caps Lock and the keyboard language, and tells the notch
-//! to show a short overlay when one of them changes.
+//! Watches volume, brightness, Caps Lock, the keyboard language and Bluetooth
+//! audio connections, and tells the notch to show a short overlay when one
+//! of them changes.
 
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     thread,
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter};
 use windows::{
+    core::{w, GUID},
     Win32::{
+        Devices::{
+            DeviceAndDriverInstallation::{
+                SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
+                SetupDiGetDeviceInstanceIdW, SetupDiGetDevicePropertyW, DIGCF_ALLCLASSES,
+                DIGCF_PRESENT, HDEVINFO, SP_DEVINFO_DATA,
+            },
+            Properties::{DEVPKEY_Device_FriendlyName, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_STRING},
+        },
+        Foundation::DEVPROPKEY,
         Globalization::{GetLocaleInfoEx, LCIDToLocaleName},
         Media::Audio::{
             eCapture, eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
@@ -139,6 +151,94 @@ fn lang_name(langid: u16) -> (String, String) {
     }
 }
 
+/// Battery percent Windows stores for Bluetooth devices (HFP / LE battery
+/// reporting). Undocumented PnP property, usually on the Hands-Free node;
+/// absent when the device never reports battery to Windows.
+const DEVPKEY_BLUETOOTH_BATTERY: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5),
+    pid: 2,
+};
+
+fn dev_prop(set: HDEVINFO, data: &SP_DEVINFO_DATA, key: &DEVPROPKEY) -> Option<(u32, Vec<u8>)> {
+    let mut ty = Default::default();
+    let mut buf = vec![0u8; 512];
+    let mut need = 0u32;
+    unsafe {
+        SetupDiGetDevicePropertyW(set, data, key, &mut ty, Some(&mut buf), Some(&mut need), 0)
+            .ok()?;
+    }
+    buf.truncate(need as usize);
+    Some((ty.0, buf))
+}
+
+/// Present Bluetooth audio devices as (display name, battery percent).
+/// A connected headset shows up as present BTHENUM service nodes: A2DP
+/// ({0000110B-...}, music) and Hands-Free ({0000111E-...}, calls + battery).
+/// Disconnected paired devices are not present, so a name appearing here is
+/// a fresh connection. shortcut: classic Bluetooth only, LE Audio devices
+/// enumerate elsewhere and are missed until one shows up to test against.
+fn bt_audio_devices() -> Vec<(String, Option<u8>)> {
+    let mut out: Vec<(String, Option<u8>)> = Vec::new();
+    unsafe {
+        let Ok(set) = SetupDiGetClassDevsW(
+            None,
+            w!("BTHENUM"),
+            None,
+            DIGCF_ALLCLASSES | DIGCF_PRESENT,
+        ) else {
+            return out;
+        };
+        for i in 0..256 {
+            let mut data = SP_DEVINFO_DATA {
+                cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+                ..Default::default()
+            };
+            if SetupDiEnumDeviceInfo(set, i, &mut data).is_err() {
+                break;
+            }
+            let mut id = [0u16; 256];
+            if SetupDiGetDeviceInstanceIdW(set, &data, Some(&mut id), None).is_err() {
+                continue;
+            }
+            let id = String::from_utf16_lossy(&id).to_uppercase();
+            if !id.contains("0000110B") && !id.contains("0000111E") {
+                continue; // Not an audio service (mouse, keyboard, ...).
+            }
+            let Some((ty, buf)) = dev_prop(set, &data, &DEVPKEY_Device_FriendlyName) else {
+                continue;
+            };
+            if ty != DEVPROP_TYPE_STRING.0 {
+                continue;
+            }
+            let wide: Vec<u16> = buf
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&c| c != 0)
+                .collect();
+            let name = String::from_utf16_lossy(&wide);
+            let name = name
+                .strip_suffix(" Hands-Free AG")
+                .or_else(|| name.strip_suffix(" Hands-Free"))
+                .unwrap_or(&name)
+                .trim()
+                .to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let battery = dev_prop(set, &data, &DEVPKEY_BLUETOOTH_BATTERY)
+                .filter(|(ty, buf)| *ty == DEVPROP_TYPE_BYTE.0 && !buf.is_empty() && buf[0] <= 100)
+                .map(|(_, buf)| buf[0]);
+            // A2DP and Hands-Free are one device: merge, keep any battery.
+            match out.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+                Some((_, b)) => *b = b.or(battery),
+                None => out.push((name, battery)),
+            }
+        }
+        let _ = SetupDiDestroyDeviceInfoList(set);
+    }
+    out
+}
+
 pub fn start(app: AppHandle) {
     // Volume, Caps Lock and language: cheap calls, polled quickly.
     let a = app.clone();
@@ -229,6 +329,44 @@ pub fn start(app: AppHandle) {
                     }
                 }
             }
+        }
+    });
+
+    // Bluetooth audio (TWS/headphones): poll present audio service nodes.
+    // First poll is the baseline, so already-connected buds stay quiet on
+    // launch; a name appearing after that is a fresh connection.
+    let bt_app = app.clone();
+    thread::spawn(move || {
+        let mut known: Option<HashMap<String, Option<u8>>> = None;
+        // Shown without battery: re-show once if battery lands within 10s
+        // (the Hands-Free node often appears a beat after A2DP).
+        let mut awaiting_battery: HashMap<String, Instant> = HashMap::new();
+        loop {
+            thread::sleep(Duration::from_secs(2));
+            let devices = bt_audio_devices();
+            let now: HashMap<String, Option<u8>> = devices
+                .iter()
+                .map(|(n, b)| (n.to_lowercase(), *b))
+                .collect();
+            let Some(prev) = known.replace(now.clone()) else { continue };
+            for (name, battery) in devices {
+                let key = name.to_lowercase();
+                if !prev.contains_key(&key) {
+                    // value: battery percent, or -1 when Windows has none.
+                    emit(&bt_app, "bluetooth", battery.map_or(-1.0, |b| b as f64), true, name);
+                    if battery.is_none() {
+                        awaiting_battery.insert(key, Instant::now());
+                    }
+                } else if let Some(since) = awaiting_battery.get(&key) {
+                    if since.elapsed() > Duration::from_secs(10) {
+                        awaiting_battery.remove(&key);
+                    } else if let Some(b) = battery {
+                        awaiting_battery.remove(&key);
+                        emit(&bt_app, "bluetooth", b as f64, true, name);
+                    }
+                }
+            }
+            awaiting_battery.retain(|k, _| now.contains_key(k));
         }
     });
 

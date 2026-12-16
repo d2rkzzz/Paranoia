@@ -47,6 +47,22 @@ function OverlayView({ ov }: { ov: Ov }) {
       </div>
     );
   }
+  if (ov.kind === "bluetooth") {
+    return (
+      <div className="ov ov-bt" key={ov.at}>
+        <span className="ov-bt-icon">
+          <Icon name="headset" size={18} />
+        </span>
+        <span className="ov-bt-text">
+          <span className="ov-bt-title ellipsis">{ov.label} Connected</span>
+          <span className="ov-bt-sub">
+            {ov.value >= 0 ? `Battery ${Math.round(ov.value)}% · Bluetooth Audio` : "Bluetooth Audio"}
+          </span>
+        </span>
+        <Icon name="bluetooth" size={15} className="grad-icon" />
+      </div>
+    );
+  }
   if (ov.kind === "mic") {
     return (
       <div className="ov" key={ov.at}>
@@ -244,7 +260,7 @@ export function Notch() {
   useEvent<Omit<Ov, "at">>("overlay", (o) => {
     const k = o.kind as keyof typeof s.overlays;
     if (k in s.overlays && !s.overlays[k]) return;
-    showOv(o);
+    showOv(o, o.kind === "bluetooth" ? 4200 : 1700);
   });
   useEvent<boolean>("notch-expanded", (v) => setOpen(v));
   const [peek, setPeek] = useState(false);
@@ -463,6 +479,7 @@ export function Notch() {
   let pw = 186,
     ph = 32;
   if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
+  else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (ov) (pw = ov.snoozeTodoId ? 400 : 330), (ph = 38);
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);

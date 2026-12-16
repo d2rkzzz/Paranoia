@@ -1807,3 +1807,10 @@ html[data-reduce-gpu="1"] .content .wopt .num { animation: none; }
 .ly-skel-row.cur span { height: 13px; border-radius: 7px; background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent) 25%, color-mix(in srgb, var(--accent) 48%, transparent) 50%, color-mix(in srgb, var(--accent) 22%, transparent) 75%); }
 @keyframes ly-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 html[data-reduce-gpu="1"] .ly-skel-row span { animation: none; }
+
+/* Bluetooth audio connect peek: two lines like a phone's island. */
+.ov-bt { gap: 12px; padding: 0 16px; }
+.ov-bt-icon { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #7dd3fc; background: rgba(56, 189, 248, 0.14); }
+.ov-bt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ov-bt-title { font-size: 13px; font-weight: 600; }
+.ov-bt-sub { font-size: 11px; color: var(--dim); }
