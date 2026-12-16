@@ -280,6 +280,20 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void, bo
     followPlayingApp: s.followPlayingApp !== false,
     preferredMediaApp: typeof s.preferredMediaApp === "string" ? s.preferredMediaApp : "",
     idleRotation: sanitizeIdleRotation(s.idleRotation),
+    // Old/partial saved settings must never crash a window: every field
+    // Settings touches is coerced to its expected type here.
+    geminiKey: typeof s.geminiKey === "string" ? s.geminiKey : "",
+    geminiModel: typeof s.geminiModel === "string" && s.geminiModel ? s.geminiModel : DEFAULT_SETTINGS.geminiModel,
+    translateTarget: typeof s.translateTarget === "string" && s.translateTarget ? s.translateTarget : DEFAULT_SETTINGS.translateTarget,
+    icalUrls: (Array.isArray(s.icalUrls) ? s.icalUrls : []).filter((u) => typeof u === "string"),
+    clocks: (Array.isArray(s.clocks) ? s.clocks : DEFAULT_SETTINGS.clocks).filter((c) => typeof c === "string"),
+    place: s.place && typeof s.place === "object" && typeof s.place.lat === "number" && typeof s.place.lon === "number" ? s.place : null,
+    font: typeof s.font === "string" && s.font ? s.font : DEFAULT_SETTINGS.font,
+    ocrLang: typeof s.ocrLang === "string" && s.ocrLang ? s.ocrLang : "auto",
+    waterGoal: clampNum(s.waterGoal, 1, 30, DEFAULT_SETTINGS.waterGoal),
+    waterGlassMl: clampNum(s.waterGlassMl, 50, 2000, DEFAULT_SETTINGS.waterGlassMl),
+    focusMinutes: clampNum(s.focusMinutes, 1, 240, DEFAULT_SETTINGS.focusMinutes),
+    breakMinutes: clampNum(s.breakMinutes, 1, 120, DEFAULT_SETTINGS.breakMinutes),
     customFonts: (Array.isArray(s.customFonts) ? s.customFonts : [])
       .filter((f) => f && typeof f.id === "string" && typeof f.name === "string" &&
         typeof f.dataUrl === "string" && f.dataUrl.startsWith("data:font/") && f.dataUrl.length < 4_500_000)

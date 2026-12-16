@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { StrictMode, type ComponentType } from "react";
+import { Component, StrictMode, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { Notch } from "./notch/Notch";
@@ -46,8 +46,24 @@ const views: Record<string, ComponentType> = {
 };
 const View = views[label] ?? Settings;
 
+// A render error in one window (e.g. Settings with odd saved data) must
+// show a message, not take the whole app down with it.
+class Boundary extends Component<{ children: ReactNode }, { err: boolean }> {
+  state = { err: false };
+  static getDerivedStateFromError() { return { err: true }; }
+  render() {
+    if (this.state.err)
+      return <div style={{ padding: 24, color: "#f1f0f5", fontFamily: "Segoe UI, sans-serif" }}>
+        Something in this window broke. Close it and reopen; your settings are safe.
+      </div>;
+    return this.props.children;
+  }
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <View />
+    <Boundary>
+      <View />
+    </Boundary>
   </StrictMode>,
 );
