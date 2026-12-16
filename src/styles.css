@@ -1375,10 +1375,10 @@ html[data-reduce-gpu="1"] .restored { animation: none; }
 /* Flat rule with enough specificity to beat the GPU-idle
    `.track > div { transition: none }` above. The previous nested form
    dropped the transition entirely, so seeks snapped with no glide. */
-.track .track-fill { width: 100%; transform-origin: left center; transition: transform 0.45s var(--ease), background 0.18s var(--ease); }
+.track .track-fill { width: 100%; transform-origin: left center; transition: background 0.18s var(--ease); will-change: transform; }
 .track > div::after { display: none; }
 .track:hover .track-fill { background: var(--grad); }
-.track-thumb { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); transform: translate(-50%, -50%) scale(0); transition: left 0.45s var(--ease), transform 0.18s var(--ease-spring); pointer-events: none; }
+.track-thumb { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); transform: translate(-50%, -50%) scale(0); transition: transform 0.18s var(--ease-spring); pointer-events: none; }
 .track:hover .track-thumb, .track:active .track-thumb, .track.seeking .track-thumb { transform: translate(-50%, -50%) scale(1); }
 /* Volume: registered custom property so the fill gradient glides. */
 @property --vol { syntax: "<percentage>"; inherits: false; initial-value: 50%; }

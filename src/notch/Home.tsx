@@ -201,7 +201,42 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
   useEffect(() => {
     if (seekPct != null && Math.abs(pct - seekPct) < 1.5) setSeekPct(null);
   }, [pct, seekPct]);
-  const displayPct = seekPct ?? pct;
+  const targetPct = seekPct ?? pct;
+  // JS-driven glide: the CSS transition used --ease (cubic-bezier(0.16,1,
+  // 0.3,1)), which covers ~80% of the distance in the first 100ms, so a
+  // seek read as a snap. Animate the displayed value with rAF instead:
+  // smoothstep over up to 550ms, retargeting from the current value if
+  // clicked again mid-glide. While seekPct is held, the 500ms position
+  // poll cannot override the target. Playback steps glide the same way.
+  const [displayPct, setDisplayPct] = useState(targetPct);
+  const displayRef = useRef(targetPct);
+  const rafRef = useRef(0);
+  useEffect(() => {
+    const from = displayRef.current;
+    const to = Math.min(100, Math.max(0, targetPct));
+    if (Math.abs(to - from) < 0.01) return;
+    const instant =
+      document.documentElement.dataset.reduceGpu === "1" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (instant) {
+      displayRef.current = to;
+      setDisplayPct(to);
+      return;
+    }
+    const dur = Math.min(550, Math.max(160, Math.abs(to - from) * 18));
+    const start = performance.now();
+    cancelAnimationFrame(rafRef.current);
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / dur);
+      const e = t * t * (3 - 2 * t); // smoothstep: visible throughout
+      const v = from + (to - from) * e;
+      displayRef.current = v;
+      setDisplayPct(v);
+      if (t < 1) rafRef.current = requestAnimationFrame(step);
+    };
+    rafRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [targetPct]);
   const coverCls = `cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`;
   const titleCls = `m-title ellipsis title-${s.titleEffect}`;
   return (
