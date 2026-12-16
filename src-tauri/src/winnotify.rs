@@ -40,7 +40,7 @@ pub fn win_notifications_status(request: bool) -> String {
     let Ok(listener) = UserNotificationListener::Current() else { return "error".into() };
     if request {
         if let Ok(op) = listener.RequestAccessAsync() {
-            if let Ok(s) = op.get() {
+            if let Ok(s) = op.join() {
                 return status_name(s).into();
             }
         }
@@ -62,14 +62,14 @@ pub fn win_notifications_recent() -> WinNotes {
     // answer without prompting again. It is also the only way to read it.
     let status = listener
         .RequestAccessAsync()
-        .and_then(|op| op.get())
+        .and_then(|op| op.join())
         .map(status_name)
         .unwrap_or("error");
     if status != "allowed" {
         return empty(status);
     }
     let Ok(op) = listener.GetNotificationsAsync(NotificationKinds::Toast) else { return empty("error") };
-    let Ok(list) = op.get() else { return empty("error") };
+    let Ok(list) = op.join() else { return empty("error") };
     let mut items = Vec::new();
     for i in 0..list.Size().unwrap_or(0) {
         let Ok(n) = list.GetAt(i) else { continue };
