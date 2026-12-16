@@ -634,9 +634,6 @@ export function Notch() {
             <button className="icon-btn" title="Ask Paranoia" onClick={() => invoke("ask_open", { mode: "ask" })}>
               <Icon name="spark" size={16} />
             </button>
-            <button className="icon-btn" title="Translate" onClick={() => invoke("ask_open", { mode: "translate" })}>
-              <Icon name="translate" size={16} />
-            </button>
             <button
               className={`icon-btn ${s.minimized ? "on" : ""}`}
               title={s.minimized ? "Un-minimize: back to the normal pill" : "Minimize to a tiny square/circle (hover it to reopen)"}
