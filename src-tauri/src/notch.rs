@@ -585,7 +585,3 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
     hidden
 }
 
-#[tauri::command]
-pub fn notch_toggle_hidden(app: AppHandle) -> bool {
-    toggle_hidden(&app)
-}

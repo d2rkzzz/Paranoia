@@ -1,13 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { StrictMode, type ComponentType } from "react";
+import { StrictMode, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
-import { Notch } from "./notch/Notch";
-import { Ask } from "./ask/Ask";
-import { Settings } from "./settings/Settings";
-import { OcrSelect } from "./ocr/OcrSelect";
-import { Alarm } from "./alarm/Alarm";
-import { AboutDialog } from "./about/About";
 
 const label = getCurrentWindow().label;
 // Hidden windows (Ask/Settings/Alarm/OCR) must cost nothing: freeze every
@@ -34,18 +28,21 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "F5" || (e.ctrlKey && e.key.toLowerCase() === "r")) e.preventDefault();
 });
 
-const views: Record<string, ComponentType> = {
-  notch: Notch,
-  ask: Ask,
-  settings: Settings,
-  ocr: OcrSelect,
-  alarm: Alarm,
-  about: AboutDialog,
+// Lazy per window: hidden windows must not load every view's code.
+const views = {
+  notch: lazy(() => import("./notch/Notch").then((m) => ({ default: m.Notch }))),
+  ask: lazy(() => import("./ask/Ask").then((m) => ({ default: m.Ask }))),
+  settings: lazy(() => import("./settings/Settings").then((m) => ({ default: m.Settings }))),
+  ocr: lazy(() => import("./ocr/OcrSelect").then((m) => ({ default: m.OcrSelect }))),
+  alarm: lazy(() => import("./alarm/Alarm").then((m) => ({ default: m.Alarm }))),
+  about: lazy(() => import("./about/About").then((m) => ({ default: m.AboutDialog }))),
 };
-const View = views[label] ?? Settings;
+const View = views[label as keyof typeof views] ?? views.settings;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <View />
+    <Suspense fallback={null}>
+      <View />
+    </Suspense>
   </StrictMode>,
 );

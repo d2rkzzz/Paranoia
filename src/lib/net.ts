@@ -36,11 +36,3 @@ export async function cached<T>(key: string, maxAgeMs: number, load: () => Promi
   return v;
 }
 
-export function peekCache<T>(key: string): T | null {
-  try {
-    const raw = localStorage.getItem("c:" + key);
-    return raw ? (JSON.parse(raw).v as T) : null;
-  } catch {
-    return null;
-  }
-}

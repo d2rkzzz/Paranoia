@@ -86,10 +86,6 @@ pub fn copy_files(app: AppHandle, paths: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn file_exists(path: String) -> bool {
-    std::path::Path::new(&path).exists()
-}
 
 pub fn open_settings(app: &AppHandle, section: Option<&str>) {
     if let Some(w) = app.get_webview_window("settings") {
