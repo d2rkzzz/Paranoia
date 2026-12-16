@@ -1397,3 +1397,9 @@ button.about-row, .set-close, .side-search-clear, .todo-dot, .check,
 @starting-style { .content-page { opacity: 0; transform: translateY(6px); } }
 html[data-reduce-gpu="1"] .track-fill, html[data-reduce-gpu="1"] .track-thumb,
 html[data-reduce-gpu="1"] .volume-slider, html[data-reduce-gpu="1"] .content-page { transition: none; }
+
+/* Title must never slide under the cover: no negative side margin,
+   text column clips, cover stays above any title glow/glitch. */
+.music-top > .grow { overflow: hidden; }
+.music-top .cover { position: relative; z-index: 2; }
+.m-title { margin-left: 0; margin-right: 0; padding-left: 2px; padding-right: 2px; max-width: 100%; }
