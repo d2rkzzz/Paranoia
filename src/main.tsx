@@ -8,6 +8,7 @@ import { Settings } from "./settings/Settings";
 import { OcrSelect } from "./ocr/OcrSelect";
 import { Alarm } from "./alarm/Alarm";
 import { AboutDialog } from "./about/About";
+import { Karaoke } from "./notch/Karaoke";
 
 const label = getCurrentWindow().label;
 // Hidden windows (Ask/Settings/Alarm/OCR) must cost nothing: freeze every
@@ -19,7 +20,7 @@ const label = getCurrentWindow().label;
 const syncVisibility = () =>
   document.documentElement.classList.toggle(
     "doc-hidden",
-    label !== "notch" && document.visibilityState !== "visible",
+    label !== "notch" && label !== "karaoke" && document.visibilityState !== "visible",
   );
 document.addEventListener("visibilitychange", syncVisibility);
 syncVisibility();
@@ -41,6 +42,7 @@ const views: Record<string, ComponentType> = {
   ocr: OcrSelect,
   alarm: Alarm,
   about: AboutDialog,
+  karaoke: Karaoke,
 };
 const View = views[label] ?? Settings;
 

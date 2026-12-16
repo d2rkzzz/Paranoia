@@ -1248,3 +1248,18 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
 .island.open .pill { transition: opacity 0.08s var(--ease), visibility 0s 0.09s; visibility: hidden; }
 .panel { inset: auto; top: 0; left: calc(50% - 340px); width: 680px; height: 400px; visibility: hidden; transition: opacity 0.18s var(--ease), transform 0.32s var(--ease), visibility 0s 0.2s; }
 .island.open .panel { visibility: visible; transition: opacity 0.2s var(--ease) 0.08s, transform 0.34s var(--ease-spring) 0.04s, visibility 0s; }
+
+/* Stats HUD strip (Home) + snooze button + floating karaoke. Quiet chrome,
+   tabular numbers, one accent bar per stat. */
+.stats-strip { display: flex; gap: 8px; padding: 8px 12px 0; }
+.stat-cell { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.07); min-width: 0; }
+.stat-label { font-size: 10px; letter-spacing: .04em; opacity: .55; }
+.stat-value { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.stat-bar { height: 3px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; }
+.stat-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .6s ease; }
+.ov-snooze { flex: none; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: inherit; border-radius: 999px; padding: 3px 10px; font-size: 11px; cursor: pointer; }
+.ov-snooze:hover { background: rgba(255,255,255,.16); }
+.karaoke { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; pointer-events: none; }
+.karaoke-cur { font-size: 26px; font-weight: 700; color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.85), 0 1px 3px rgba(0,0,0,.9); padding: 0 24px; }
+.karaoke-next { font-size: 14px; font-weight: 600; color: rgba(255,255,255,.65); text-shadow: 0 1px 8px rgba(0,0,0,.85); padding: 0 24px; }
+html[data-reduce-gpu="1"] .stat-bar i { transition: none; }

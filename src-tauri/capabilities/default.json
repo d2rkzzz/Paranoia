@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions for all Paranoia windows",
-  "windows": ["notch", "ask", "settings", "ocr", "alarm", "about"],
+  "windows": ["notch", "ask", "settings", "ocr", "alarm", "about", "karaoke"],
   "permissions": [
     "core:default",
     "core:window:allow-show",
