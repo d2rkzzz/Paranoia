@@ -198,9 +198,6 @@ function General() {
       <Opt title="Windows notifications in the notch" desc="New Windows notifications flash in the pill and land in the Calendar list. Windows may ask for access the first time; if you said no, allow it in Windows Settings > Privacy & security > Notifications.">
         <Toggle on={s.winNotifications} onChange={(v) => { patch({ winNotifications: v }); if (v) void invoke("win_notifications_status", { request: true }).catch(() => {}); }} />
       </Opt>
-      <Opt title="Stats HUD" desc="CPU, GPU, RAM and network on Home, like a game overlay. No FPS: Paranoia cannot measure another app's frame rate, so it does not invent one. Only reads while Home is open.">
-        <Toggle on={s.statsHud} onChange={(v) => patch({ statsHud: v })} />
-      </Opt>
       <Opt title="24-hour clock">        <Toggle on={s.use24h} onChange={(v) => patch({ use24h: v })} />
       </Opt>
       <h2>Updates</h2>

@@ -133,7 +133,6 @@ export type Settings = {
   widgetGradients: boolean;
   reduceGpu: boolean;
   winNotifications: boolean;
-  statsHud: boolean;
   karaoke: boolean;
   autoUpdateCheck: boolean;
   notchScale: number;
@@ -195,7 +194,6 @@ export const DEFAULT_SETTINGS: Settings = {
   widgetGradients: true,
   reduceGpu: false,
   winNotifications: false,
-  statsHud: false,
   karaoke: false,
   autoUpdateCheck: true,
   notchScale: 100,
@@ -276,7 +274,6 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void, bo
     widgetGradients: s.widgetGradients !== false,
     reduceGpu: s.reduceGpu === true,
     winNotifications: s.winNotifications === true,
-    statsHud: s.statsHud === true,
     karaoke: s.karaoke === true,
     autoUpdateCheck: s.autoUpdateCheck !== false,
     notchScale: clampNum(s.notchScale, 80, 105, 100),

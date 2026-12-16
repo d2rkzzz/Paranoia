@@ -6,41 +6,6 @@ import { useLyrics, type Lyrics } from "../lib/lyrics";
 import { useSettings, type WidgetId } from "../lib/store";
 import { Widget, WIDGETS } from "../widgets/Widgets";
 
-type Stats = { cpu: number; ramUsedGb: number; ramTotalGb: number; gpu: number | null; netMbps: number | null };
-
-/** NVIDIA-overlay style strip: CPU, GPU, RAM, network. Polls only while
- *  Home is on screen (this component unmounts with the panel), slower
- *  under Reduce GPU. No FPS: Paranoia cannot measure another app's frame
- *  rate honestly, so it does not invent one. */
-function StatsStrip() {
-  const [s] = useSettings();
-  const [st, setSt] = useState<Stats | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const read = () => invoke<Stats>("stats_get").then((v) => alive && setSt(v)).catch(() => {});
-    void read();
-    const id = setInterval(read, s.reduceGpu ? 2000 : 1000);
-    return () => { alive = false; clearInterval(id); };
-  }, [s.reduceGpu]);
-  if (!st) return null;
-  const cell = (label: string, value: string, pct?: number) => (
-    <div className="stat-cell">
-      <span className="stat-label">{label}</span>
-      <span className="stat-value tnum">{value}</span>
-      {pct !== undefined && <span className="stat-bar"><i style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} /></span>}
-    </div>
-  );
-  const ramPct = st.ramTotalGb ? (st.ramUsedGb / st.ramTotalGb) * 100 : 0;
-  return (
-    <div className="stats-strip" title="Live system stats. No FPS: Paranoia cannot measure another app's frame rate.">
-      {cell("CPU", `${Math.round(st.cpu)}%`, st.cpu)}
-      {st.gpu !== null && cell("GPU", `${Math.round(st.gpu)}%`, st.gpu)}
-      {cell("RAM", `${st.ramUsedGb.toFixed(1)}/${st.ramTotalGb.toFixed(0)} GB`, ramPct)}
-      {st.netMbps !== null && cell("NET", st.netMbps >= 10 ? `${st.netMbps.toFixed(0)} Mb/s` : `${st.netMbps.toFixed(1)} Mb/s`)}
-    </div>
-  );
-}
-
 function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; onSeek: (timeSec: number) => void }) {
   if (ly === undefined) return <div className="lyrics"><div className="ly">Looking for lyrics…</div></div>;
   if (ly === null) return <div className="lyrics"><div className="ly">No lyrics found on LRCLIB</div></div>;
@@ -342,7 +307,6 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
           </div>
         )}
       </div>
-      {s.statsHud && <StatsStrip />}
       <div className="widgets">
         <Widget id={s.widgets[0]} onSwap={() => swap(0)} />
         <Widget id={s.widgets[1]} onSwap={() => swap(1)} />

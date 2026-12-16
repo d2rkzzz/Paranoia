@@ -6,7 +6,6 @@ mod notch;
 mod ocr;
 mod shelf;
 mod sys;
-mod stats;
 mod sysmon;
 mod winnotify;
 
@@ -792,7 +791,6 @@ pub fn run() {
             ocr::ocr_recognize,
             ocr::ocr_languages,
             sys::battery,
-            stats::stats_get,
             winnotify::win_notifications_status,
             winnotify::win_notifications_recent,
             karaoke_set_visible,
