@@ -1799,3 +1799,11 @@ html[data-reduce-gpu="1"] .shelf-drop.over .shelf-drop-ico,
 html[data-reduce-gpu="1"] .ly-synced, html[data-reduce-gpu="1"] .ly-prev,
 html[data-reduce-gpu="1"] .ly-next, html[data-reduce-gpu="1"] .ly-pulse,
 html[data-reduce-gpu="1"] .content .wopt .num { animation: none; }
+
+/* Lyrics skeleton: bars shaped like prev/current/next lines, same slots = no jump. */
+.ly-skel-row { height: calc(13px * 1.35); display: flex; align-items: center; justify-content: center; }
+.ly-skel-row.cur { height: calc(16px * 1.35); }
+.ly-skel-row span { display: block; height: 10px; border-radius: 5px; background: linear-gradient(90deg, rgba(255,255,255,0.07) 25%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.07) 75%); background-size: 200% 100%; animation: ly-shimmer 1.4s linear infinite; }
+.ly-skel-row.cur span { height: 13px; border-radius: 7px; background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent) 25%, color-mix(in srgb, var(--accent) 48%, transparent) 50%, color-mix(in srgb, var(--accent) 22%, transparent) 75%); }
+@keyframes ly-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+html[data-reduce-gpu="1"] .ly-skel-row span { animation: none; }

@@ -7,7 +7,13 @@ import { useSettings, type WidgetId } from "../lib/store";
 import { Widget, WIDGETS } from "../widgets/Widgets";
 
 function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; onSeek: (timeSec: number) => void }) {
-  if (ly === undefined) return <div className="lyrics ly-state"><div className="ly ly-pulse">Looking for lyrics…</div></div>;
+  if (ly === undefined) return (
+    <div className="lyrics ly-skel" aria-hidden="true">
+      <div className="ly-skel-row"><span style={{ width: "52%" }} /></div>
+      <div className="ly-skel-row cur"><span style={{ width: "76%" }} /></div>
+      <div className="ly-skel-row"><span style={{ width: "61%" }} /></div>
+    </div>
+  );
   if (ly === null) return <div className="lyrics ly-state"><div className="ly">No lyrics found on LRCLIB</div></div>;
   if (ly.instrumental) return <div className="lyrics ly-state"><div className="ly ly-pulse">♪ Instrumental ♪</div></div>;
   if (!ly.synced.length) {
