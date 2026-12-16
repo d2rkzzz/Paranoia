@@ -647,16 +647,14 @@ export function Notch() {
             <span className="panel-clock tnum">{fmtTime(now, s.use24h)}</span>
           </div>
           <div className="panel-body">
-            {open && (
-              <div key={shownTab} className="panel-page">
+            <div key={shownTab} className="panel-page">
                 {shownTab === "home" && <Home media={media} cover={cover} position={position} />}
                 {shownTab === "calendar" && <Calendar />}
                 {shownTab === "tasks" && <Tasks />}
                 {shownTab === "tools" && <Tools />}
                 {shownTab === "shelf" && <Shelf dragOver={dragOver} />}
                 {shownTab === "clipboard" && <Clipboard />}
-              </div>
-            )}
+            </div>
           </div>
         </div>
       </div>

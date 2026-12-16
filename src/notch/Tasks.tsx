@@ -96,8 +96,8 @@ export function Tasks() {
   };
   const toggleRemind = (id: string) => setTodos((l) => l.map((x) => (x.id === id ? { ...x, remind: !x.remind, reminded: false } : x)));
 
-  const Row = ({ t }: { t: Todo }) => (
-    <div className={`item todo-row${t.done ? " is-done" : ""}${restoredId === t.id ? " restored" : ""}${newId === t.id ? " todo-new" : ""}`}>
+  const row = (t: Todo) => (
+    <div key={t.id} className={`item todo-row${t.done ? " is-done" : ""}${restoredId === t.id ? " restored" : ""}${newId === t.id ? " todo-new" : ""}`}>
       <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggle(t.id)} title={t.done ? "Mark as not done" : "Mark as done"}>
         <span className="todo-tick"><Icon name="check" size={12} /></span>
       </button>
@@ -209,8 +209,8 @@ export function Tasks() {
                 <span>{filter === "done" ? "Nothing done yet." : filter === "active" ? "All clear." : "No tasks."}</span>
               </div>
             ) : (
-              <div key={`${filter}-${cur}`} className={`list todo-list ${pageDir < 0 ? "slide-r" : pageDir > 0 ? "slide-l" : ""}`}>
-                {shown.map((t) => <Row key={t.id} t={t} />)}
+              <div className={`list todo-list ${pageDir < 0 ? "slide-r" : pageDir > 0 ? "slide-l" : ""}`}>
+                {shown.map(row)}
               </div>
             )}
             <div className="todo-dots">
