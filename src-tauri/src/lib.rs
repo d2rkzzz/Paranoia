@@ -7,7 +7,6 @@ mod ocr;
 mod shelf;
 mod sys;
 mod sysmon;
-mod winnotify;
 
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
@@ -16,42 +15,6 @@ use tauri::{
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-
-/// Floating karaoke lyrics: a click-through strip above the taskbar, created
-/// lazily on first enable so it costs nothing while off. It hides itself
-/// (frontend) when nothing with synced lyrics is playing.
-#[tauri::command]
-fn karaoke_set_visible(app: AppHandle, visible: bool) {
-    if let Some(w) = app.get_webview_window("karaoke") {
-        if visible { let _ = w.show(); } else { let _ = w.hide(); }
-        return;
-    }
-    if !visible {
-        return;
-    }
-    let built = WebviewWindowBuilder::new(&app, "karaoke", WebviewUrl::App("index.html".into()))
-        .title("Paranoia Karaoke")
-        .inner_size(720.0, 84.0)
-        .decorations(false)
-        .transparent(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .shadow(false)
-        .focused(false)
-        .build();
-    if let Ok(w) = built {
-        let _ = w.set_ignore_cursor_events(true);
-        if let Ok(Some(mon)) = w.primary_monitor() {
-            let size = mon.size();
-            let pos = mon.position();
-            let x = pos.x + (size.width as i32 - 720) / 2;
-            let y = pos.y + size.height as i32 - 84 - 64;
-            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
-        }
-        let _ = w.show();
-    }
-}
 
 fn toggle_ask(app: &AppHandle, mode: &str) {
     // Ask window is created lazily on first open: a hidden 760x560 WebView
@@ -761,7 +724,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             kv::kv_get,
             kv::kv_set,
-            kv::kv_clear,
             notch::notch_set_rects,
             notch::notch_set_pinned,
             notch::notch_set_dragging,
@@ -783,7 +745,6 @@ pub fn run() {
             clip::clip_delete,
             clip::clip_pin,
             clip::clip_clear,
-            clip::clip_clear_all,
             clip::copy_text,
             ocr::ocr_start,
             ocr::ocr_image,
@@ -791,9 +752,6 @@ pub fn run() {
             ocr::ocr_recognize,
             ocr::ocr_languages,
             sys::battery,
-            winnotify::win_notifications_status,
-            winnotify::win_notifications_recent,
-            karaoke_set_visible,
             sys::geolocate,
             sys::open_path,
             sys::reveal_path,

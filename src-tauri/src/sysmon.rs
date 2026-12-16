@@ -11,7 +11,7 @@ use windows::{
     Win32::{
         Globalization::{GetLocaleInfoEx, LCIDToLocaleName},
         Media::Audio::{
-            eCapture, eConsole, eMultimedia, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
+            eCapture, eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
             MMDeviceEnumerator,
         },
         System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
@@ -38,23 +38,13 @@ fn emit(app: &AppHandle, kind: &str, value: f64, on: bool, label: String) {
 }
 
 fn endpoint() -> Option<IAudioEndpointVolume> {
-    // Media apps play on the multimedia-role default device, which can
-    // differ from the console-role one. Controlling eConsole showed
-    // "muted" while music stayed audible on the other device.
-    endpoint_for_role(eRender, eMultimedia)
+    endpoint_for(eRender)
 }
 
 fn endpoint_for(flow: windows::Win32::Media::Audio::EDataFlow) -> Option<IAudioEndpointVolume> {
-    endpoint_for_role(flow, eConsole)
-}
-
-fn endpoint_for_role(
-    flow: windows::Win32::Media::Audio::EDataFlow,
-    role: windows::Win32::Media::Audio::ERole,
-) -> Option<IAudioEndpointVolume> {
     unsafe {
         let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        let dev = en.GetDefaultAudioEndpoint(flow, role).ok()?;
+        let dev = en.GetDefaultAudioEndpoint(flow, eConsole).ok()?;
         dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
     }
 }

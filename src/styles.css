@@ -218,7 +218,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
 .island.open .panel { opacity: 1; transition-delay: 0.12s; pointer-events: auto; }
 .island.s-classic .panel { padding-top: 6px; }
 .panel-head { display: flex; align-items: center; gap: 2px; padding: 8px 12px 4px; }
-.tab { height: 28px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; color: #bcbacc; font-size: 12px; }
+.tab { height: 28px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; color: var(--faint); font-size: 12px; }
 .tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
 .tab.on { color: var(--text); background: rgba(255, 255, 255, 0.09); }
 .tab .t-label { display: none; }
@@ -228,10 +228,10 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
 .scroll { overflow-y: auto; min-height: 0; }
 
 /* home */
-.home { display: grid; grid-template-columns: minmax(0, 1fr) 236px; grid-template-rows: minmax(0, 1fr); gap: 12px; height: 100%; min-height: 0; }
-.home > *, .panel-body > *, .music-top > .grow { min-width: 0; min-height: 0; }
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 12px; height: 100%; }
+.home > *, .panel-body > *, .music-top > .grow { min-width: 0; }
 .island { max-width: calc(100vw - 16px); max-height: calc(100vh - 8px); }
-.music { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }
+.music { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .music-top { display: flex; gap: 14px; align-items: center; }
 .cover { width: 92px; height: 92px; border-radius: 14px; object-fit: cover; background: linear-gradient(135deg, #24203a, #111); flex: none; display: grid; place-items: center; color: var(--faint); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
 .m-title { font-size: 16px; font-weight: 600; }
@@ -1051,10 +1051,10 @@ html[data-reduce-gpu="1"] .island.s-glass::after { display: none; }
 .panel-head .icon-btn:active { transform: scale(0.92); }
 .tab {
   height: 32px; padding: 0 10px; border-radius: 10px; flex: none;
-  background: rgba(255, 255, 255, 0.065); border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.04); border: 1px solid transparent;
   transition: color 0.18s var(--ease), background 0.18s var(--ease), transform 0.18s var(--ease), border-color 0.18s var(--ease);
 }
-.tab:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.tab:hover { background: rgba(255, 255, 255, 0.09); color: var(--text); }
 .tab:active { transform: scale(0.94); }
 .tab.on {
   color: #fff; background: rgba(255, 255, 255, 0.11); border-color: var(--line2);
@@ -1248,10 +1248,3 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
 .island.open .pill { transition: opacity 0.08s var(--ease), visibility 0s 0.09s; visibility: hidden; }
 .panel { inset: auto; top: 0; left: calc(50% - 340px); width: 680px; height: 400px; visibility: hidden; transition: opacity 0.18s var(--ease), transform 0.32s var(--ease), visibility 0s 0.2s; }
 .island.open .panel { visibility: visible; transition: opacity 0.2s var(--ease) 0.08s, transform 0.34s var(--ease-spring) 0.04s, visibility 0s; }
-
-/* Snooze button + floating karaoke. */
-.ov-snooze { flex: none; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: inherit; border-radius: 999px; padding: 3px 10px; font-size: 11px; cursor: pointer; }
-.ov-snooze:hover { background: rgba(255,255,255,.16); }
-.karaoke { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; pointer-events: none; }
-.karaoke-cur { font-size: 26px; font-weight: 700; color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.85), 0 1px 3px rgba(0,0,0,.9); padding: 0 24px; }
-.karaoke-next { font-size: 14px; font-weight: 600; color: rgba(255,255,255,.65); text-shadow: 0 1px 8px rgba(0,0,0,.85); padding: 0 24px; }

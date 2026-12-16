@@ -11,24 +11,10 @@ import { prayerToday, resolvePlace } from "../lib/world";
 
 export const OV_EVENT = "paranoia-overlay";
 
-export type Ov = { kind: string; value: number; on: boolean; label: string; icon?: string; at: number; snoozeTodoId?: string };
+export type Ov = { kind: string; value: number; on: boolean; label: string; icon?: string; at: number };
 
-export function flash(label: string, icon = "bell", snoozeTodoId?: string) {
-  window.dispatchEvent(new CustomEvent(OV_EVENT, { detail: { kind: "note", value: 0, on: true, label, icon, snoozeTodoId } }));
-}
-
-/** Push a to-do reminder 10 minutes out and re-arm it. */
-export async function snoozeTodo(id: string) {
-  const todos = await kvGet<Todo[]>("todos", []);
-  const at = new Date(Date.now() + 10 * 60_000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const next = todos.map((t) =>
-    t.id === id
-      ? { ...t, reminded: false, date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`, time: `${pad(at.getHours())}:${pad(at.getMinutes())}` }
-      : t,
-  );
-  await kvSet("todos", next);
-  flash("Snoozed 10 minutes", "bell");
+export function flash(label: string, icon = "bell") {
+  window.dispatchEvent(new CustomEvent(OV_EVENT, { detail: { kind: "note", value: 0, on: true, label, icon } }));
 }
 
 async function notify(title: string, body: string, kind: string, icon: string) {
@@ -63,10 +49,7 @@ export function Services() {
         if (at > now) return t;
         changed = true;
         // Only alert for reminders that are due now, not ones missed long ago.
-        if (now - at < 6 * 3600_000) {
-          flash(`Reminder · ${t.text}`, "bell", t.id);
-          void pushNote("Reminder", t.text, "reminder");
-        }
+        if (now - at < 6 * 3600_000) void notify("Reminder", t.text, "reminder", "bell");
         return { ...t, reminded: true };
       });
       if (changed) await kvSet("todos", next);
@@ -145,46 +128,6 @@ export function Services() {
     return () => { alive = false; clearInterval(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.useMyLocation, JSON.stringify(s.place), s.prayerMethod, s.prayerSchool, s.use24h]);
-
-  // Windows notifications mirrored into the island (opt-in). Polls the
-  // notification center every 15s; only ids never seen before flash, and
-  // Paranoia's own toasts are skipped so they do not echo.
-  const seenWin = useRef<Set<number> | null>(null);
-  useEffect(() => {
-    if (!s.winNotifications) return;
-    let alive = true;
-    const check = async () => {
-      try {
-        const r = await invoke<{ status: string; items: { id: number; app: string; title: string; body: string }[] }>(
-          "win_notifications_recent",
-        );
-        if (!alive || r.status !== "allowed") return;
-        if (seenWin.current === null) {
-          // First read is history, not news: remember it, flash nothing.
-          seenWin.current = new Set(r.items.map((i) => i.id));
-          return;
-        }
-        for (const i of r.items) {
-          if (seenWin.current.has(i.id)) continue;
-          seenWin.current.add(i.id);
-          if (/paranoia/i.test(i.app)) continue;
-          const label = [i.app, i.title].filter(Boolean).join(" · ");
-          flash(label || "Notification", "bell");
-          void pushNote(i.title || i.app || "Notification", i.body, "windows");
-        }
-      } catch {
-        /* listener unavailable: stay quiet */
-      }
-    };
-    void check();
-    const id = setInterval(check, 15_000);
-    return () => { alive = false; clearInterval(id); };
-  }, [s.winNotifications]);
-
-  // Floating karaoke window follows its toggle.
-  useEffect(() => {
-    void invoke("karaoke_set_visible", { visible: s.karaoke }).catch(() => {});
-  }, [s.karaoke]);
 
   // Update check: at most once a day, silent unless a newer release exists
   // (no release published yet = 404 = no nag). Notify once per version.

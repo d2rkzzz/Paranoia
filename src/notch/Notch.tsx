@@ -16,7 +16,7 @@ import { Tasks } from "./Tasks";
 import { Tools } from "./Tools";
 import { Shelf, type ShelfItem } from "./Shelf";
 import { Clipboard } from "./Clipboard";
-import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
+import { Services, OV_EVENT, flash, type Ov } from "./Services";
 
 // Must match NOTCH_W in src-tauri/src/notch.rs.
 const WIN_W = 760;
@@ -77,11 +77,6 @@ function OverlayView({ ov }: { ov: Ov }) {
     <div className="ov" key={ov.at}>
       <Icon name={ov.icon ?? "bell"} size={16} className="grad-icon" />
       <span className="ov-text ellipsis">{ov.label}</span>
-      {ov.snoozeTodoId && (
-        <button className="ov-snooze" onClick={() => void snoozeTodo(ov.snoozeTodoId!)}>
-          Snooze 10m
-        </button>
-      )}
     </div>
   );
 }
@@ -296,7 +291,7 @@ export function Notch() {
     showOv({ kind: "ocr", value: 0, on: true, icon: "scan", label: text.trim() ? `Copied ${text.trim().length} characters of text` : "No text found in that area" }, 2600),
   );
   useEffect(() => {
-    const f = (e: Event) => { const d = (e as CustomEvent<Omit<Ov, "at">>).detail; showOv(d, d.snoozeTodoId ? 9000 : 4000); };
+    const f = (e: Event) => showOv((e as CustomEvent<Omit<Ov, "at">>).detail, 4000);
     window.addEventListener(OV_EVENT, f);
     return () => window.removeEventListener(OV_EVENT, f);
   }, []);
@@ -435,7 +430,7 @@ export function Notch() {
   let pw = 186,
     ph = 32;
   if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
-  else if (ov) (pw = ov.snoozeTodoId ? 400 : 330), (ph = 38);
+  else if (ov) (pw = 330), (ph = 38);
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
