@@ -7,6 +7,7 @@ mod ocr;
 mod shelf;
 mod sys;
 mod sysmon;
+mod winnotify;
 
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
@@ -752,6 +753,8 @@ pub fn run() {
             ocr::ocr_recognize,
             ocr::ocr_languages,
             sys::battery,
+            winnotify::win_notifications_status,
+            winnotify::win_notifications_recent,
             sys::geolocate,
             sys::open_path,
             sys::reveal_path,

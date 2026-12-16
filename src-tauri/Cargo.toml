@@ -56,6 +56,9 @@ features = [
   "Win32_Globalization",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "UI_Notifications",
+  "UI_Notifications_Management",
+  "ApplicationModel",
 ]
 
 [profile.release]

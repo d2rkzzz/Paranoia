@@ -153,6 +153,7 @@ function General() {
   const { keys } = useHotkeys();
   const ov = (k: keyof S["overlays"], v: boolean) => patch({ overlays: { ...s.overlays, [k]: v } });
   const [upd, setUpd] = useState<UpdateResult | "checking" | null>(null);
+  const [winNoteDenied, setWinNoteDenied] = useState(false);
   const checkUpd = async () => { setUpd("checking"); setUpd(await checkForUpdate()); };
   return (
     <>
@@ -195,6 +196,12 @@ function General() {
       <Opt title="Reduce GPU usage" desc="Stops the looping animations (beatwaves, spinning cover, title effects) and simplifies the Glass sheen. Turn this on if Task Manager shows the WebView2 GPU process eating CPU.">
         <Toggle on={s.reduceGpu} onChange={(v) => patch({ reduceGpu: v })} />
       </Opt>
+      <Opt title="Windows notifications in the notch" desc="New Windows notifications flash in the pill and land in the Calendar list. Windows may ask for access the first time; titles never leave your PC.">
+        <Toggle on={s.winNotifications} onChange={(v) => { patch({ winNotifications: v }); setWinNoteDenied(false); if (v) void invoke<string>("win_notifications_status", { request: true }).then((st) => setWinNoteDenied(st === "denied")).catch(() => {}); }} />
+      </Opt>
+      {s.winNotifications && winNoteDenied && (
+        <p className="hint">Windows said no. Allow it in Windows Settings &gt; Privacy &amp; security &gt; Notifications, then toggle this off and on.</p>
+      )}
       <Opt title="24-hour clock">        <Toggle on={s.use24h} onChange={(v) => patch({ use24h: v })} />
       </Opt>
       <h2>Updates</h2>

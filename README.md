@@ -49,6 +49,7 @@ account, no license key, no store purchase, no tracking. Your data stays on your
 | **Clipboard history** | Unlimited, searchable, pinnable — text and images, **Ctrl+Alt+V**. Copies that password managers mark as private are never recorded. |
 | **Smart OCR** | **Ctrl+Alt+O**, drag a box over anything on screen, the text is read offline by Windows OCR and copied. |
 | **Prayer times** | Worldwide via Aladhan, with the calculation method picked per country (or set manually), Standard or Hanafi Asr. City search or Windows location. |
+| **Notifications & reminders** | Optional: Windows notifications flash in the pill and land in the Calendar list (Windows asks for access first; titles never leave your PC). To-do reminders get a Snooze 10m button right in the pill. |
 | **Shelf** | Drag files onto the notch to keep them handy. Open, show in Explorer, or copy to paste elsewhere. |
 | **Overlays** | Volume, brightness, Caps Lock and keyboard-language changes appear in the notch. |
 | **Three styles** | Classic (attached to the top edge), Floating, and Glass — a Liquid Glass pill with layered translucency, a specular edge and a tint sampled from your album art. Minimize it to a tiny square or circle that reopens on hover. |

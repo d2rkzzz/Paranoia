@@ -1360,3 +1360,7 @@ html[data-reduce-gpu="1"] .audio-ico,
 html[data-reduce-gpu="1"] .audio-toggle::after,
 html[data-reduce-gpu="1"] .undo-toast { transition: none; }
 html[data-reduce-gpu="1"] .restored { animation: none; }
+
+.ov-snooze { flex: none; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: inherit; border-radius: 999px; padding: 3px 10px; font-size: 11px; cursor: pointer; transition: background .15s var(--ease), transform .1s var(--ease); }
+.ov-snooze:hover { background: rgba(255,255,255,.16); }
+.ov-snooze:active { transform: scale(.96); }
