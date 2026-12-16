@@ -1380,6 +1380,11 @@ html[data-reduce-gpu="1"] .restored { animation: none; }
 .track:hover .track-fill { background: var(--grad); }
 .track-thumb { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); transform: translate(-50%, -50%) scale(0); transition: transform 0.18s var(--ease-spring); pointer-events: none; }
 .track:hover .track-thumb, .track:active .track-thumb, .track.seeking .track-thumb { transform: translate(-50%, -50%) scale(1); }
+/* Drag scrubbing: fill/thumb follow the cursor 1:1, thumb stays big. */
+.track { touch-action: none; }
+.track.scrubbing { height: 9px; cursor: grabbing; }
+.track.scrubbing .track-fill { background: var(--grad); }
+.track.scrubbing .track-thumb { transform: translate(-50%, -50%) scale(1.25); }
 /* Volume: registered custom property so the fill gradient glides. */
 @property --vol { syntax: "<percentage>"; inherits: false; initial-value: 50%; }
 .volume-slider { transition: --vol 0.25s var(--ease), opacity 0.18s var(--ease); }

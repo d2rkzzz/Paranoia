@@ -201,7 +201,16 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
   useEffect(() => {
     if (seekPct != null && Math.abs(pct - seekPct) < 1.5) setSeekPct(null);
   }, [pct, seekPct]);
-  const targetPct = seekPct ?? pct;
+  // Drag scrubbing: pointer down + move makes fill/thumb follow the cursor
+  // exactly; seek fires on release. A plain click (no real movement) keeps
+  // the glide. While scrubbing, the position poll cannot fight the cursor.
+  const [scrubPct, setScrubPct] = useState<number | null>(null);
+  const scrubRef = useRef<{ x: number; moved: boolean } | null>(null);
+  const pctAt = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100));
+  };
+  const targetPct = scrubPct ?? seekPct ?? pct;
   // JS-driven glide: the CSS transition used --ease (cubic-bezier(0.16,1,
   // 0.3,1)), which covers ~80% of the distance in the first 100ms, so a
   // seek read as a snap. Animate the displayed value with rAF instead:
@@ -216,6 +225,7 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
     const to = Math.min(100, Math.max(0, targetPct));
     if (Math.abs(to - from) < 0.01) return;
     const instant =
+      scrubPct != null ||
       document.documentElement.dataset.reduceGpu === "1" ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (instant) {
@@ -289,18 +299,37 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
             </div>
             {media.duration > 0 && (
               <div className="progress tnum">
-                <span>{fmtDur(position)}</span>
+                <span>{fmtDur(scrubPct != null ? (scrubPct / 100) * media.duration : position)}</span>
                 <div
-                  className={`track${seekPct != null ? " seeking" : ""}`}
-                  onClick={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    seekTo(((e.clientX - r.left) / r.width) * media.duration);
+                  className={`track${seekPct != null ? " seeking" : ""}${scrubPct != null ? " scrubbing" : ""}`}
+                  onPointerDown={(e) => {
+                    scrubRef.current = { x: e.clientX, moved: false };
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  }}
+                  onPointerMove={(e) => {
+                    const s = scrubRef.current;
+                    if (!s) return;
+                    if (!s.moved && Math.abs(e.clientX - s.x) < 3) return;
+                    s.moved = true;
+                    setScrubPct(pctAt(e));
+                  }}
+                  onPointerUp={(e) => {
+                    const s = scrubRef.current;
+                    scrubRef.current = null;
+                    if (!s) return;
+                    const p = pctAt(e);
+                    setScrubPct(null);
+                    seekTo((p / 100) * media.duration);
+                  }}
+                  onPointerCancel={() => {
+                    scrubRef.current = null;
+                    setScrubPct(null);
                   }}
                 >
                   <div className="track-fill" style={{ transform: `scaleX(${Math.min(100, Math.max(0, displayPct)) / 100})` }} />
                   <span className="track-thumb" style={{ left: `${Math.min(100, Math.max(0, displayPct))}%` }} />
                 </div>
-                <span>-{fmtDur(Math.max(0, media.duration - position))}</span>
+                <span>-{fmtDur(Math.max(0, media.duration - (scrubPct != null ? (scrubPct / 100) * media.duration : position)))}</span>
               </div>
             )}
             <div className="controls">
