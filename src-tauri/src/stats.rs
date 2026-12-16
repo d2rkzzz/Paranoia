@@ -349,7 +349,7 @@ fn cpu_percent() -> f64 {
     unsafe {
         let (mut idle, mut kernel, mut user) =
             (FILETIME::default(), FILETIME::default(), FILETIME::default());
-        if GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).is_err() {
+        if GetSystemTimes(Some(&mut idle as *mut FILETIME), Some(&mut kernel as *mut FILETIME), Some(&mut user as *mut FILETIME)).is_err() {
             return 0.0;
         }
         let cur = (ft(&idle), ft(&kernel), ft(&user));
