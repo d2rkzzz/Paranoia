@@ -375,9 +375,6 @@ export function uid() {
 
 export async function pushNote(title: string, body: string, kind = "info") {
   const list = await kvGet<Note[]>("notifications", []);
-  // Same title+body inside 90s = echo (own Windows toast mirrored back,
-  // double-fired service): keep one.
-  if (list.some((n) => n.title === title && n.body === body && Date.now() - n.ts < 90_000)) return;
   const next = [{ id: uid(), title, body, ts: Date.now(), kind }, ...list].slice(0, 200);
   await kvSet("notifications", next);
 }

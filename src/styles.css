@@ -1595,41 +1595,13 @@ html[data-reduce-gpu="1"] .tr-result, html[data-reduce-gpu="1"] .copy-pop { anim
 .w-bolt.charging { animation: w-bolt 1.6s var(--ease) infinite; }
 @keyframes w-bolt { 0%, 100% { transform: scale(1); opacity: 0.75; } 50% { transform: scale(1.18); opacity: 1; } }
 
-/* Calendar geometry: right column scrolls, children never shrink below
-   content (that shrink was the overlap), columns can narrow to zero. */
-.cal-two { min-height: 0; }
-.cal-two > * { min-width: 0; min-height: 0; }
-.cal-left { overflow: hidden; }
-.cal-side { overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
-.cal-side > * { flex: none; min-width: 0; }
-.cal-side .list > .item { flex: none; min-width: 0; }
-.cal-side .item .grow { min-width: 0; }
-.cal-title { animation: w-val 0.3s var(--ease-spring); }
-.cal-grid.slide-l { animation: cal-slide-l 0.34s var(--ease-spring); }
-.cal-grid.slide-r { animation: cal-slide-r 0.34s var(--ease-spring); }
-@keyframes cal-slide-l { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
-@keyframes cal-slide-r { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
-.cal-day { transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.2s var(--ease-pop), box-shadow 0.2s var(--ease); }
-.cal-day:hover { transform: scale(1.08); }
-.cal-day:active { transform: scale(0.92); transition-duration: 0.09s; }
-.cal-day.sel { animation: cal-sel 0.32s var(--ease-pop); }
-@keyframes cal-sel { from { transform: scale(0.82); } to { transform: scale(1); } }
-.cal-day .dots i { transition: transform 0.25s var(--ease-pop), background 0.2s var(--ease); }
-.cal-day:hover .dots i { transform: scale(1.5); }
-.cal-prev svg, .cal-next svg { transition: transform 0.22s var(--ease-pop); }
-.cal-prev:hover svg { transform: translateX(-2px); }
-.cal-next:hover svg { transform: translateX(2px); }
-.cal-agenda .item, .cal-notes .item { transition: opacity 0.26s var(--ease), transform 0.34s var(--ease-spring), border-color 0.18s var(--ease); }
-@starting-style { .cal-agenda .item, .cal-notes .item { opacity: 0; transform: translateY(6px); } }
-.cal-agenda .item:nth-child(2), .cal-notes .item:nth-child(2) { transition-delay: 0.04s; }
-.cal-agenda .item:nth-child(3), .cal-notes .item:nth-child(3) { transition-delay: 0.08s; }
-.cal-agenda .item:nth-child(4), .cal-notes .item:nth-child(4) { transition-delay: 0.12s; }
-.cal-agenda .item:nth-child(5), .cal-notes .item:nth-child(5) { transition-delay: 0.16s; }
+@keyframes slide-in-l { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes slide-in-r { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
 
 /* To-do: rows enter staggered, check tick grows, strikethrough sweeps,
    new task settles, filters glide, empty state breathes in. */
-.todo-list.slide-l { animation: cal-slide-l 0.34s var(--ease-spring); }
-.todo-list.slide-r { animation: cal-slide-r 0.34s var(--ease-spring); }
+.todo-list.slide-l { animation: slide-in-l 0.34s var(--ease-spring); }
+.todo-list.slide-r { animation: slide-in-r 0.34s var(--ease-spring); }
 .todo-row { transition: opacity 0.26s var(--ease), transform 0.34s var(--ease-spring), background 0.2s var(--ease), border-color 0.18s var(--ease); }
 @starting-style { .todo-row { opacity: 0; transform: translateY(6px) scale(0.99); } }
 .todo-list .todo-row:nth-child(2) { transition-delay: 0.04s; }
@@ -1672,15 +1644,13 @@ html[data-reduce-gpu="1"] .tr-result, html[data-reduce-gpu="1"] .copy-pop { anim
 /* Reduce GPU: same states, no travelling. */
 html[data-reduce-gpu="1"] .w-body > *, html[data-reduce-gpu="1"] .w-clock-row,
 html[data-reduce-gpu="1"] .w-swap, html[data-reduce-gpu="1"] .w-bat-fill,
-html[data-reduce-gpu="1"] .cal-day, html[data-reduce-gpu="1"] .cal-agenda .item,
-html[data-reduce-gpu="1"] .cal-notes .item, html[data-reduce-gpu="1"] .todo-row,
+html[data-reduce-gpu="1"] .todo-row,
 html[data-reduce-gpu="1"] .todo-tick, html[data-reduce-gpu="1"] .todo-text,
 html[data-reduce-gpu="1"] .todo-text::after, html[data-reduce-gpu="1"] .todo-filter button,
 html[data-reduce-gpu="1"] .todo-empty, html[data-reduce-gpu="1"] .todo-add-form { transition: none; }
 html[data-reduce-gpu="1"] .w-head-ico, html[data-reduce-gpu="1"] .w-ico,
 html[data-reduce-gpu="1"] .w-val, html[data-reduce-gpu="1"] .w-bolt.charging,
-html[data-reduce-gpu="1"] .cal-grid, html[data-reduce-gpu="1"] .cal-day.sel,
-html[data-reduce-gpu="1"] .cal-title, html[data-reduce-gpu="1"] .todo-list,
+html[data-reduce-gpu="1"] .todo-list,
 html[data-reduce-gpu="1"] .todo-row.todo-new, html[data-reduce-gpu="1"] .todo-empty-ico { animation: none; }
 
 /* ---- Tools / Clipboard / Shelf / Settings / Lyrics micro transitions ---- */
@@ -1735,8 +1705,8 @@ html[data-reduce-gpu="1"] .todo-row.todo-new, html[data-reduce-gpu="1"] .todo-em
 .shelf-drop.over { transform: scale(1.015); box-shadow: 0 0 0 1px var(--accent), 0 8px 32px color-mix(in srgb, var(--accent) 35%, transparent); }
 .shelf-drop-ico { display: grid; place-items: center; transition: transform 0.35s var(--ease-pop); }
 .shelf-drop.over .shelf-drop-ico { transform: translateY(-3px) scale(1.2); animation: todo-empty-float 1.2s var(--ease) infinite; }
-.shelf-grid.slide-l { animation: cal-slide-l 0.36s var(--ease-spring); }
-.shelf-grid.slide-r { animation: cal-slide-r 0.36s var(--ease-spring); }
+.shelf-grid.slide-l { animation: slide-in-l 0.36s var(--ease-spring); }
+.shelf-grid.slide-r { animation: slide-in-r 0.36s var(--ease-spring); }
 .shelf-tile { transition: opacity 0.28s var(--ease), transform 0.36s var(--ease-spring), background 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.25s var(--ease); }
 .shelf-grid .shelf-tile:nth-child(2) { transition-delay: 0.03s; }
 .shelf-grid .shelf-tile:nth-child(3) { transition-delay: 0.06s; }

@@ -130,22 +130,15 @@ export function Services() {
       if (!place || !alive) return;
       const r = await prayerToday(place, s.prayerMethod, s.prayerSchool).catch(() => null);
       if (!r || !alive) return;
-      // Persistent dedupe: one alert per prayer per day, even across
-      // restarts/remounts inside the 5-minute window (was x4 Fajr).
-      const told = new Set(await kvGet<string[]>("prayerAlerted", []));
-      let dirty = false;
       for (const t of r.times) {
         if (t.name === "Sunrise") continue;
-        const key = `${t.name}:${t.at.getFullYear()}-${t.at.getMonth()}-${t.at.getDate()}`;
+        const key = `${t.name}:${t.at.getTime()}`;
         const dt = t.at.getTime() - Date.now();
-        if (dt <= 0 && dt > -5 * 60_000 && !prayerAlerted.current.has(key) && !told.has(key)) {
+        if (dt <= 0 && dt > -5 * 60_000 && !prayerAlerted.current.has(key)) {
           prayerAlerted.current.add(key);
-          told.add(key);
-          dirty = true;
           void notify(`${t.name} prayer`, fmtTime(t.at, s.use24h), "prayer", "moon");
         }
       }
-      if (dirty) await kvSet("prayerAlerted", [...told].slice(-30));
     };
     void check();
     const id = setInterval(check, 60_000);
