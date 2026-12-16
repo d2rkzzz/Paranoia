@@ -38,22 +38,22 @@ export function Clipboard() {
   return (
     <div className="col" style={{ height: "100%" }}>
       <div className="row">
-        <input className="field grow" placeholder={`Search ${total} item${total === 1 ? "" : "s"}…`} value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="clip-search grow"><Icon name="search" size={13} /><input className="field" placeholder={`Search ${total} item${total === 1 ? "" : "s"}…`} value={q} onChange={(e) => setQ(e.target.value)} />{q && <button className="side-search-clear" onClick={() => setQ("")} aria-label="Clear search"><Icon name="x" size={11} /></button>}</span>
         <button className="btn sm ghost" onClick={() => invoke("clip_clear")} title="Clear everything except pinned items">
           Clear
         </button>
       </div>
       <div
-        className="list scroll"
+        className="list scroll clip-list"
         style={{ flex: 1 }}
         onScroll={(e) => {
           const el = e.currentTarget;
           if (el.scrollTop + el.clientHeight > el.scrollHeight - 80 && items.length >= limit) setLimit((l) => l + 60);
         }}
       >
-        {items.length === 0 && <div className="empty">{q ? "No matches." : "Copy something. Text and images you copy are kept here, only on this PC."}</div>}
+        {items.length === 0 && <div key={q ? "nomatch" : "empty"} className="empty clip-empty"><span className="todo-empty-ico"><Icon name="clip" size={26} /></span>{q ? "No matches." : "Copy something. Text and images you copy are kept here, only on this PC."}</div>}
         {items.map((it) => (
-          <div key={it.id} className="item" style={{ cursor: "pointer" }} onClick={() => copy(it.id)} title="Click to copy">
+          <div key={it.id} className={`item clip-item${copied === it.id ? " copied" : ""}${it.pinned ? " pinned" : ""}`} style={{ cursor: "pointer" }} onClick={() => copy(it.id)} title="Click to copy">
             {it.kind === "image" ? (
               <>
                 <img className="thumb" src={convertFileSrc(it.image)} alt="" />
@@ -62,8 +62,8 @@ export function Clipboard() {
             ) : (
               <span className="grow clip-text">{it.text}</span>
             )}
-            {copied === it.id ? <span className="chip" style={{ color: "var(--ok)" }}>Copied</span> : <span className="faint" style={{ fontSize: 11 }}>{when(it.ts)}</span>}
-            {it.pinned && <Icon name="pin" size={12} className="grad-icon" />}
+            {copied === it.id ? <span className="chip copy-pop" style={{ color: "var(--ok)" }}><Icon name="check" size={11} /> Copied</span> : <span className="faint" style={{ fontSize: 11 }}>{when(it.ts)}</span>}
+            {it.pinned && <span className="clip-pin"><Icon name="pin" size={12} className="grad-icon" /></span>}
             <div className="acts" onClick={(e) => e.stopPropagation()}>
               <button className={`icon-btn ${it.pinned ? "on" : ""}`} onClick={() => invoke("clip_pin", { id: it.id, pinned: !it.pinned })} title={it.pinned ? "Unpin" : "Pin"}>
                 <Icon name="pin" size={13} />

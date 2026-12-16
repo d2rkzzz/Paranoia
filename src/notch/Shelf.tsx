@@ -22,6 +22,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   const [meta, setMeta] = useState<Record<string, Meta>>({});
   const [msg, setMsg] = useState("");
   const [page, setPage] = useState(0);
+  const [pageDir, setPageDir] = useState(0);
   const [undo, setUndo] = useState<{ items: ShelfItem[]; index: number; label: string } | null>(null);
   const [restored, setRestored] = useState<string[]>([]);
   const undoTimer = useRef(0);
@@ -92,15 +93,15 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
           <button onClick={undoRemove}><Icon name="undo" size={13} /> Undo</button>
         </div>
       )}
-      <div className={`drop ${dragOver ? "over" : ""}`}>
+      <div className={`drop shelf-drop ${dragOver ? "over" : ""}`}>
         <div className="row">
-          <Icon name="shelf" size={18} />
-          <span>{dragOver ? "Release to keep on the Shelf" : "Drag files onto the notch to keep them here"}</span>
+          <span className="shelf-drop-ico"><Icon name="shelf" size={18} /></span>
+          <span key={String(dragOver)} className="w-val">{dragOver ? "Release to keep on the Shelf" : "Drag files onto the notch to keep them here"}</span>
         </div>
       </div>
       <div className="row">
-        <span className="label">{items.length} item{items.length === 1 ? "" : "s"}</span>
-        {msg && <span className="faint ellipsis" style={{ fontSize: 12 }}>{msg}</span>}
+        <span className="label"><span key={items.length} className="w-val">{items.length}</span> item{items.length === 1 ? "" : "s"}</span>
+        {msg && <span key={msg} className="faint ellipsis w-val" style={{ fontSize: 12 }}>{msg}</span>}
         <div className="grow" />
         <button className="glass-btn" onClick={() => invoke("shelf_add_files")} title="Add files to the Shelf">
           <Icon name="plus" size={14} /> Add files
@@ -110,12 +111,13 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
         )}
       </div>
       {items.length === 0 ? (
-        <div className="empty grow" style={{ display: "grid", placeItems: "center" }}>
-          The Shelf is empty. Files stay where they are; the Shelf only keeps a link.
+        <div className="empty grow shelf-empty" style={{ display: "grid", placeItems: "center" }}>
+          <span className="todo-empty-ico"><Icon name="shelf" size={30} /></span>
+          <span>The Shelf is empty. Files stay where they are; the Shelf only keeps a link.</span>
         </div>
       ) : (
         <>
-          <div className="shelf-grid">
+          <div key={cur} className={`shelf-grid ${pageDir < 0 ? "slide-r" : pageDir > 0 ? "slide-l" : ""}`}>
             {shown.map((it) => {
               const m = meta[it.path];
               const gone = m?.exists === false;
@@ -158,13 +160,13 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
           </div>
           {pages > 1 && (
             <div className="shelf-pager">
-              <button className="icon-btn" disabled={cur === 0} onClick={() => setPage(cur - 1)} title="Previous page">
+              <button className="icon-btn" disabled={cur === 0} onClick={() => { setPageDir(-1); setPage(cur - 1); }} title="Previous page">
                 <Icon name="chevL" size={14} />
               </button>
               {Array.from({ length: pages }, (_, i) => (
-                <button key={i} className={`todo-dot${i === cur ? " on" : ""}`} onClick={() => setPage(i)} title={`Page ${i + 1}`} />
+                <button key={i} className={`todo-dot${i === cur ? " on" : ""}`} onClick={() => { setPageDir(i > cur ? 1 : -1); setPage(i); }} title={`Page ${i + 1}`} />
               ))}
-              <button className="icon-btn" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)} title="Next page">
+              <button className="icon-btn" disabled={cur >= pages - 1} onClick={() => { setPageDir(1); setPage(cur + 1); }} title="Next page">
                 <Icon name="chevR" size={14} />
               </button>
             </div>

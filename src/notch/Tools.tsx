@@ -11,6 +11,7 @@ export function Tools() {
   const [f] = useFocus();
   const [water, addWater] = useWater();
   const [ocr, setOcr] = useState<string>(() => localStorage.getItem("last-ocr") ?? "");
+  const [copied, setCopied] = useState(false);
   useNow(500);
   useEvent<string>("ocr-result", (t) => {
     setOcr(t);
@@ -26,9 +27,9 @@ export function Tools() {
   const act = (a: Parameters<typeof focusAction>[0]) => focusAction(a, s.focusMinutes, s.breakMinutes);
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, height: "100%" }}>
-      <div className="card col" style={{ alignItems: "center" }}>
-        <div className="label" style={{ alignSelf: "flex-start" }}>{f.mode === "break" ? "Break" : "Focus"}</div>
+    <div className="tools-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, height: "100%" }}>
+      <div className="card col tool-card" style={{ alignItems: "center" }}>
+        <div key={f.mode} className="label w-val" style={{ alignSelf: "flex-start" }}>{f.mode === "break" ? "Break" : "Focus"}</div>
         <div className="focus-ring">
           <svg width="124" height="124">
             <circle cx="62" cy="62" r={R} stroke="rgba(255,255,255,.1)" strokeWidth="6" fill="none" />
@@ -43,7 +44,7 @@ export function Tools() {
           </svg>
           <div style={{ textAlign: "center" }}>
             <div className="focus-time tnum">{fmtClock(left)}</div>
-            <div className="faint" style={{ fontSize: 11 }}>{f.sessions} today</div>
+            <div className="faint" style={{ fontSize: 11 }}><span key={f.sessions} className="w-val">{f.sessions}</span> today</div>
           </div>
         </div>
         <div className="row">
@@ -51,7 +52,7 @@ export function Tools() {
             <button className="btn primary sm" onClick={() => act("start")}><Icon name="play" size={12} /> Start {s.focusMinutes}m</button>
           ) : (
             <>
-              <button className="btn sm" onClick={() => act(running ? "pause" : "resume")}>{running ? "Pause" : "Resume"}</button>
+              <button className="btn sm" onClick={() => act(running ? "pause" : "resume")}><span key={running ? "p" : "r"} className="w-val">{running ? "Pause" : "Resume"}</span></button>
               <button className="btn sm" onClick={() => act("skip")}>Skip</button>
               <button className="btn sm ghost" onClick={() => act("reset")}>Stop</button>
             </>
@@ -59,10 +60,10 @@ export function Tools() {
         </div>
       </div>
 
-      <div className="card col">
+      <div className="card col tool-card">
         <div className="label">Water</div>
         <div style={{ textAlign: "center" }}>
-          <span style={{ fontSize: 30, fontWeight: 600 }} className="tnum">{water}</span>
+          <span key={water} style={{ fontSize: 30, fontWeight: 600 }} className="tnum w-val">{water}</span>
           <span className="muted"> / {s.waterGoal} glasses</span>
         </div>
         <div className="glasses">
@@ -71,7 +72,7 @@ export function Tools() {
           ))}
         </div>
         <div className="faint" style={{ textAlign: "center", fontSize: 12 }}>
-          {water * s.waterGlassMl} ml of {s.waterGoal * s.waterGlassMl} ml
+          <span key={water} className="w-val">{water * s.waterGlassMl}</span> ml of {s.waterGoal * s.waterGlassMl} ml
         </div>
         <div className="row" style={{ justifyContent: "center", marginTop: "auto" }}>
           <button className="btn sm" onClick={() => addWater(-1)}>−</button>
@@ -79,7 +80,7 @@ export function Tools() {
         </div>
       </div>
 
-      <div className="card col">
+      <div className="card col tool-card">
         <div className="label">Smart OCR</div>
         <div className="faint" style={{ fontSize: 12, lineHeight: 1.5 }}>
           Drag a box around any text on screen. It is read offline by Windows and copied. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>
@@ -89,8 +90,8 @@ export function Tools() {
         </button>
         {ocr && (
           <>
-            <div className="clip-text" style={{ WebkitLineClamp: 4, background: "#0e0e14", padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
-            <button className="btn sm" onClick={() => invoke("copy_text", { text: ocr })}><Icon name="copy" size={12} /> Copy again</button>
+            <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 4, background: "#0e0e14", padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
+            <button className="btn sm" onClick={() => { void invoke("copy_text", { text: ocr }); setCopied(true); setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied)} className="w-val">{copied ? "Copied" : "Copy again"}</span></button>
           </>
         )}
       </div>

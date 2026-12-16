@@ -1232,7 +1232,7 @@ export function Settings() {
             {x.name}
           </button>
         ))}
-        {shown.length === 0 && <div className="side-empty">No results</div>}
+        {shown.length === 0 && <div className="side-empty w-val">No results</div>}
       </nav>
       <main className="content">
         <div className="content-page" key={sec}>

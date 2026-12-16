@@ -7,13 +7,13 @@ import { useSettings, type WidgetId } from "../lib/store";
 import { Widget, WIDGETS } from "../widgets/Widgets";
 
 function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; onSeek: (timeSec: number) => void }) {
-  if (ly === undefined) return <div className="lyrics"><div className="ly">Looking for lyrics…</div></div>;
-  if (ly === null) return <div className="lyrics"><div className="ly">No lyrics found on LRCLIB</div></div>;
-  if (ly.instrumental) return <div className="lyrics"><div className="ly">♪ Instrumental ♪</div></div>;
+  if (ly === undefined) return <div className="lyrics ly-state"><div className="ly ly-pulse">Looking for lyrics…</div></div>;
+  if (ly === null) return <div className="lyrics ly-state"><div className="ly">No lyrics found on LRCLIB</div></div>;
+  if (ly.instrumental) return <div className="lyrics ly-state"><div className="ly ly-pulse">♪ Instrumental ♪</div></div>;
   if (!ly.synced.length) {
     const first = ly.plain.split("\n").filter(Boolean).slice(0, 3);
     return (
-      <div className="lyrics">
+      <div className="lyrics ly-unsynced">
         {first.map((l, i) => <div key={i} className="ly">{l}</div>)}
         <div className="ly" style={{ fontSize: 11 }}>Unsynced lyrics</div>
       </div>
@@ -24,7 +24,7 @@ function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; 
   const cur = idx >= 0 ? ly.synced[idx] : undefined;
   const next = idx < 0 ? ly.synced[0] : ly.synced[idx + 1];
   return (
-    <div className="lyrics" key={idx}>
+    <div className="lyrics ly-synced" key={idx}>
       <div
         className={`ly ly-prev ellipsis${prev ? " ly-seek" : ""}`}
         title={prev ? `Jump to ${fmtDur(prev.t)}` : undefined}
