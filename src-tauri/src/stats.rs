@@ -314,11 +314,9 @@ fn detect_game() -> Option<(String, String)> {
         if known_exe || (in_library && big_window) {
             return Some((identity, exe));
         }
-        let d3d_fullscreen = {
-            let mut state = QUNS_RUNNING_D3D_FULL_SCREEN;
-            SHQueryUserNotificationState(&mut state).is_ok()
-                && state.0 == QUNS_RUNNING_D3D_FULL_SCREEN.0
-        };
+        let d3d_fullscreen = SHQueryUserNotificationState()
+            .map(|state| state.0 == QUNS_RUNNING_D3D_FULL_SCREEN.0)
+            .unwrap_or(false);
         // QUNS is global, so bind it to this window actually filling the
         // primary monitor; rect-cover alone is the borderless case.
         if covers_primary_monitor(fg) || (d3d_fullscreen && covers_primary_monitor(fg)) {
