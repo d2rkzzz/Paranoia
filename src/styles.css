@@ -1366,3 +1366,34 @@ html[data-reduce-gpu="1"] .restored { animation: none; }
 .ov-snooze:active { transform: scale(.96); }
 
 .hint { font-size: 12px; color: var(--dim); margin: 0 2px 10px; line-height: 1.5; }
+
+/* ---- interaction audit + animated seek ---- */
+/* Seek: fill glides via compositor scaleX (interruptible transition, a
+   second seek retargets mid-flight); thumb follows. Normal playback
+   updates retarget the same transition, so motion stays continuous
+   without width paint. Lyric click-seek uses the same path. */
+.track-fill { width: 100%; transform-origin: left center;
+.track > div::after { display: none; } transition: transform 0.45s var(--ease), background 0.18s var(--ease); }
+.track:hover .track-fill { background: var(--grad); }
+.track-thumb { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); transform: translate(-50%, -50%) scale(0); transition: left 0.45s var(--ease), transform 0.18s var(--ease-spring); pointer-events: none; }
+.track:hover .track-thumb, .track:active .track-thumb { transform: translate(-50%, -50%) scale(1); }
+/* Volume: registered custom property so the fill gradient glides. */
+@property --vol { syntax: "<percentage>"; inherits: false; initial-value: 50%; }
+.volume-slider { transition: --vol 0.25s var(--ease), opacity 0.18s var(--ease); }
+/* Audit gaps: every remaining interactive surface gets the same
+   transform/opacity/color transitions; press states already covered. */
+.cal-day, .item, .widget, .nav, .results button, .shelf-tile, .drop,
+button.about-row, .set-close, .side-search-clear, .todo-dot, .check,
+.segmented .wopt, select.field, .chip {
+  transition: background 0.18s var(--ease), color 0.18s var(--ease),
+    border-color 0.18s var(--ease), opacity 0.18s var(--ease),
+    transform 0.22s var(--ease-pop), box-shadow 0.22s var(--ease);
+}
+.cal-day:hover { transform: translateY(-1px); }
+.todo-dot.on { transform: scale(1.25); }
+.drop:hover, .drop.drag { transform: scale(1.01); }
+.settings input[type="range"] { transition: opacity 0.18s var(--ease); }
+.content-page { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring); animation: none; }
+@starting-style { .content-page { opacity: 0; transform: translateY(6px); } }
+html[data-reduce-gpu="1"] .track-fill, html[data-reduce-gpu="1"] .track-thumb,
+html[data-reduce-gpu="1"] .volume-slider, html[data-reduce-gpu="1"] .content-page { transition: none; }

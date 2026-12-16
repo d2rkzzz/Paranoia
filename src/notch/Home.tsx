@@ -244,7 +244,8 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
                     mediaControl("seek", ((e.clientX - r.left) / r.width) * media.duration);
                   }}
                 >
-                  <div style={{ width: `${pct}%` }} />
+                  <div className="track-fill" style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }} />
+                  <span className="track-thumb" style={{ left: `${Math.min(100, Math.max(0, pct))}%` }} />
                 </div>
                 <span>-{fmtDur(Math.max(0, media.duration - position))}</span>
               </div>
