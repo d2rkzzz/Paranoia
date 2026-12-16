@@ -21,7 +21,7 @@ import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 // Must match NOTCH_W in src-tauri/src/notch.rs.
 const WIN_W = 760;
 const OPEN_W = 680;
-const OPEN_H = 400;
+const OPEN_H = 440; // fits Home incl. session chips row; window NOTCH_H_OPEN must exceed 440*1.05+8
 
 type Tab = "home" | "calendar" | "tasks" | "tools" | "shelf" | "clipboard";
 const TABS: { id: Tab; name: string; icon: string }[] = [

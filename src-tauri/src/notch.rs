@@ -31,7 +31,7 @@ pub const NOTCH_W_COLLAPSED: f64 = 560.0;
 /// showed up as ~11% CPU / "Very high" power while everything else sat at
 /// 0%. Collapsed it is pill + shadow; open it is panel + shadow.
 pub const NOTCH_H: f64 = 84.0;
-pub const NOTCH_H_OPEN: f64 = 472.0;
+pub const NOTCH_H_OPEN: f64 = 500.0; // 440 panel * 1.05 max scale + 8 top + shadow margin
 
 #[derive(Deserialize, Clone, Copy, Default, Debug)]
 pub struct Rect {
