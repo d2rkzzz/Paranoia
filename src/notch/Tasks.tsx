@@ -30,6 +30,10 @@ export function Tasks() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [page, setPage] = useState(0);
+  const [undo, setUndo] = useState<{ todo: Todo; index: number } | null>(null);
+  const [restoredId, setRestoredId] = useState<string | null>(null);
+  const undoTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -58,11 +62,29 @@ export function Tasks() {
     inputRef.current?.focus();
   };
   const toggle = (id: string) => setTodos((l) => l.map((x) => (x.id === id ? { ...x, done: !x.done } : x)));
-  const remove = (id: string) => setTodos((l) => l.filter((x) => x.id !== id));
+  // Delete lands immediately (persisted); Undo puts the task back at its
+  // exact old index, animated, for 5 seconds.
+  const remove = (id: string) => {
+    const index = todos.findIndex((x) => x.id === id);
+    if (index < 0) return;
+    setTodos((l) => l.filter((x) => x.id !== id));
+    setUndo({ todo: todos[index], index });
+    window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), 5000);
+  };
+  const undoRemove = () => {
+    if (!undo) return;
+    const { todo, index } = undo;
+    setTodos((l) => (l.some((x) => x.id === todo.id) ? l : [...l.slice(0, index), todo, ...l.slice(index)]));
+    setUndo(null);
+    setRestoredId(todo.id);
+    window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setRestoredId(null), 600);
+  };
   const toggleRemind = (id: string) => setTodos((l) => l.map((x) => (x.id === id ? { ...x, remind: !x.remind, reminded: false } : x)));
 
   const Row = ({ t }: { t: Todo }) => (
-    <div className="item">
+    <div className={`item${restoredId === t.id ? " restored" : ""}`}>
       <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggle(t.id)} title={t.done ? "Mark as not done" : "Mark as done"}>
         {t.done && <Icon name="check" size={12} />}
       </button>
@@ -88,7 +110,13 @@ export function Tasks() {
   );
 
   return (
-    <div className="todo-wrap">
+    <div className="todo-wrap" style={{ position: "relative" }}>
+      {undo && (
+        <div className="undo-toast" role="status">
+          <span className="ellipsis">Deleted “{undo.todo.text}”</span>
+          <button onClick={undoRemove}><Icon name="undo" size={13} /> Undo</button>
+        </div>
+      )}
       <div className="row todo-head">
         <span className="todo-title">TodoList</span>
         <span className="todo-clock-icon"><Icon name="clock" size={16} /></span>

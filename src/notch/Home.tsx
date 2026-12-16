@@ -89,7 +89,10 @@ function VolumeBar() {
           void invoke("volume_set_mute", { muted: m });
         }}
       >
-        <Icon name={muted || shown === 0 ? "mute" : "volume"} size={19} />
+        <span className={`morph-icon morph-sm ${muted || shown === 0 ? "is-b" : "is-a"}`} aria-hidden="true">
+          <span className="morph-a"><Icon name="volume" size={19} /></span>
+          <span className="morph-b"><Icon name="mute" size={19} /></span>
+        </span>
       </button>
       <input
         className="volume-slider"
@@ -146,7 +149,7 @@ function AudioToggles() {
       disabled={muted === null}
       onClick={() => muted !== null && toggle(!muted)}
     >
-      <Icon name={icon} size={17} />
+      <span className="audio-ico"><Icon name={icon} size={17} /></span>
     </button>
   );
   return (
@@ -259,8 +262,9 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
                 <Icon name="prev" size={20} />
               </button>
               <button className="main" onClick={() => mediaControl("toggle")} title={media.playing ? "Pause" : "Play"}>
-                <span key={media.playing ? "pause" : "play"} className="ctl-pop">
-                  <Icon name={media.playing ? "pause" : "play"} size={20} />
+                <span className={`morph-icon ${media.playing ? "is-b" : "is-a"}`} aria-hidden="true">
+                  <span className="morph-a"><Icon name="play" size={20} /></span>
+                  <span className="morph-b"><Icon name="pause" size={20} /></span>
                 </span>
               </button>
               <button className="sec" onClick={() => mediaControl("next")} title="Next">

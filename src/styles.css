@@ -1248,3 +1248,115 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
 .island.open .pill { transition: opacity 0.08s var(--ease), visibility 0s 0.09s; visibility: hidden; }
 .panel { inset: auto; top: 0; left: calc(50% - 340px); width: 680px; height: 400px; visibility: hidden; transition: opacity 0.18s var(--ease), transform 0.32s var(--ease), visibility 0s 0.2s; }
 .island.open .panel { visibility: visible; transition: opacity 0.2s var(--ease) 0.08s, transform 0.34s var(--ease-spring) 0.04s, visibility 0s; }
+
+/* ------------------------------------------------ microinteractions */
+/* Reel-inspired, same look: press, sliding tab, icon morph, interruptible
+   transitions, animated undo. Transform/opacity only, one easing family.
+   Transitions (not keyframes) wherever state can reverse mid-flight, so a
+   second click retargets from the current position instead of waiting. */
+
+/* 01 Button press: quick shrink in, soft spring back out. */
+.island button { transition: background 0.18s var(--ease), color 0.18s var(--ease), border-color 0.18s var(--ease), opacity 0.18s var(--ease), transform 0.22s var(--ease-pop); }
+.island button:active:not(:disabled) { transform: scale(0.96); transition-duration: 0.09s; }
+.island .tab:active, .island .icon-btn:active, .island .glass-btn:active,
+.island .audio-toggle:active { transform: scale(0.92); }
+.island .controls .main:active { transform: scale(0.94); }
+.island .controls .sec:active { transform: scale(0.88); }
+.island .check:active { transform: scale(0.86); }
+.island .cal-day:active { transform: scale(0.94); }
+.island .todo-dot:active { transform: scale(0.75); }
+.island .switch:active { transform: scale(0.96); }
+
+/* 02 Tab indicator: one highlight glides + stretches between tabs.
+   The active label expands with a transition so the tab width itself
+   animates; the indicator follows the measured geometry. */
+.tabs { position: relative; display: flex; align-items: center; gap: 2px; }
+.tab-ind {
+  position: absolute; left: 0; top: 0; height: 32px; width: 0; opacity: 0;
+  border-radius: 10px; pointer-events: none;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid var(--line2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring), opacity 0.18s var(--ease);
+}
+.tab { position: relative; z-index: 1; }
+.tab.on { background: transparent; border-color: transparent; box-shadow: none; }
+.tab:not(.on):hover { background: rgba(255, 255, 255, 0.05); }
+.tab .t-label {
+  display: inline-block; max-width: 0; margin-left: -6px; opacity: 0;
+  overflow: hidden; white-space: nowrap; animation: none;
+  transition: max-width 0.34s var(--ease-spring), margin-left 0.34s var(--ease-spring), opacity 0.2s var(--ease);
+}
+.tab.on .t-label { max-width: 76px; margin-left: 0; opacity: 1; }
+.tab svg { flex: none; }
+
+/* 07 Icon morphing: both glyphs stacked, crossfade + rotate between them. */
+.morph-icon { position: relative; display: grid; width: 20px; height: 20px; }
+.morph-icon.morph-sm { width: 19px; height: 19px; }
+.morph-icon > span {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  transition: transform 0.3s var(--ease-pop), opacity 0.16s var(--ease);
+}
+.morph-icon.is-a .morph-b { opacity: 0; transform: rotate(90deg) scale(0.45); }
+.morph-icon.is-b .morph-a { opacity: 0; transform: rotate(-90deg) scale(0.45); }
+/* Mic/headset: glyph tilts, red slash sweeps in instead of popping. */
+.audio-ico { display: grid; place-items: center; transition: transform 0.3s var(--ease-pop); }
+.audio-toggle.muted .audio-ico { transform: rotate(-8deg) scale(0.94); }
+.audio-toggle::after {
+  content: ""; position: absolute; left: 5px; right: 5px; top: 50%; height: 2px;
+  border-radius: 2px; background: #ff5a5a; opacity: 0;
+  transform: translateY(-50%) rotate(-45deg) scaleX(0);
+  box-shadow: 0 0 0 1.5px rgba(20, 18, 28, 0.85);
+  transition: transform 0.28s var(--ease-spring), opacity 0.14s var(--ease);
+}
+.audio-toggle.muted::after { opacity: 1; transform: translateY(-50%) rotate(-45deg) scaleX(1); }
+/* Checkbox tick grows in. */
+.check svg { transition: transform 0.26s var(--ease-pop), opacity 0.14s var(--ease); }
+@starting-style { .check svg { transform: scale(0.4); opacity: 0; } }
+
+/* 12 Interruptible: entrances as transitions from @starting-style, so
+   switching away and back mid-animation retargets smoothly. */
+.panel-page, .ly-in, .ambient, .shelf-tile, .ov, .session-chips {
+  animation: none;
+  transition: opacity 0.3s var(--ease), transform 0.34s var(--ease-spring);
+}
+@starting-style {
+  .panel-page, .ambient, .session-chips { opacity: 0; transform: translateY(6px); }
+  .ly-in { opacity: 0; transform: translateY(8px) scale(0.98); }
+  .shelf-tile { opacity: 0; transform: translateY(5px) scale(0.98); }
+  .ov { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+.shelf-tile:hover { transform: translateY(-1px); }
+
+/* 13 Animated undo: toast rises in; restored item settles back in place. */
+.undo-toast {
+  position: absolute; left: 50%; bottom: 12px; z-index: 5;
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; max-width: 92%;
+  padding: 7px 8px 7px 13px; border-radius: 11px; font-size: 12px; color: var(--text);
+  background: rgba(28, 27, 38, 0.96); border: 1px solid var(--line2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring);
+}
+@starting-style { .undo-toast { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.97); } }
+.undo-toast button {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  height: 24px; padding: 0 10px; border-radius: 7px; font-weight: 600;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.undo-toast button:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.restored { animation: restored-in 0.42s var(--ease-spring); }
+@keyframes restored-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Reduce GPU: same states, no travelling. Reduced motion is handled by
+   the global rule above (all transitions collapse to instant). */
+html[data-reduce-gpu="1"] .tab-ind,
+html[data-reduce-gpu="1"] .tab .t-label,
+html[data-reduce-gpu="1"] .morph-icon > span,
+html[data-reduce-gpu="1"] .audio-ico,
+html[data-reduce-gpu="1"] .audio-toggle::after,
+html[data-reduce-gpu="1"] .undo-toast { transition: none; }
+html[data-reduce-gpu="1"] .restored { animation: none; }

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtTime, mediaSelect, mediaSetFollow, useEvent, useMedia, useMinuteClock } from "../lib/hooks";
 import { focusRemaining, useFocus } from "../lib/data";
@@ -425,6 +425,34 @@ export function Notch() {
   // A file drag always lands on the Shelf section, even from Home or the
   // collapsed pill: no pre-selecting Shelf before dragging.
   const shownTab: Tab = dragOver ? "shelf" : tab;
+  // Sliding tab indicator: one highlight that glides to the active tab and
+  // stretches to its width (the label expands, so widths differ per tab).
+  // Measured from real geometry; ResizeObserver keeps it glued while the
+  // label animates, and CSS transitions retarget mid-flight if Dark
+  // switches again before it lands.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabIndRef = useRef<HTMLSpanElement>(null);
+  const tabBtnRefs = useRef(new Map<Tab, HTMLButtonElement>());
+  const placeTabInd = () => {
+    const ind = tabIndRef.current;
+    const btn = tabBtnRefs.current.get(shownTab);
+    if (!ind) return;
+    if (!btn) { ind.style.opacity = "0"; return; }
+    ind.style.width = `${btn.offsetWidth}px`;
+    ind.style.transform = `translateX(${btn.offsetLeft}px)`;
+    ind.style.opacity = "1";
+  };
+  const visibleKey = visibleTabs.map((t) => t.id).join(",");
+  useLayoutEffect(placeTabInd, [shownTab, visibleKey, open]);
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(placeTabInd);
+    ro.observe(el);
+    tabBtnRefs.current.forEach((b) => ro.observe(b));
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownTab, visibleKey]);
   const focusOn = focus.mode !== "idle";
   const mini = s.minimized && !open && !ov;
   let pw = 186,
@@ -581,12 +609,22 @@ export function Notch() {
           }}
         >
           <div className="panel-head">
-            {visibleTabs.map((t) => (
-              <button key={t.id} className={`tab ${shownTab === t.id ? "on" : ""}`} onClick={() => setTab(t.id)} title={t.name}>
-                <Icon name={t.icon} size={15} />
-                <span className="t-label">{t.name}</span>
-              </button>
-            ))}
+            <div className="tabs" ref={tabsRef}>
+              <span className="tab-ind" ref={tabIndRef} aria-hidden="true" />
+              {visibleTabs.map((t) => (
+                <button
+                  key={t.id}
+                  ref={(b) => { if (b) tabBtnRefs.current.set(t.id, b); else tabBtnRefs.current.delete(t.id); }}
+                  className={`tab ${shownTab === t.id ? "on" : ""}`}
+                  onClick={() => setTab(t.id)}
+                  title={t.name}
+                  aria-pressed={shownTab === t.id}
+                >
+                  <Icon name={t.icon} size={15} />
+                  <span className="t-label">{t.name}</span>
+                </button>
+              ))}
+            </div>
             <div className="grow" />
             <button className="icon-btn" title="Ask Paranoia" onClick={() => invoke("ask_open", { mode: "ask" })}>
               <Icon name="spark" size={16} />

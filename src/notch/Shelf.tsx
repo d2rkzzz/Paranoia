@@ -22,6 +22,10 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   const [meta, setMeta] = useState<Record<string, Meta>>({});
   const [msg, setMsg] = useState("");
   const [page, setPage] = useState(0);
+  const [undo, setUndo] = useState<{ items: ShelfItem[]; index: number; label: string } | null>(null);
+  const [restored, setRestored] = useState<string[]>([]);
+  const undoTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
   const fetched = useRef<Set<string>>(new Set());
 
   // Real icon + existence, once per path (Rust shelf_meta).
@@ -43,6 +47,34 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
     setMsg(m);
     setTimeout(() => setMsg(""), 2000);
   };
+  // Remove/Clear land immediately; Undo reinserts at the old index,
+  // animated, for 5 seconds. Paths re-added meanwhile are not duplicated.
+  const armUndo = (u: { items: ShelfItem[]; index: number; label: string }) => {
+    setUndo(u);
+    window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), 5000);
+  };
+  const removeItem = (it: ShelfItem) => {
+    armUndo({ items: [it], index: items.findIndex((x) => x.path === it.path), label: displayName(it.name) });
+    setItems((l) => l.filter((x) => x.path !== it.path));
+  };
+  const clearAll = () => {
+    armUndo({ items, index: 0, label: `${items.length} item${items.length === 1 ? "" : "s"}` });
+    setItems([]);
+  };
+  const undoRemove = () => {
+    if (!undo) return;
+    const back = undo.items;
+    setItems((l) => {
+      const fresh = back.filter((x) => !l.some((y) => y.path === x.path));
+      const at = Math.min(undo.index, l.length);
+      return [...l.slice(0, at), ...fresh, ...l.slice(at)];
+    });
+    setRestored(back.map((x) => x.path));
+    setUndo(null);
+    window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setRestored([]), 600);
+  };
   const copy = async (paths: string[]) => {
     try {
       await invoke("copy_files", { paths });
@@ -53,7 +85,13 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   };
 
   return (
-    <div className="col" style={{ height: "100%" }}>
+    <div className="col" style={{ height: "100%", position: "relative" }}>
+      {undo && (
+        <div className="undo-toast" role="status">
+          <span className="ellipsis">Removed {undo.label}</span>
+          <button onClick={undoRemove}><Icon name="undo" size={13} /> Undo</button>
+        </div>
+      )}
       <div className={`drop ${dragOver ? "over" : ""}`}>
         <div className="row">
           <Icon name="shelf" size={18} />
@@ -68,7 +106,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
           <Icon name="plus" size={14} /> Add files
         </button>
         {items.length > 0 && (
-          <button className="glass-btn ghost" onClick={() => setItems([])} title="Clear the Shelf">Clear</button>
+          <button className="glass-btn ghost" onClick={clearAll} title="Clear the Shelf">Clear</button>
         )}
       </div>
       {items.length === 0 ? (
@@ -85,7 +123,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
               return (
                 <div
                   key={it.path}
-                  className={`shelf-tile${gone ? " gone" : ""}`}
+                  className={`shelf-tile${gone ? " gone" : ""}${restored.includes(it.path) ? " restored" : ""}`}
                   title={gone ? `${it.path} (moved or deleted)` : it.path}
                   onDoubleClick={() => !gone && invoke("open_path", { path: it.path })}
                 >
@@ -110,7 +148,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
                     <button className="icon-btn" disabled={gone} onClick={() => copy([it.path])} title="Copy file">
                       <Icon name="copy" size={13} />
                     </button>
-                    <button className="icon-btn" onClick={() => setItems((l) => l.filter((x) => x.path !== it.path))} title="Remove from Shelf">
+                    <button className="icon-btn" onClick={() => removeItem(it)} title="Remove from Shelf">
                       <Icon name="x" size={13} />
                     </button>
                   </div>
