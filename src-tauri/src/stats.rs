@@ -315,7 +315,7 @@ fn detect_game() -> Option<(String, String)> {
             return Some((identity, exe));
         }
         let d3d_fullscreen = {
-            let mut state = Default::default();
+            let mut state = QUNS_RUNNING_D3D_FULL_SCREEN;
             SHQueryUserNotificationState(&mut state).is_ok()
                 && state.0 == QUNS_RUNNING_D3D_FULL_SCREEN.0
         };

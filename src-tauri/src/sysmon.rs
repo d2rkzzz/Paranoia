@@ -161,7 +161,7 @@ fn app_sessions(app_id: &str, app_name: &str) -> Vec<ISimpleAudioVolume> {
     }
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        let Ok(en) = CoCreateInstance::<IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
         else {
             return Vec::new();
         };
