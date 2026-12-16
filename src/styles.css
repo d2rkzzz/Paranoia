@@ -1372,11 +1372,14 @@ html[data-reduce-gpu="1"] .restored { animation: none; }
    second seek retargets mid-flight); thumb follows. Normal playback
    updates retarget the same transition, so motion stays continuous
    without width paint. Lyric click-seek uses the same path. */
-.track-fill { width: 100%; transform-origin: left center;
-.track > div::after { display: none; } transition: transform 0.45s var(--ease), background 0.18s var(--ease); }
+/* Flat rule with enough specificity to beat the GPU-idle
+   `.track > div { transition: none }` above. The previous nested form
+   dropped the transition entirely, so seeks snapped with no glide. */
+.track .track-fill { width: 100%; transform-origin: left center; transition: transform 0.45s var(--ease), background 0.18s var(--ease); }
+.track > div::after { display: none; }
 .track:hover .track-fill { background: var(--grad); }
 .track-thumb { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); transform: translate(-50%, -50%) scale(0); transition: left 0.45s var(--ease), transform 0.18s var(--ease-spring); pointer-events: none; }
-.track:hover .track-thumb, .track:active .track-thumb { transform: translate(-50%, -50%) scale(1); }
+.track:hover .track-thumb, .track:active .track-thumb, .track.seeking .track-thumb { transform: translate(-50%, -50%) scale(1); }
 /* Volume: registered custom property so the fill gradient glides. */
 @property --vol { syntax: "<percentage>"; inherits: false; initial-value: 50%; }
 .volume-slider { transition: --vol 0.25s var(--ease), opacity 0.18s var(--ease); }
@@ -1395,7 +1398,7 @@ button.about-row, .set-close, .side-search-clear, .todo-dot, .check,
 .settings input[type="range"] { transition: opacity 0.18s var(--ease); }
 .content-page { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring); animation: none; }
 @starting-style { .content-page { opacity: 0; transform: translateY(6px); } }
-html[data-reduce-gpu="1"] .track-fill, html[data-reduce-gpu="1"] .track-thumb,
+html[data-reduce-gpu="1"] .track .track-fill, html[data-reduce-gpu="1"] .track-thumb,
 html[data-reduce-gpu="1"] .volume-slider, html[data-reduce-gpu="1"] .content-page { transition: none; }
 
 /* Title must never slide under the cover: no negative side margin,
@@ -1403,3 +1406,53 @@ html[data-reduce-gpu="1"] .volume-slider, html[data-reduce-gpu="1"] .content-pag
 .music-top > .grow { overflow: hidden; }
 .music-top .cover { position: relative; z-index: 2; }
 .m-title { margin-left: 0; margin-right: 0; padding-left: 2px; padding-right: 2px; max-width: 100%; }
+
+/* ---- animation audit, inch by inch (every window, not just island) ---- */
+/* Press + hover for every button-like surface outside .island, where the
+   microinteraction rules above do not reach: Settings, Ask, About, Alarm. */
+button { transition: background 0.18s var(--ease), color 0.18s var(--ease),
+  border-color 0.18s var(--ease), opacity 0.18s var(--ease),
+  transform 0.22s var(--ease-pop), box-shadow 0.22s var(--ease), filter 0.18s var(--ease); }
+button:active:not(:disabled) { transform: scale(0.96); transition-duration: 0.09s; }
+.icon-btn:active:not(:disabled), .mode button:active, .results button:active { transform: scale(0.92); }
+.wopt:active, .style-opt:active, .nav:active { transform: scale(0.97); }
+.switch:active { transform: scale(0.94); }
+.alarm-actions button:active:not(:disabled) { transform: scale(0.97); }
+/* Picker cards / segmented / nav / mode: hover lift + selected state glide. */
+.wopt, .style-opt, .nav, .mode button, .results button, .about-native-ok,
+.settings input[type="color"], .side-search, .item[style*="cursor"] {
+  transition: background 0.18s var(--ease), color 0.18s var(--ease),
+    border-color 0.18s var(--ease), opacity 0.18s var(--ease),
+    transform 0.22s var(--ease-pop), box-shadow 0.22s var(--ease);
+}
+.mode button:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+.results button:hover { transform: translateX(2px); }
+.settings input[type="color"]:hover { transform: scale(1.04); border-color: var(--line2); }
+.settings input[type="color"]:active { transform: scale(0.97); }
+.about-native-ok:hover { transform: translateY(-1px); }
+a { transition: color 0.18s var(--ease), opacity 0.18s var(--ease); }
+a:hover { opacity: 0.8; }
+a:active { opacity: 0.6; }
+/* Sliders: thumb grows on hover/press everywhere. */
+.volume-slider:active::-webkit-slider-thumb { transform: scale(1.25); }
+.settings input[type="range"]:hover { background: rgba(255,255,255,0.24); }
+.settings input[type="range"] { transition: background 0.18s var(--ease), opacity 0.18s var(--ease); }
+/* Appearing content settles in instead of popping: expandable rows,
+   search results, Ask body, todo add form, calendar notes, errors. */
+.about-news, .results, .ask-body, .todo-card, .cal-notes .item,
+.error, .empty, .wgrid, .segmented {
+  transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring);
+}
+@starting-style {
+  .about-news, .results, .ask-body, .error, .empty { opacity: 0; transform: translateY(4px); }
+  .todo-card, .cal-notes .item { opacity: 0; transform: translateY(5px) scale(0.99); }
+  .wgrid, .segmented { opacity: 0; transform: translateY(3px); }
+}
+/* Focus rings fade in on every field/search. */
+.field, .side-search, .ask-input { transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s var(--ease); }
+html[data-reduce-gpu="1"] button, html[data-reduce-gpu="1"] .wopt,
+html[data-reduce-gpu="1"] .style-opt, html[data-reduce-gpu="1"] .nav,
+html[data-reduce-gpu="1"] .mode button, html[data-reduce-gpu="1"] .results button,
+html[data-reduce-gpu="1"] .about-news, html[data-reduce-gpu="1"] .results,
+html[data-reduce-gpu="1"] .ask-body, html[data-reduce-gpu="1"] .todo-card,
+html[data-reduce-gpu="1"] .wgrid, html[data-reduce-gpu="1"] .segmented { transition: none; }

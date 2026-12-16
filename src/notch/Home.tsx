@@ -184,6 +184,24 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
     "--bounce-amount": `${2 + s.bouncyIntensity / 10}px`,
   } as CSSProperties;
   const pct = media.duration > 0 ? (position / media.duration) * 100 : 0;
+  // Optimistic seek target: fill/thumb glide to the clicked point at once
+  // instead of waiting for the media session to report the new position
+  // (that round trip made seeks look like a snap). Dropped once playback
+  // catches up or after a short grace period.
+  const [seekPct, setSeekPct] = useState<number | null>(null);
+  const seekTimer = useRef(0);
+  const seekTo = (sec: number) => {
+    if (media.duration > 0) {
+      setSeekPct(Math.min(100, Math.max(0, (sec / media.duration) * 100)));
+      window.clearTimeout(seekTimer.current);
+      seekTimer.current = window.setTimeout(() => setSeekPct(null), 1600);
+    }
+    void mediaControl("seek", sec);
+  };
+  useEffect(() => {
+    if (seekPct != null && Math.abs(pct - seekPct) < 1.5) setSeekPct(null);
+  }, [pct, seekPct]);
+  const displayPct = seekPct ?? pct;
   const coverCls = `cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`;
   const titleCls = `m-title ellipsis title-${s.titleEffect}`;
   return (
@@ -238,14 +256,14 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
               <div className="progress tnum">
                 <span>{fmtDur(position)}</span>
                 <div
-                  className="track"
+                  className={`track${seekPct != null ? " seeking" : ""}`}
                   onClick={(e) => {
                     const r = e.currentTarget.getBoundingClientRect();
-                    mediaControl("seek", ((e.clientX - r.left) / r.width) * media.duration);
+                    seekTo(((e.clientX - r.left) / r.width) * media.duration);
                   }}
                 >
-                  <div className="track-fill" style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }} />
-                  <span className="track-thumb" style={{ left: `${Math.min(100, Math.max(0, pct))}%` }} />
+                  <div className="track-fill" style={{ transform: `scaleX(${Math.min(100, Math.max(0, displayPct)) / 100})` }} />
+                  <span className="track-thumb" style={{ left: `${Math.min(100, Math.max(0, displayPct))}%` }} />
                 </div>
                 <span>-{fmtDur(Math.max(0, media.duration - position))}</span>
               </div>
@@ -274,7 +292,7 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
               <VolumeBar />
             </div>
             {s.lyrics ? (
-              <LyricsView ly={ly} idx={idx} onSeek={(t) => void mediaControl("seek", t)} />
+              <LyricsView ly={ly} idx={idx} onSeek={seekTo} />
             ) : (
               <div className="ambient">
                 {cover ? <img className="ambient-bg" src={cover} alt="" /> : <div className="ambient-fallback" />}
