@@ -28,7 +28,7 @@ export function About() {
       <div className="about-hero">
         <div className="about-icon-wrap"><img src={iconUrl} alt="" /></div>
         <h1>Paranoia</h1>
-        <div className="faint">Version 0.1.0</div>
+        <div className="faint">Version 0.2.0</div>
         <p className="about-tag">A living notch for Windows</p>
         <div className="about-chips">
           {["Music", "Lyrics", "Ask", "Focus", "Shelf", "Clipboard", "OCR", "Prayer"].map((c) => (
@@ -44,12 +44,12 @@ export function About() {
 
       <h2>Info</h2>
       <div className="list">
-        <Row label="What's new in 0.1.0" value="" badge="New" onClick={() => setWhatsNew((v) => !v)} />
+        <Row label="What's new in 0.2.0" value="" badge="New" onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
-            Liquid Glass B, clock pill, Media Player styles, Appearance themes and fonts,
-            customizable shortcuts, Sections, minimized mini notch, multi-session music
-            controls and idle/GPU optimizations.
+            Microinteractions everywhere, optional Windows notifications in the pill,
+            reminder snooze, animated undo, timeline drag scrubbing and skeleton
+            lyrics loading. Tab icons are easier to see and Home no longer clips.
           </div>
         )}
         <Row label="Website" value="github.com/d2rkzzz/Paranoia" onClick={() => open("https://github.com/d2rkzzz/Paranoia")} />
@@ -81,7 +81,7 @@ export function AboutDialog() {
     <div className="about-native">
       <div className="about-native-head">
         <span className="about-native-info" aria-hidden>i</span>
-        <strong>Paranoia 0.1.0</strong>
+        <strong>Paranoia 0.2.0</strong>
       </div>
       <p>A living notch for Windows. Music, lyrics, focus timer, water reminder, to-do and file shelf.</p>
       <p>Made by d2rkzzz.</p>

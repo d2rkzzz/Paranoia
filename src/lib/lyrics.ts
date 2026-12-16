@@ -14,7 +14,7 @@ type LrcRecord = {
 };
 
 const mem = new Map<string, Lyrics>();
-const UA = { "Lrclib-Client": "Paranoia 0.1.0" };
+const UA = { "Lrclib-Client": "Paranoia 0.2.0" };
 
 export function parseLrc(lrc: string): LyricLine[] {
   const out: LyricLine[] = [];
