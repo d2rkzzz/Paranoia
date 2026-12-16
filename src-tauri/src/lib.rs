@@ -5,6 +5,7 @@ mod media;
 mod notch;
 mod ocr;
 mod shelf;
+mod stats;
 mod sys;
 mod sysmon;
 mod winnotify;
@@ -712,6 +713,7 @@ pub fn run() {
             notch::start_poller(handle.clone());
             media::start(handle.clone());
             sysmon::start(handle.clone());
+            stats::start(handle.clone());
             clip::start(handle.clone());
 
             // First run: open Settings so people can add a Gemini key and a location.
@@ -729,6 +731,10 @@ pub fn run() {
             notch::notch_set_pinned,
             notch::notch_set_dragging,
             notch::notch_set_hide_fullscreen,
+            notch::notch_set_stats_prompt,
+            stats::stats_set_enabled,
+            stats::stats_set_dismissed,
+            stats::stats_get,
             notch::notch_collapse,
             notch::notch_set_peek_key,
             notch::notch_toggle_hidden,
@@ -739,6 +745,9 @@ pub fn run() {
             sysmon::volume_get,
             sysmon::volume_set,
             sysmon::volume_set_mute,
+            sysmon::app_volume_get,
+            sysmon::app_volume_set,
+            sysmon::app_volume_set_mute,
             sysmon::mic_get,
             sysmon::mic_set_mute,
             clip::clip_list,

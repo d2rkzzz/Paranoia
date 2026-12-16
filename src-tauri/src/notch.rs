@@ -63,6 +63,9 @@ pub struct Inner {
     dragging: bool,
     hide_fullscreen: bool,
     hidden_for_fullscreen: bool,
+    /// The stats prompt (Enable / No thanks) is in the pill: it must be
+    /// clickable, and hovering it must not expand the panel over the game.
+    stats_prompt: bool,
     /// Key that, held over the pill, fades it out so you can see and click what is behind.
     peek_key: PeekKey,
     peeking: bool,
@@ -322,7 +325,7 @@ pub fn start_poller(app: AppHandle) {
                 let Ok(mut st) = state.0.lock() else { continue };
                 let mut act = Act::None;
                 if let Some(fs) = fs {
-                    let fs = fs && st.hide_fullscreen;
+                    let fs = fs && st.hide_fullscreen && !crate::stats::suppress_fullscreen_hide();
                     if fs && !st.hidden_for_fullscreen && !st.expanded && !st.dragging {
                         st.hidden_for_fullscreen = true;
                         act = Act::Hide;
@@ -335,7 +338,7 @@ pub fn start_poller(app: AppHandle) {
                 // pointer is still there), so whatever is behind it can be seen and clicked.
                 // !dragging: Ctrl is both the peek key and the copy-drag
                 // modifier, so a Ctrl+drag over the pill must not peek.
-                if matches!(act, Act::None) && !st.hidden_for_fullscreen && !st.user_hidden && !st.expanded && !st.dragging {
+                if matches!(act, Act::None) && !st.hidden_for_fullscreen && !st.user_hidden && !st.expanded && !st.dragging && !st.stats_prompt {
                     let near = st.pill.w > 0.0 && st.pill.contains(lx + pill_shift, ly, 36.0);
                     if !st.peeking && near && st.peek_key.down() {
                         st.peeking = true;
@@ -359,7 +362,11 @@ pub fn start_poller(app: AppHandle) {
                     inside_since = None;
                     outside_since = None;
                 } else if matches!(act, Act::None) && !st.hidden_for_fullscreen && !st.user_hidden && !st.peeking {
-                    if !st.expanded {
+                    if st.stats_prompt && !st.expanded {
+                        // Prompt buttons are the interaction; no hover-expand.
+                        inside_since = None;
+                        outside_since = None;
+                    } else if !st.expanded {
                         outside_since = None;
                         if st.pill.w > 0.0 && st.pill.contains(lx + pill_shift, ly, 4.0) {
                             let t = *inside_since.get_or_insert_with(Instant::now);
@@ -402,7 +409,7 @@ pub fn start_poller(app: AppHandle) {
                 // the button up is unchanged, and releasing the button
                 // while collapsed restores click-through next poll.
                 let drag_approach = button_down && st.pill.w > 0.0 && st.pill.contains(lx + if st.expanded { 0.0 } else { pill_shift }, ly, 140.0);
-                let want_ignore = !(st.expanded || st.dragging || drag_approach)
+                let want_ignore = !(st.expanded || st.dragging || drag_approach || st.stats_prompt)
                     || st.user_hidden || st.hidden_for_fullscreen || st.peeking;
                 let next_sleep = if st.user_hidden || st.hidden_for_fullscreen {
                     300
@@ -507,6 +514,13 @@ pub fn set_dragging(app: &AppHandle, dragging: bool) {
         st.dragging = false;
         st.forced = false;
         st.pinned = false;
+    }
+}
+
+#[tauri::command]
+pub fn notch_set_stats_prompt(state: State<'_, NotchState>, value: bool) {
+    if let Ok(mut st) = state.0.lock() {
+        st.stats_prompt = value;
     }
 }
 

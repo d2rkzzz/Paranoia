@@ -133,6 +133,7 @@ export type Settings = {
   widgetGradients: boolean;
   reduceGpu: boolean;
   winNotifications: boolean;
+  statsOverlay: boolean;
   autoUpdateCheck: boolean;
   notchScale: number;
   shortcuts: Record<string, string>;
@@ -193,6 +194,7 @@ export const DEFAULT_SETTINGS: Settings = {
   widgetGradients: true,
   reduceGpu: false,
   winNotifications: false,
+  statsOverlay: false,
   autoUpdateCheck: true,
   notchScale: 100,
   shortcuts: { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T" },
@@ -272,6 +274,7 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void, bo
     widgetGradients: s.widgetGradients !== false,
     reduceGpu: s.reduceGpu === true,
     winNotifications: s.winNotifications === true,
+    statsOverlay: s.statsOverlay === true,
     autoUpdateCheck: s.autoUpdateCheck !== false,
     notchScale: clampNum(s.notchScale, 80, 105, 100),
     followPlayingApp: s.followPlayingApp !== false,
