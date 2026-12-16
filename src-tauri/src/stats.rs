@@ -123,7 +123,7 @@ pub fn start(app: AppHandle) {
                 st.game = game.clone();
             }
             if pid != last {
-                last = pid;
+                last = pid.clone();
                 let _ = app.emit_to(
                     "notch",
                     "stats-game",
