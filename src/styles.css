@@ -1563,3 +1563,122 @@ html[data-reduce-gpu="1"] .swap-btn svg, html[data-reduce-gpu="1"] .ask-input { 
 html[data-reduce-gpu="1"] .thinking i, html[data-reduce-gpu="1"] .quick-val,
 html[data-reduce-gpu="1"] .tr-result, html[data-reduce-gpu="1"] .copy-pop { animation: none; }
 .ask-input:focus-visible, .tr textarea:focus-visible { outline: none; }
+
+/* ---- widgets + calendar + to-do micro transitions (#17 language) ---- */
+/* Widgets: body swaps slide in from the right (swap cycles forward),
+   children stagger, values pop, icons morph, swap button rotates. */
+.w-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.w-body > * { transition: opacity 0.28s var(--ease), transform 0.36s var(--ease-spring); }
+@starting-style { .w-body > * { opacity: 0; transform: translateX(12px); } }
+.w-body > :nth-child(2) { transition-delay: 0.04s; }
+.w-body > :nth-child(3) { transition-delay: 0.08s; }
+.w-body > :nth-child(4) { transition-delay: 0.12s; }
+.widgets .widget { transition: border-color 0.2s var(--ease), box-shadow 0.25s var(--ease), transform 0.22s var(--ease-pop), opacity 0.2s var(--ease); }
+.widgets .widget:nth-child(2) .w-body > * { transition-delay: 0.05s; }
+.w-head-ico { display: grid; place-items: center; animation: w-morph 0.34s var(--ease-pop); }
+.w-head-label { animation: w-val 0.3s var(--ease-spring); }
+.w-ico { display: grid; place-items: center; flex: none; animation: w-morph 0.4s var(--ease-pop); }
+@keyframes w-morph { from { opacity: 0; transform: rotate(-24deg) scale(0.7); } to { opacity: 1; transform: none; } }
+.w-val { display: inline-block; animation: w-val 0.32s var(--ease-spring); }
+@keyframes w-val { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+.w-swap { transition: opacity 0.18s var(--ease), transform 0.35s var(--ease-pop), background 0.18s var(--ease); }
+.widget:hover .w-swap { transform: rotate(180deg); }
+.w-swap:active { transform: rotate(180deg) scale(0.85); transition-duration: 0.12s; }
+.w-clock-row { transition: opacity 0.26s var(--ease), transform 0.34s var(--ease-spring); }
+@starting-style { .w-clock-row { opacity: 0; transform: translateY(4px); } }
+.w-clock-row:nth-child(2) { transition-delay: 0.03s; }
+.w-clock-row:nth-child(3) { transition-delay: 0.06s; }
+.w-clock-row:nth-child(4) { transition-delay: 0.09s; }
+.w-clock-row:nth-child(5) { transition-delay: 0.12s; }
+.w-bat-fill { width: 100%; transform-origin: left center; transition: transform 0.6s var(--ease-spring), background 0.3s var(--ease); }
+.w-bolt { display: grid; place-items: center; }
+.w-bolt.charging { animation: w-bolt 1.6s var(--ease) infinite; }
+@keyframes w-bolt { 0%, 100% { transform: scale(1); opacity: 0.75; } 50% { transform: scale(1.18); opacity: 1; } }
+
+/* Calendar geometry: right column scrolls, children never shrink below
+   content (that shrink was the overlap), columns can narrow to zero. */
+.cal-two { min-height: 0; }
+.cal-two > * { min-width: 0; min-height: 0; }
+.cal-left { overflow: hidden; }
+.cal-side { overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+.cal-side > * { flex: none; min-width: 0; }
+.cal-side .list > .item { flex: none; min-width: 0; }
+.cal-side .item .grow { min-width: 0; }
+.cal-title { animation: w-val 0.3s var(--ease-spring); }
+.cal-grid.slide-l { animation: cal-slide-l 0.34s var(--ease-spring); }
+.cal-grid.slide-r { animation: cal-slide-r 0.34s var(--ease-spring); }
+@keyframes cal-slide-l { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes cal-slide-r { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+.cal-day { transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.2s var(--ease-pop), box-shadow 0.2s var(--ease); }
+.cal-day:hover { transform: scale(1.08); }
+.cal-day:active { transform: scale(0.92); transition-duration: 0.09s; }
+.cal-day.sel { animation: cal-sel 0.32s var(--ease-pop); }
+@keyframes cal-sel { from { transform: scale(0.82); } to { transform: scale(1); } }
+.cal-day .dots i { transition: transform 0.25s var(--ease-pop), background 0.2s var(--ease); }
+.cal-day:hover .dots i { transform: scale(1.5); }
+.cal-prev svg, .cal-next svg { transition: transform 0.22s var(--ease-pop); }
+.cal-prev:hover svg { transform: translateX(-2px); }
+.cal-next:hover svg { transform: translateX(2px); }
+.cal-agenda .item, .cal-notes .item { transition: opacity 0.26s var(--ease), transform 0.34s var(--ease-spring), border-color 0.18s var(--ease); }
+@starting-style { .cal-agenda .item, .cal-notes .item { opacity: 0; transform: translateY(6px); } }
+.cal-agenda .item:nth-child(2), .cal-notes .item:nth-child(2) { transition-delay: 0.04s; }
+.cal-agenda .item:nth-child(3), .cal-notes .item:nth-child(3) { transition-delay: 0.08s; }
+.cal-agenda .item:nth-child(4), .cal-notes .item:nth-child(4) { transition-delay: 0.12s; }
+.cal-agenda .item:nth-child(5), .cal-notes .item:nth-child(5) { transition-delay: 0.16s; }
+
+/* To-do: rows enter staggered, check tick grows, strikethrough sweeps,
+   new task settles, filters glide, empty state breathes in. */
+.todo-list.slide-l { animation: cal-slide-l 0.34s var(--ease-spring); }
+.todo-list.slide-r { animation: cal-slide-r 0.34s var(--ease-spring); }
+.todo-row { transition: opacity 0.26s var(--ease), transform 0.34s var(--ease-spring), background 0.2s var(--ease), border-color 0.18s var(--ease); }
+@starting-style { .todo-row { opacity: 0; transform: translateY(6px) scale(0.99); } }
+.todo-list .todo-row:nth-child(2) { transition-delay: 0.04s; }
+.todo-list .todo-row:nth-child(3) { transition-delay: 0.08s; }
+.todo-list .todo-row:nth-child(4) { transition-delay: 0.12s; }
+.todo-list .todo-row:nth-child(5) { transition-delay: 0.16s; }
+.todo-row:hover { transform: translateY(-1px); }
+.todo-row.todo-new { animation: todo-new 0.55s var(--ease-spring); }
+@keyframes todo-new { 0% { opacity: 0; transform: translateY(-8px) scale(0.97); border-color: var(--ok); } 100% { opacity: 1; transform: none; } }
+.todo-row .check { transition: background 0.22s var(--ease), border-color 0.22s var(--ease), transform 0.2s var(--ease-pop); }
+.todo-row .check:hover { transform: scale(1.12); }
+.todo-row .check:active { transform: scale(0.85); transition-duration: 0.09s; }
+.todo-tick { display: grid; place-items: center; opacity: 0; transform: scale(0.3) rotate(-30deg); transition: opacity 0.16s var(--ease), transform 0.3s var(--ease-pop); }
+.todo-row.is-done .todo-tick { opacity: 1; transform: none; }
+.todo-text { position: relative; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; transition: color 0.25s var(--ease), opacity 0.25s var(--ease); }
+.todo-text::after { content: ""; position: absolute; left: 0; right: 0; top: 55%; height: 1.5px; border-radius: 2px; background: currentColor; transform: scaleX(0); transform-origin: left center; transition: transform 0.38s var(--ease-spring); }
+.todo-row.is-done .todo-text { color: var(--faint); opacity: 0.75; }
+.todo-row.is-done .todo-text::after { transform: scaleX(1); }
+.todo-row .acts { transition: opacity 0.18s var(--ease), transform 0.24s var(--ease-spring); transform: translateX(4px); }
+.todo-row:hover .acts, .todo-editing .todo-row .acts { transform: none; }
+.todo-editing .todo-row { border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.todo-edit-input { height: 26px; padding: 0 8px; animation: w-val 0.26s var(--ease-spring); }
+.todo-add-form { transition: opacity 0.24s var(--ease), transform 0.32s var(--ease-spring); }
+@starting-style { .todo-add-form { opacity: 0; transform: translateY(-6px); } }
+.todo-filter { display: flex; gap: 2px; margin-top: 12px; padding: 2px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
+.todo-filter button { flex: 1; height: 22px; border-radius: 7px; font-size: 11px; font-weight: 600; color: var(--faint); transition: background 0.22s var(--ease), color 0.22s var(--ease), transform 0.2s var(--ease-pop); }
+.todo-filter button:hover { color: var(--text); }
+.todo-filter button.on { background: var(--card2); color: var(--ok); box-shadow: inset 0 1px 0 rgba(255,255,255,0.1); }
+.todo-filter button:active { transform: scale(0.92); transition-duration: 0.09s; }
+.todo-empty { transition: opacity 0.3s var(--ease), transform 0.38s var(--ease-spring); }
+@starting-style { .todo-empty { opacity: 0; transform: translateY(8px); } }
+.todo-empty-ico { display: grid; place-items: center; animation: todo-empty-float 3s var(--ease) infinite; }
+@keyframes todo-empty-float { 0%, 100% { transform: translateY(0); opacity: 0.6; } 50% { transform: translateY(-4px); opacity: 1; } }
+.todo-dot { transition: background 0.22s var(--ease), transform 0.28s var(--ease-pop); }
+.todo-dot:hover { transform: scale(1.4); }
+.todo-btn svg { transition: transform 0.28s var(--ease-pop); }
+.todo-btn:hover svg { transform: scale(1.15) rotate(90deg); }
+.todo-btn.on svg { transform: rotate(45deg); }
+
+/* Reduce GPU: same states, no travelling. */
+html[data-reduce-gpu="1"] .w-body > *, html[data-reduce-gpu="1"] .w-clock-row,
+html[data-reduce-gpu="1"] .w-swap, html[data-reduce-gpu="1"] .w-bat-fill,
+html[data-reduce-gpu="1"] .cal-day, html[data-reduce-gpu="1"] .cal-agenda .item,
+html[data-reduce-gpu="1"] .cal-notes .item, html[data-reduce-gpu="1"] .todo-row,
+html[data-reduce-gpu="1"] .todo-tick, html[data-reduce-gpu="1"] .todo-text,
+html[data-reduce-gpu="1"] .todo-text::after, html[data-reduce-gpu="1"] .todo-filter button,
+html[data-reduce-gpu="1"] .todo-empty, html[data-reduce-gpu="1"] .todo-add-form { transition: none; }
+html[data-reduce-gpu="1"] .w-head-ico, html[data-reduce-gpu="1"] .w-ico,
+html[data-reduce-gpu="1"] .w-val, html[data-reduce-gpu="1"] .w-bolt.charging,
+html[data-reduce-gpu="1"] .cal-grid, html[data-reduce-gpu="1"] .cal-day.sel,
+html[data-reduce-gpu="1"] .cal-title, html[data-reduce-gpu="1"] .todo-list,
+html[data-reduce-gpu="1"] .todo-row.todo-new, html[data-reduce-gpu="1"] .todo-empty-ico { animation: none; }

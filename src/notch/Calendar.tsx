@@ -26,6 +26,13 @@ export function Calendar() {
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
   const [sel, setSel] = useState(() => ymd(new Date()));
+  const [dir, setDir] = useState(0);
+  const goMonth = (delta: number) => {
+    setDir(delta);
+    setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1));
+  };
+  // Existing duplicates (same prayer mirrored x4) collapse to one row.
+  const shownNotes = notes.filter((n, i) => notes.findIndex((x) => x.title === n.title && x.body === n.body && Math.abs(x.ts - n.ts) < 10 * 60_000) === i);
 
   const todayKey = ymd(new Date());
   const first = new Date(month);
@@ -86,20 +93,20 @@ export function Calendar() {
   }
 
   return (
-    <div className="two" style={{ gridTemplateColumns: "250px 1fr" }}>
-      <div>
+    <div className="two cal-two" style={{ gridTemplateColumns: "250px minmax(0, 1fr)" }}>
+      <div className="cal-left">
         <div className="row">
-          <button className="icon-btn" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} title="Previous month">
+          <button className="icon-btn cal-prev" onClick={() => goMonth(-1)} title="Previous month">
             <Icon name="chevL" size={14} />
           </button>
-          <div className="grow" style={{ textAlign: "center", fontWeight: 600 }}>
+          <div key={month.getTime()} className="grow cal-title" style={{ textAlign: "center", fontWeight: 600 }}>
             {month.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
           </div>
-          <button className="icon-btn" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} title="Next month">
+          <button className="icon-btn cal-next" onClick={() => goMonth(1)} title="Next month">
             <Icon name="chevR" size={14} />
           </button>
         </div>
-        <div className="cal-grid">
+        <div key={month.getTime()} className={`cal-grid ${dir < 0 ? "slide-r" : dir > 0 ? "slide-l" : ""}`}>
           {DOW.map((d) => <div key={d} className="cal-dow">{d}</div>)}
           {cells.map((d) => {
             const k = ymd(d);
@@ -120,6 +127,7 @@ export function Calendar() {
             className="btn sm ghost"
             onClick={() => {
               const d = new Date();
+              setDir(0);
               setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
               setSel(ymd(d));
             }}
@@ -131,7 +139,7 @@ export function Calendar() {
           <span className="cal-legend"><i className="ev" /> Event</span>
         </div>
       </div>
-      <div className="col scroll" style={{ gap: 14 }}>
+      <div className="col scroll cal-side" style={{ gap: 14 }}>
         <div className="col" style={{ gap: 6 }}>
           <div className="row">
             <span className="label grow">
@@ -147,7 +155,7 @@ export function Calendar() {
             </div>
           )}
           {errors.map((e) => <div key={e} className="error">{e}</div>)}
-          <div className="list">
+          <div key={sel} className="list cal-agenda">
             {agenda.length === 0 && <div className="empty">Nothing on this day.</div>}
             {agenda.map((it) => (
               <div key={`${it.kind}-${it.id}`} className="item">
@@ -187,13 +195,13 @@ export function Calendar() {
         <div className="col" style={{ gap: 6 }}>
           <div className="row">
             <span className="label grow">Notifications</span>
-            {notes.length > 0 && (
+            {shownNotes.length > 0 && (
               <button className="btn sm ghost" onClick={() => setNotes([])}>Clear</button>
             )}
           </div>
           <div className="list cal-notes">
-            {notes.length === 0 && <div className="empty">No notifications. Reminders, focus sessions and calendar alerts land here.</div>}
-            {notes.map((n) => (
+            {shownNotes.length === 0 && <div className="empty">No notifications. Reminders, focus sessions and calendar alerts land here.</div>}
+            {shownNotes.map((n) => (
               <div key={n.id} className="item">
                 <Icon name={KIND_ICON[n.kind] ?? "info"} size={15} className="grad-icon" />
                 <div className="grow">

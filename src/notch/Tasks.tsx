@@ -31,6 +31,11 @@ export function Tasks() {
   const [editing, setEditing] = useState(false);
   const [page, setPage] = useState(0);
   const [undo, setUndo] = useState<{ todo: Todo; index: number } | null>(null);
+  const [filter, setFilter] = useState<"all" | "active" | "done">("all");
+  const [newId, setNewId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [pageDir, setPageDir] = useState(0);
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const undoTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(undoTimer.current), []);
@@ -43,7 +48,8 @@ export function Tasks() {
   const todayKey = ymd(now);
   const todays = todos.filter((t) => t.date === todayKey);
   const doneToday = todays.filter((t) => t.done).length;
-  const list = todos.filter((t) => visible(t, todayKey)).sort(byWhen(todayKey));
+  const all = todos.filter((t) => visible(t, todayKey)).sort(byWhen(todayKey));
+  const list = all.filter((t) => filter === "all" || (filter === "done") === t.done);
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
   const cur = Math.min(page, pages - 1);
   const shown = list.slice(cur * PAGE, cur * PAGE + PAGE);
@@ -53,6 +59,8 @@ export function Tasks() {
     if (!t) return;
     const todo: Todo = { id: uid(), text: t, done: false, date: todayKey, time: time || undefined, remind, reminded: false, created: Date.now() };
     setTodos((l) => [todo, ...l]);
+    setNewId(todo.id);
+    window.setTimeout(() => setNewId((x) => (x === todo.id ? null : x)), 700);
     // Land on the page the new task sorted onto.
     const idx = [...list, todo].sort(byWhen(todayKey)).findIndex((x) => x.id === todo.id);
     setPage(Math.floor(idx / PAGE));
@@ -81,14 +89,35 @@ export function Tasks() {
     window.clearTimeout(undoTimer.current);
     undoTimer.current = window.setTimeout(() => setRestoredId(null), 600);
   };
+  const saveEdit = () => {
+    const v = draft.trim();
+    if (editId && v) setTodos((l) => l.map((x) => (x.id === editId ? { ...x, text: v } : x)));
+    setEditId(null);
+  };
   const toggleRemind = (id: string) => setTodos((l) => l.map((x) => (x.id === id ? { ...x, remind: !x.remind, reminded: false } : x)));
 
   const Row = ({ t }: { t: Todo }) => (
-    <div className={`item${restoredId === t.id ? " restored" : ""}`}>
+    <div className={`item todo-row${t.done ? " is-done" : ""}${restoredId === t.id ? " restored" : ""}${newId === t.id ? " todo-new" : ""}`}>
       <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggle(t.id)} title={t.done ? "Mark as not done" : "Mark as done"}>
-        {t.done && <Icon name="check" size={12} />}
+        <span className="todo-tick"><Icon name="check" size={12} /></span>
       </button>
-      <span className={`grow ellipsis ${t.done ? "done-text" : ""}`}>{t.text}</span>
+      {editId === t.id ? (
+        <input
+          className="field grow todo-edit-input"
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={saveEdit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") saveEdit();
+            if (e.key === "Escape") setEditId(null);
+          }}
+        />
+      ) : (
+        <span className="grow ellipsis" onDoubleClick={() => { setEditId(t.id); setDraft(t.text); }}>
+          <span className="todo-text">{t.text}</span>
+        </span>
+      )}
       {t.date && t.date !== todayKey && (
         <span className={`todo-date ${t.date < todayKey ? "overdue" : ""}`}>
           {Number(t.date.slice(8, 10))} {MON[Number(t.date.slice(5, 7)) - 1]}
@@ -102,6 +131,9 @@ export function Tasks() {
             <Icon name="bell" size={13} />
           </button>
         )}
+        <button className="icon-btn" onClick={() => { setEditId(t.id); setDraft(t.text); }} title="Edit">
+          <Icon name="pencil" size={13} />
+        </button>
         <button className="icon-btn" onClick={() => remove(t.id)} title="Delete">
           <Icon name="trash" size={13} />
         </button>
@@ -128,10 +160,17 @@ export function Tasks() {
       <div className="two todo-cols" style={{ gridTemplateColumns: "190px 1fr" }}>
         <div className="todo-side">
           <div className="todo-count tnum">
-            <span className="todo-count-done">{doneToday}</span>
+            <span key={doneToday} className="todo-count-done w-val">{doneToday}</span>
             <span className="faint">/{todays.length}</span>
           </div>
           <div className="todo-count-label">Task Done Today</div>
+          <div className="todo-filter" role="tablist">
+            {(["all", "active", "done"] as const).map((f) => (
+              <button key={f} className={filter === f ? "on" : ""} onClick={() => { setFilter(f); setPage(0); }}>
+                {f === "all" ? "All" : f === "active" ? "Active" : "Done"}
+              </button>
+            ))}
+          </div>
           <div className="grow" />
           <button className={`btn todo-btn ${adding ? "on" : ""}`} aria-pressed={adding} onClick={() => setAdding(!adding)}>
             <Icon name="plus" size={14} /> Add Task
@@ -142,7 +181,7 @@ export function Tasks() {
         </div>
         <div>
           {adding && (
-            <div className="row">
+            <div className="row todo-add-form">
               <input
                 ref={inputRef}
                 className="field grow"
@@ -165,12 +204,12 @@ export function Tasks() {
           )}
           <div className={`todo-card ${editing ? "todo-editing" : ""}`}>
             {shown.length === 0 ? (
-              <div className="todo-empty">
-                <Icon name="tasks" size={28} />
-                <span>No tasks.</span>
+              <div key={filter} className="todo-empty">
+                <span className="todo-empty-ico"><Icon name="tasks" size={28} /></span>
+                <span>{filter === "done" ? "Nothing done yet." : filter === "active" ? "All clear." : "No tasks."}</span>
               </div>
             ) : (
-              <div className="list">
+              <div key={`${filter}-${cur}`} className={`list todo-list ${pageDir < 0 ? "slide-r" : pageDir > 0 ? "slide-l" : ""}`}>
                 {shown.map((t) => <Row key={t.id} t={t} />)}
               </div>
             )}
@@ -179,7 +218,7 @@ export function Tasks() {
                 <button
                   key={i}
                   className={`todo-dot ${i === cur ? "on" : ""}`}
-                  onClick={() => setPage(i)}
+                  onClick={() => { setPageDir(i > cur ? 1 : i < cur ? -1 : 0); setPage(i); }}
                   title={`Page ${i + 1} of ${pages}`}
                   aria-label={`Page ${i + 1} of ${pages}`}
                 />

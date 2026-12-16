@@ -1,7 +1,7 @@
 // The 9 widgets. Two are shown on the Home page; pick them in Settings > Notch & widgets
 // (or hover a widget and click the swap button).
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtTime, useNow } from "../lib/hooks";
 import { focusAction, focusRemaining, useCalendar, useFocus, useWater, weekItems } from "../lib/data";
@@ -23,10 +23,34 @@ export const WIDGETS: { id: WidgetId; name: string; icon: string }[] = [
 function Head({ icon, children }: { icon: string; children: React.ReactNode }) {
   return (
     <div className="w-head">
-      <Icon name={icon} size={13} />
-      <span className="ellipsis">{children}</span>
+      <span key={icon} className="w-head-ico"><Icon name={icon} size={13} /></span>
+      <span key={String(children)} className="ellipsis w-head-label">{children}</span>
     </div>
   );
+}
+
+/** Number that counts/glides to its new value instead of snapping. */
+function AnimatedNumber({ value, format = (n: number) => String(Math.round(n)) }: { value: number; format?: (n: number) => string }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current;
+    if (start === value) return;
+    if (document.documentElement.dataset.reduceGpu === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      from.current = value; setShown(value); return;
+    }
+    let raf = 0; const t0 = performance.now();
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / 480);
+      const e = 1 - Math.pow(1 - p, 3);
+      const v = start + (value - start) * e;
+      from.current = v; setShown(v);
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{format(shown)}</>;
 }
 
 function usePlace(): [Place | null, string | null] {
@@ -69,10 +93,10 @@ function WeatherW() {
         <div className="w-sub">{perr ?? "Loading…"}</div>
       ) : w ? (
         <div className="row" style={{ flex: 1 }}>
-          <Icon name={kind === "sun" && !w.isDay ? "moon" : kind} size={34} className="grad-icon" />
+          <span key={kind + String(w.isDay)} className="w-ico"><Icon name={kind === "sun" && !w.isDay ? "moon" : kind} size={34} className="grad-icon" /></span>
           <div className="grow">
-            <div className="w-big tnum">{Math.round(w.temp)}{w.unit}</div>
-            <div className="w-sub ellipsis">{weatherText(w.code)} · H {Math.round(w.hi)}° L {Math.round(w.lo)}°</div>
+            <div className="w-big tnum"><AnimatedNumber value={w.temp} />{w.unit}</div>
+            <div key={w.code} className="w-sub ellipsis w-val">{weatherText(w.code)} · H {Math.round(w.hi)}° L {Math.round(w.lo)}°</div>
           </div>
         </div>
       ) : (
@@ -105,9 +129,9 @@ function PrayerW() {
         <div className="w-sub">{perr ?? "Loading…"}</div>
       ) : np ? (
         <>
-          <div className="w-big">{np.name}</div>
+          <div key={np.name} className="w-big w-val">{np.name}</div>
           <div className="w-sub tnum">
-            {fmtTime(np.at, s.use24h, np.tz)} · in {h > 0 ? `${h}h ` : ""}{m}m
+            {fmtTime(np.at, s.use24h, np.tz)} · in <AnimatedNumber value={h * 60 + m} format={(n) => { const v = Math.round(n); return v >= 60 ? `${Math.floor(v / 60)}h ${v % 60}m` : `${v}m`; }} />
           </div>
         </>
       ) : (
@@ -143,11 +167,11 @@ function ClockW() {
             t = "?";
           }
           return (
-            <div key={tz} className="row" style={{ justifyContent: "space-between" }}>
+            <div key={tz} className="row w-clock-row" style={{ justifyContent: "space-between" }}>
               <span className="ellipsis muted">{tzCity(tz)}</span>
               <span className="tnum">
                 <span className="faint" style={{ fontSize: 11 }}>{day} </span>
-                {t}
+                <span key={t} className="w-val">{t}</span>
               </span>
             </div>
           );
@@ -182,10 +206,10 @@ function MoonW() {
     <>
       <Head icon="moon">Moon</Head>
       <div className="row" style={{ flex: 1 }}>
-        <MoonGlyph age={m.age} size={40} />
+        <span className="w-ico"><MoonGlyph age={m.age} size={40} /></span>
         <div className="grow">
           <div style={{ fontWeight: 600, fontSize: 15 }}>{m.name}</div>
-          <div className="w-sub">{Math.round(m.illum * 100)}% lit · full {m.nextFull.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+          <div className="w-sub"><AnimatedNumber value={m.illum * 100} />% lit · full {m.nextFull.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
         </div>
       </div>
     </>
@@ -210,12 +234,12 @@ function FocusW() {
         <div className="w-big tnum grow">{f.mode === "idle" ? fmtClock(s.focusMinutes * 60_000) : fmtClock(left)}</div>
         {f.mode === "idle" ? (
           <button className="icon-btn" onClick={() => focusAction("start", s.focusMinutes, s.breakMinutes)} title="Start">
-            <Icon name="play" />
+            <span key="play" className="ctl-pop"><Icon name="play" /></span>
           </button>
         ) : (
           <>
             <button className="icon-btn" onClick={() => focusAction(running ? "pause" : "resume", s.focusMinutes, s.breakMinutes)} title={running ? "Pause" : "Resume"}>
-              <Icon name={running ? "pause" : "play"} />
+              <span key={running ? "pause" : "play"} className="ctl-pop"><Icon name={running ? "pause" : "play"} /></span>
             </button>
             <button className="icon-btn" onClick={() => focusAction("reset", s.focusMinutes, s.breakMinutes)} title="Stop">
               <Icon name="x" />
@@ -223,7 +247,7 @@ function FocusW() {
           </>
         )}
       </div>
-      <div className="w-sub">{f.sessions} session{f.sessions === 1 ? "" : "s"} today</div>
+      <div className="w-sub"><AnimatedNumber value={f.sessions} /> session{f.sessions === 1 ? "" : "s"} today</div>
     </>
   );
 }
@@ -246,11 +270,11 @@ function BatteryW() {
       {b.hasBattery ? (
         <>
           <div className="row">
-            <div className="w-big tnum">{b.percent}%</div>
-            {(b.charging || b.plugged) && <Icon name="bolt" size={18} className="grad-icon" />}
+            <div className="w-big tnum"><AnimatedNumber value={b.percent} />%</div>
+            {(b.charging || b.plugged) && <span className={`w-bolt${b.charging ? " charging" : ""}`}><Icon name="bolt" size={18} className="grad-icon" /></span>}
           </div>
           <div className="ov-bar" style={{ flex: "none" }}>
-            <div style={{ width: `${b.percent}%`, background: b.percent <= 15 ? "var(--bad)" : undefined }} />
+            <div className="w-bat-fill" style={{ transform: `scaleX(${b.percent / 100})`, background: b.percent <= 15 ? "var(--bad)" : undefined }} />
           </div>
           <div className="w-sub">{b.charging ? "Charging" : hrs}{b.saver ? " · Saver on" : ""}</div>
         </>
@@ -271,7 +295,7 @@ function CountdownW() {
   return (
     <>
       <Head icon="flag">{s.countdown.label || "Countdown"}</Head>
-      <div className="w-big tnum">{days === 0 ? "Today" : `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"}`}</div>
+      <div className="w-big tnum">{days === 0 ? "Today" : <><AnimatedNumber value={Math.abs(days)} /> day{Math.abs(days) === 1 ? "" : "s"}</>}</div>
       <div className="w-sub">{days < 0 ? "ago · " : days > 0 ? "to go · " : ""}{target.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</div>
     </>
   );
@@ -288,8 +312,8 @@ function WeekW() {
   return (
     <>
       <Head icon="week">This week</Head>
-      <div className="w-big tnum">{items.length} <span className="w-sub">item{items.length === 1 ? "" : "s"}</span></div>
-      <div className="w-sub ellipsis">
+      <div className="w-big tnum"><AnimatedNumber value={items.length} /> <span className="w-sub">item{items.length === 1 ? "" : "s"}</span></div>
+      <div key={next?.id ?? "none"} className="w-sub ellipsis w-val">
         {next ? `Next: ${next.title} · ${next.when.toLocaleDateString("en-US", { weekday: "short" })}${next.allDay ? "" : " " + fmtTime(next.when, s.use24h)}` : "Nothing else this week"}
       </div>
     </>
@@ -305,10 +329,10 @@ function WaterW() {
       <div className="row" style={{ flex: 1 }}>
         <div className="grow">
           <div className="w-big tnum">
-            {count}
+            <AnimatedNumber value={count} />
             <span className="w-sub">/{s.waterGoal}</span>
           </div>
-          <div className="w-sub">{count * s.waterGlassMl} ml</div>
+          <div className="w-sub"><AnimatedNumber value={count * s.waterGlassMl} /> ml</div>
         </div>
         <button className="icon-btn" onClick={() => add(-1)} title="Remove a glass">
           <Icon name="x" size={14} />
@@ -337,7 +361,9 @@ export function Widget({ id, onSwap }: { id: WidgetId; onSwap?: () => void }) {
   const C = MAP[id] ?? WeatherW;
   return (
     <div className="widget">
-      <C />
+      <div key={id} className="w-body">
+        <C />
+      </div>
       {onSwap && (
         <button className="icon-btn w-swap" onClick={onSwap} title="Show the next widget">
           <Icon name="swap" size={13} />
