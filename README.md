@@ -51,8 +51,7 @@ account, no license key, no store purchase, no tracking. Your data stays on your
 | **Prayer times** | Worldwide via Aladhan, with the calculation method picked per country (or set manually), Standard or Hanafi Asr. City search or Windows location. |
 | **Notifications & reminders** | Optional: Windows notifications flash in the pill and land in the Calendar list (Windows asks for access first; titles never leave your PC). To-do reminders get a Snooze 10m button right in the pill. |
 | **Shelf** | Drag files onto the notch to keep them handy. Open, show in Explorer, or copy to paste elsewhere. |
-| **Overlays** | Volume, brightness, Caps Lock and keyboard-language changes appear in the notch. The Home volume slider controls the shown app's own level (Spotify, Brave, ...) like the Windows volume mixer, falling back to system volume when no app session matches. |
-| **Game performance overlay** | Optional, off by default. When a game starts, the notch asks once; Enable swaps the pill for CPU, GPU, RAM and the clock until the game closes. No FPS. |
+| **Overlays** | Volume, brightness, Caps Lock and keyboard-language changes appear in the notch. |
 | **Three styles** | Classic (attached to the top edge), Floating, and Glass — a Liquid Glass pill with layered translucency, a specular edge and a tint sampled from your album art. Minimize it to a tiny square or circle that reopens on hover. |
 
 The pill hides itself over full-screen games and videos (optional). Hold **Ctrl** with the

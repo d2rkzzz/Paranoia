@@ -1372,14 +1372,11 @@ html[data-reduce-gpu="1"] .restored { animation: none; }
    second seek retargets mid-flight); thumb follows. Normal playback
    updates retarget the same transition, so motion stays continuous
    without width paint. Lyric click-seek uses the same path. */
-/* Specificity matters: the GPU-idle rule `.track > div { transition: none }`
-   above must not win over the seek glide, and this must stay a flat rule
-   (the previous nested form dropped the transition entirely). */
-.track .track-fill { width: 100%; transform-origin: left center; transition: transform 0.45s var(--ease), background 0.18s var(--ease); }
-.track > div::after { display: none; }
+.track-fill { width: 100%; transform-origin: left center;
+.track > div::after { display: none; } transition: transform 0.45s var(--ease), background 0.18s var(--ease); }
 .track:hover .track-fill { background: var(--grad); }
 .track-thumb { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); transform: translate(-50%, -50%) scale(0); transition: left 0.45s var(--ease), transform 0.18s var(--ease-spring); pointer-events: none; }
-.track:hover .track-thumb, .track:active .track-thumb, .track.seeking .track-thumb { transform: translate(-50%, -50%) scale(1); }
+.track:hover .track-thumb, .track:active .track-thumb { transform: translate(-50%, -50%) scale(1); }
 /* Volume: registered custom property so the fill gradient glides. */
 @property --vol { syntax: "<percentage>"; inherits: false; initial-value: 50%; }
 .volume-slider { transition: --vol 0.25s var(--ease), opacity 0.18s var(--ease); }
@@ -1398,7 +1395,7 @@ button.about-row, .set-close, .side-search-clear, .todo-dot, .check,
 .settings input[type="range"] { transition: opacity 0.18s var(--ease); }
 .content-page { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring); animation: none; }
 @starting-style { .content-page { opacity: 0; transform: translateY(6px); } }
-html[data-reduce-gpu="1"] .track .track-fill, html[data-reduce-gpu="1"] .track-thumb,
+html[data-reduce-gpu="1"] .track-fill, html[data-reduce-gpu="1"] .track-thumb,
 html[data-reduce-gpu="1"] .volume-slider, html[data-reduce-gpu="1"] .content-page { transition: none; }
 
 /* Title must never slide under the cover: no negative side margin,
@@ -1406,23 +1403,3 @@ html[data-reduce-gpu="1"] .volume-slider, html[data-reduce-gpu="1"] .content-pag
 .music-top > .grow { overflow: hidden; }
 .music-top .cover { position: relative; z-index: 2; }
 .m-title { margin-left: 0; margin-right: 0; padding-left: 2px; padding-right: 2px; max-width: 100%; }
-
-/* ---- game performance overlay ---- */
-.stats-prompt { position: absolute; inset: 0; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; animation: fade 0.18s; }
-.stats-prompt-text { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stats-btn { flex: none; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: inherit; border-radius: 999px; padding: 4px 12px; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: background .15s var(--ease), transform .1s var(--ease); }
-.stats-btn:hover { background: rgba(255,255,255,.16); }
-.stats-btn:active { transform: scale(.96); }
-.stats-btn.primary { background: var(--grad); border-color: transparent; color: #140d16; }
-.stats-btn.primary:hover { filter: brightness(1.08); }
-.stats-strip { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 0 16px; animation: fade 0.18s; }
-.stat { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.stat-label { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--dim); }
-.stat-bar { width: 34px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.14); overflow: hidden; }
-.stat-bar i { display: block; width: 100%; height: 100%; border-radius: 4px; background: #4ade80; transform-origin: left center; transition: transform .45s var(--ease), background .3s var(--ease); }
-.stat-bar i.warm { background: #fbbf24; }
-.stat-bar i.hot { background: #f87171; }
-.stat-val { font-size: 12px; font-weight: 700; color: var(--text); min-width: 34px; }
-.stat-temp { font-size: 12px; font-weight: 700; color: #fbbf24; }
-.stats-clock { font-size: 12px; font-weight: 700; color: var(--text); flex: none; }
-html[data-reduce-gpu="1"] .stat-bar i { transition: none; }

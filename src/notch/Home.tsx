@@ -50,64 +50,44 @@ function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; 
   );
 }
 
-type AppVolume = { value: number; muted: boolean; scope: "app" | "system"; label: string };
-
-/** Volume for the shown media app's own audio session (Spotify, Brave, ...),
- *  like the Windows volume mixer, with system output as the labelled
- *  fallback when no session matches. Note the mixer level is its own layer:
- *  it does not move Spotify's in-app slider, the two multiply. */
-function VolumeBar({ media }: { media: Media }) {
+/** System volume: speaker button (mute/unmute) + slider, in the controls row. */
+function VolumeBar() {
   const [vol, setVol] = useState<number | null>(null); // 0-100, null until the first read lands
   const [muted, setMuted] = useState(false);
-  const [scope, setScope] = useState<AppVolume>({ value: 0, muted: false, scope: "system", label: "System" });
   const dragging = useRef(false);
-  const appId = media.sessionId;
-  const appName = media.app;
   useEffect(() => {
-    let alive = true;
-    invoke<AppVolume>("app_volume_get", { appId, appName })
-      .then((v) => {
-        if (!alive || dragging.current) return;
-        setVol(Math.round(v.value * 100));
-        setMuted(v.muted);
-        setScope(v);
+    invoke<[number, boolean]>("volume_get")
+      .then(([v, m]) => {
+        setVol(Math.round(v * 100));
+        setMuted(m);
       })
       .catch(() => {});
     const up = () => {
       dragging.current = false;
     };
     window.addEventListener("pointerup", up);
-    return () => {
-      alive = false;
-      window.removeEventListener("pointerup", up);
-    };
-  }, [appId, appName]);
-  // System volume broadcasts only drive the slider in system-fallback scope;
-  // in app scope they are a different layer and must not move it.
+    return () => window.removeEventListener("pointerup", up);
+  }, []);
+  // The sysmon poller broadcasts every volume/mute change (media keys, other
+  // apps, and echoes of our own slider), so no polling is needed here. While
+  // dragging, local state leads and echoes are ignored so they can't fight it.
   useEvent<{ kind: string; value: number; on: boolean }>("overlay", (o) => {
-    if (o.kind !== "volume" || dragging.current || scope.scope !== "system") return;
+    if (o.kind !== "volume" || dragging.current) return;
     setVol(Math.round(o.value * 100));
     setMuted(o.on);
   });
-  const setMute = (m: boolean) => {
-    setMuted(m);
-    if (scope.scope === "app") {
-      void invoke<boolean>("app_volume_set_mute", { appId, appName, muted: m }).then((ok) => {
-        if (!ok) void invoke("volume_set_mute", { muted: m });
-      });
-    } else {
-      void invoke("volume_set_mute", { muted: m });
-    }
-  };
   const shown = vol ?? 0;
   return (
     <span className={`volume-bar${muted ? " muted" : ""}`}>
       <button
         className="sec volume-btn"
-        title={muted ? `Unmute ${scope.label}` : `Mute ${scope.label}`}
-        aria-label={muted ? `Unmute ${scope.label}` : `Mute ${scope.label}`}
+        title={muted ? "Unmute" : "Mute"}
         aria-pressed={muted}
-        onClick={() => setMute(!muted)}
+        onClick={() => {
+          const m = !muted;
+          setMuted(m);
+          void invoke("volume_set_mute", { muted: m });
+        }}
       >
         <span className={`morph-icon morph-sm ${muted || shown === 0 ? "is-b" : "is-a"}`} aria-hidden="true">
           <span className="morph-a"><Icon name="volume" size={19} /></span>
@@ -123,22 +103,19 @@ function VolumeBar({ media }: { media: Media }) {
         value={shown}
         disabled={vol === null}
         style={{ "--vol": `${shown}%` } as CSSProperties}
-        title={`${scope.label} volume ${shown}%`}
-        aria-label={`${scope.label} volume`}
+        title={`Volume ${shown}%`}
+        aria-label="Volume"
         onPointerDown={() => {
           dragging.current = true;
         }}
         onChange={(e) => {
           const v = Number(e.target.value);
           setVol(v);
-          if (muted && v > 0) setMute(false);
-          if (scope.scope === "app") {
-            void invoke<boolean>("app_volume_set", { appId, appName, value: v / 100 }).then((ok) => {
-              if (!ok) void invoke("volume_set", { value: v / 100 });
-            });
-          } else {
-            void invoke("volume_set", { value: v / 100 });
+          if (muted && v > 0) {
+            setMuted(false);
+            void invoke("volume_set_mute", { muted: false });
           }
+          void invoke("volume_set", { value: v / 100 });
         }}
       />
     </span>
@@ -207,24 +184,6 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
     "--bounce-amount": `${2 + s.bouncyIntensity / 10}px`,
   } as CSSProperties;
   const pct = media.duration > 0 ? (position / media.duration) * 100 : 0;
-  // Optimistic seek target: the fill/thumb glide to the clicked point at
-  // once instead of waiting for the media session to report the new
-  // position (that round trip made seeks look like a snap). The target is
-  // dropped once playback position catches up or after a short grace.
-  const [seekPct, setSeekPct] = useState<number | null>(null);
-  const seekTimer = useRef(0);
-  const seekTo = (sec: number) => {
-    if (media.duration > 0) {
-      setSeekPct(Math.min(100, Math.max(0, (sec / media.duration) * 100)));
-      window.clearTimeout(seekTimer.current);
-      seekTimer.current = window.setTimeout(() => setSeekPct(null), 1600);
-    }
-    void mediaControl("seek", sec);
-  };
-  useEffect(() => {
-    if (seekPct != null && Math.abs(pct - seekPct) < 1.5) setSeekPct(null);
-  }, [pct, seekPct]);
-  const displayPct = seekPct ?? pct;
   const coverCls = `cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`;
   const titleCls = `m-title ellipsis title-${s.titleEffect}`;
   return (
@@ -279,14 +238,14 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
               <div className="progress tnum">
                 <span>{fmtDur(position)}</span>
                 <div
-                  className={`track${seekPct != null ? " seeking" : ""}`}
+                  className="track"
                   onClick={(e) => {
                     const r = e.currentTarget.getBoundingClientRect();
-                    seekTo(((e.clientX - r.left) / r.width) * media.duration);
+                    mediaControl("seek", ((e.clientX - r.left) / r.width) * media.duration);
                   }}
                 >
-                  <div className="track-fill" style={{ transform: `scaleX(${Math.min(100, Math.max(0, displayPct)) / 100})` }} />
-                  <span className="track-thumb" style={{ left: `${Math.min(100, Math.max(0, displayPct))}%` }} />
+                  <div className="track-fill" style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }} />
+                  <span className="track-thumb" style={{ left: `${Math.min(100, Math.max(0, pct))}%` }} />
                 </div>
                 <span>-{fmtDur(Math.max(0, media.duration - position))}</span>
               </div>
@@ -312,10 +271,10 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
               <button className="sec" onClick={() => mediaControl("next")} title="Next">
                 <Icon name="next" size={20} />
               </button>
-              <VolumeBar media={media} />
+              <VolumeBar />
             </div>
             {s.lyrics ? (
-              <LyricsView ly={ly} idx={idx} onSeek={seekTo} />
+              <LyricsView ly={ly} idx={idx} onSeek={(t) => void mediaControl("seek", t)} />
             ) : (
               <div className="ambient">
                 {cover ? <img className="ambient-bg" src={cover} alt="" /> : <div className="ambient-fallback" />}

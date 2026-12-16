@@ -202,9 +202,6 @@ function General() {
       {s.winNotifications && winNoteDenied && (
         <p className="hint">Windows said no. Allow it in Windows Settings &gt; Privacy &amp; security &gt; Notifications, then toggle this off and on.</p>
       )}
-      <Opt title="Game performance overlay" desc="When a game starts, the notch asks once. Enable swaps the pill for a slim strip: CPU, GPU, RAM and the clock, until the game closes. No FPS, and nothing runs until a game is in front.">
-        <Toggle on={s.statsOverlay} onChange={(v) => patch({ statsOverlay: v })} />
-      </Opt>
       <Opt title="24-hour clock">        <Toggle on={s.use24h} onChange={(v) => patch({ use24h: v })} />
       </Opt>
       <h2>Updates</h2>

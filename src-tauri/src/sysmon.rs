@@ -8,14 +8,11 @@ use std::{
 };
 use tauri::{AppHandle, Emitter};
 use windows::{
-    core::Interface,
     Win32::{
-        Foundation::BOOL,
         Globalization::{GetLocaleInfoEx, LCIDToLocaleName},
         Media::Audio::{
-            eCapture, eConsole, eMultimedia, eRender, Endpoints::IAudioEndpointVolume,
-            IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
-            ISimpleAudioVolume, MMDeviceEnumerator,
+            eCapture, eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
+            MMDeviceEnumerator,
         },
         System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
         UI::{
@@ -87,151 +84,6 @@ pub fn volume_set_mute(muted: bool) {
     if let Some(ep) = command_endpoint() {
         let _ = unsafe { ep.SetMute(muted, std::ptr::null()) };
     }
-}
-
-// ------------------------------------------------------- per-app volume
-//
-// The Home slider controls the shown media app's own WASAPI session
-// (Spotify, Brave, ...), like the Windows volume mixer, not the whole
-// system output. When no session matches the app, it falls back to the
-// system endpoint and says so (scope: "system").
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct AppVolume {
-    pub value: f64, // 0.0-1.0
-    pub muted: bool,
-    pub scope: String, // "app" | "system"
-    pub label: String, // app name, or "System"
-}
-
-fn norm(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
-}
-
-/// Tokens that can identify the media app's process, from its friendly name
-/// and its SourceAppUserModelId.
-fn app_tokens(app_id: &str, app_name: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut push = |t: String| {
-        if t.len() >= 3 && !out.contains(&t) {
-            out.push(t);
-        }
-    };
-    push(norm(app_name));
-    for part in app_id.split(|c: char| !c.is_alphanumeric()) {
-        push(norm(part));
-    }
-    // Friendly name -> process name aliases.
-    let joined = norm(&format!("{app_name} {app_id}"));
-    for (needle, exe) in [
-        ("spotify", "spotify"),
-        ("brave", "brave"),
-        ("chrome", "chrome"),
-        ("edge", "msedge"),
-        ("firefox", "firefox"),
-        ("opera", "opera"),
-        ("vivaldi", "vivaldi"),
-        ("vlc", "vlc"),
-        ("itunes", "itunes"),
-        ("applemusic", "applemusic"),
-        ("tidal", "tidal"),
-        ("deezer", "deezer"),
-        ("soundcloud", "soundcloud"),
-    ] {
-        if joined.contains(needle) {
-            push(exe.to_string());
-        }
-    }
-    out
-}
-
-fn exe_base(pid: u32) -> Option<String> {
-    let path = crate::stats::process_path(pid)?;
-    let base = path.rsplit('\\').next().unwrap_or("");
-    Some(norm(base.strip_suffix(".exe").unwrap_or(base)))
-}
-
-/// Every WASAPI session volume belonging to the media app, on the default
-/// multimedia device (console device as fallback). Browsers run one
-/// session per tab/process, so all matches are returned and set together.
-fn app_sessions(app_id: &str, app_name: &str) -> Vec<ISimpleAudioVolume> {
-    let tokens = app_tokens(app_id, app_name);
-    if tokens.is_empty() {
-        return Vec::new();
-    }
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let Ok(en) = CoCreateInstance::<IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
-        else {
-            return Vec::new();
-        };
-        for role in [eMultimedia, eConsole] {
-            let Ok(dev) = en.GetDefaultAudioEndpoint(eRender, role) else { continue };
-            let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
-            let Ok(list) = mgr.GetSessionEnumerator() else { continue };
-            let Ok(count) = list.GetCount() else { continue };
-            let mut found = Vec::new();
-            for i in 0..count {
-                let Ok(control) = list.GetSession(i) else { continue };
-                let Ok(control2) = control.cast::<IAudioSessionControl2>() else { continue };
-                let Ok(pid) = control2.GetProcessId() else { continue };
-                if pid == 0 || pid == std::process::id() {
-                    continue;
-                }
-                let Some(exe) = exe_base(pid) else { continue };
-                let matched = tokens.iter().any(|t| {
-                    exe == *t || (t.len() >= 4 && (exe.contains(t.as_str()) || t.contains(exe.as_str())))
-                });
-                if matched {
-                    if let Ok(vol) = control.cast::<ISimpleAudioVolume>() {
-                        found.push(vol);
-                    }
-                }
-            }
-            if !found.is_empty() {
-                return found;
-            }
-        }
-        Vec::new()
-    }
-}
-
-#[tauri::command]
-pub fn app_volume_get(app_id: String, app_name: String) -> AppVolume {
-    let sessions = app_sessions(&app_id, &app_name);
-    if let Some(first) = sessions.first() {
-        let value = unsafe { first.GetMasterVolume() }.unwrap_or(0.0) as f64;
-        let muted = unsafe { first.GetMute() }.map(|b| b.as_bool()).unwrap_or(false);
-        return AppVolume {
-            value,
-            muted,
-            scope: "app".into(),
-            label: if app_name.is_empty() { "App".into() } else { app_name },
-        };
-    }
-    let (v, m) = volume_get();
-    AppVolume { value: v as f64, muted: m, scope: "system".into(), label: "System".into() }
-}
-
-/// Returns true when an app session was set; false means the caller should
-/// use the system endpoint instead.
-#[tauri::command]
-pub fn app_volume_set(app_id: String, app_name: String, value: f64) -> bool {
-    let sessions = app_sessions(&app_id, &app_name);
-    for s in &sessions {
-        let _ = unsafe { s.SetMasterVolume(value.clamp(0.0, 1.0) as f32, std::ptr::null()) };
-    }
-    !sessions.is_empty()
-}
-
-#[tauri::command]
-pub fn app_volume_set_mute(app_id: String, app_name: String, muted: bool) -> bool {
-    let sessions = app_sessions(&app_id, &app_name);
-    for s in &sessions {
-        let _ = unsafe { s.SetMute(BOOL(muted as i32), std::ptr::null()) };
-    }
-    !sessions.is_empty()
 }
 
 /// Microphone mute state of the default capture device. No mic -> false,

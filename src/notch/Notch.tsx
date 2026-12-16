@@ -221,22 +221,6 @@ function useIdleData(s: Settings, active: boolean): IdleData {
 
 const sectionsKeyOf = (x: unknown) => JSON.stringify(x);
 
-type StatsData = { cpu: number; gpu: number | null; ram: number; ramUsedGb: number; ramTotalGb: number; temp: number | null };
-type GameEvent = { active: boolean; id: string; name: string };
-
-function Stat({ label, pct, extra }: { label: string; pct: number | null; extra?: string }) {
-  const v = pct == null ? null : Math.round(Math.min(100, Math.max(0, pct)));
-  return (
-    <span className="stat" title={extra}>
-      <span className="stat-label">{label}</span>
-      <span className="stat-bar" aria-hidden="true">
-        <i style={{ transform: `scaleX(${(v ?? 0) / 100})` }} className={v != null && v >= 90 ? "hot" : v != null && v >= 70 ? "warm" : ""} />
-      </span>
-      <span className="stat-val tnum">{v == null ? "–" : `${v}%`}</span>
-    </span>
-  );
-}
-
 export function Notch() {
   const [s, patch] = useSettings();
   const [open, setOpen] = useState(false);
@@ -248,107 +232,9 @@ export function Notch() {
   const { current: lyricLine } = useLyrics(media, position, s.lyrics && s.lyricsInPill);
   const showLyricPill = s.lyrics && s.lyricsInPill && media.has && !!lyricLine;
   const [focus] = useFocus();
+  const now = useMinuteClock(open || focus.mode !== "idle");
   const ovTimer = useRef<number>(0);
 
-  // Game performance overlay: Rust detects a foreground game; the pill
-  // asks once per game run, Enable swaps it for the stats strip, and
-  // alt-tabbing away / quitting returns it to normal (the choice is kept
-  // per pid, so coming back to the same run never re-asks).
-  const [game, setGame] = useState<{ id: string; name: string } | null>(null);
-  const [statsPhase, setStatsPhase] = useState<"idle" | "prompt" | "overlay">("idle");
-  const [stats, setStats] = useState<StatsData | null>(null);
-  const approvedId = useRef("");
-  const dismissedId = useRef("");
-  const snoozedId = useRef("");
-  useEvent<GameEvent>("stats-game", (e) => {
-    if (e.active) setGame({ id: e.id, name: e.name });
-    else {
-      setGame(null);
-      setStatsPhase("idle");
-      snoozedId.current = ""; // a missed prompt may ask again next run/focus
-    }
-  });
-  useEffect(() => {
-    void invoke<GameEvent | null>("stats_set_enabled", { enabled: s.statsOverlay })
-      .then((e) => {
-        // Enabled while a game is already in front: Rust detects at once
-        // and hands the current state back, no waiting for a change event.
-        if (s.statsOverlay && e?.active) setGame({ id: e.id, name: e.name });
-      })
-      .catch(() => {});
-    if (!s.statsOverlay) {
-      setGame(null);
-      setStatsPhase("idle");
-      approvedId.current = "";
-      dismissedId.current = "";
-      snoozedId.current = "";
-    }
-  }, [s.statsOverlay]);
-  useEffect(() => {
-    if (!s.statsOverlay || !game || open) return;
-    if (game.id === approvedId.current) {
-      setStatsPhase("overlay");
-      return;
-    }
-    if (game.id === dismissedId.current || game.id === snoozedId.current) return;
-    // Debounce: game splash screens and quick alt-tabs should not flash
-    // the prompt; it appears once the game has held focus a moment.
-    const t = window.setTimeout(() => setStatsPhase("prompt"), 2500);
-    return () => window.clearTimeout(t);
-  }, [s.statsOverlay, game, open]);
-  const dismissStats = () => {
-    if (game) {
-      dismissedId.current = game.id;
-      void invoke("stats_set_dismissed", { id: game.id }).catch(() => {});
-    }
-    setStatsPhase("idle");
-  };
-  const enableStats = () => {
-    if (game) {
-      approvedId.current = game.id;
-      void invoke("stats_set_dismissed", { id: null }).catch(() => {});
-    }
-    setStatsPhase("overlay");
-  };
-  // Prompt must be clickable over the game; Rust suppresses hover-expand
-  // and click-through while it is up. The 15s timer runs only while the
-  // prompt is actually visible, and expiring is a snooze, not a No: it may
-  // ask again on the next focus session. Only No thanks dismisses the run.
-  useEffect(() => {
-    const prompt = statsPhase === "prompt" && !open && !ov && !!game;
-    void invoke("notch_set_stats_prompt", { value: prompt }).catch(() => {});
-    if (!prompt) return;
-    const t = window.setTimeout(() => {
-      snoozedId.current = game.id;
-      setStatsPhase("idle");
-    }, 15_000);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statsPhase, open, ov, game]);
-  // Stats are read only while the strip is actually on screen.
-  useEffect(() => {
-    if (statsPhase !== "overlay" || open) return;
-    let alive = true;
-    let inFlight = false;
-    const load = () => {
-      if (inFlight) return; // a slow WMI query must not stack up
-      inFlight = true;
-      void invoke<StatsData>("stats_get")
-        .then((v) => alive && setStats(v))
-        .catch(() => {})
-        .finally(() => {
-          inFlight = false;
-        });
-    };
-    load();
-    const t = window.setInterval(load, s.reduceGpu ? 2000 : 1000);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
-  }, [statsPhase, open, s.reduceGpu]);
-
-  const now = useMinuteClock(open || focus.mode !== "idle" || statsPhase === "overlay");
   const showOv = (o: Omit<Ov, "at">, ms = 1700) => {
     setOv({ ...o, at: Date.now() });
     window.clearTimeout(ovTimer.current);
@@ -573,13 +459,11 @@ export function Notch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownTab, visibleKey]);
   const focusOn = focus.mode !== "idle";
-  const mini = s.minimized && !open && !ov && statsPhase === "idle";
+  const mini = s.minimized && !open && !ov;
   let pw = 186,
     ph = 32;
-  if (ov) (pw = ov.snoozeTodoId ? 400 : 330), (ph = 38);
-  else if (statsPhase === "prompt") (pw = 448), (ph = 40);
-  else if (statsPhase === "overlay") (pw = 488), (ph = 36);
-  else if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
+  if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
+  else if (ov) (pw = ov.snoozeTodoId ? 400 : 330), (ph = 38);
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
@@ -632,27 +516,6 @@ export function Notch() {
             )
           ) : ov ? (
             <OverlayView ov={ov} />
-          ) : statsPhase === "prompt" ? (
-            <div className="stats-prompt">
-              <Icon name="bolt" size={15} className="grad-icon" />
-              <span className="stats-prompt-text">Game detected. Show performance overlay?</span>
-              <button className="stats-btn primary" onClick={enableStats}>Enable</button>
-              <button className="stats-btn" onClick={dismissStats}>No thanks</button>
-            </div>
-          ) : statsPhase === "overlay" ? (
-            <div className="stats-strip">
-              <Stat label="CPU" pct={stats?.cpu ?? null} />
-              <Stat label="GPU" pct={stats?.gpu ?? null} />
-              {stats?.temp != null && (
-                <span className="stat-temp tnum" title="System thermal zone">{Math.round(stats.temp)}°</span>
-              )}
-              <Stat
-                label="RAM"
-                pct={stats?.ram ?? null}
-                extra={stats ? `${stats.ramUsedGb.toFixed(1)} of ${stats.ramTotalGb.toFixed(1)} GB` : undefined}
-              />
-              <span className="stats-clock tnum">{fmtTime(now, s.use24h)}</span>
-            </div>
           ) : media.has ? (
             <>
               {s.coverStyle !== "off" && (cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <div className="pill-cover" />)}
