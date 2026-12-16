@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter};
 use windows::{
     core::Interface,
     Win32::{
+        Foundation::BOOL,
         Globalization::{GetLocaleInfoEx, LCIDToLocaleName},
         Media::Audio::{
             eCapture, eConsole, eMultimedia, eRender, Endpoints::IAudioEndpointVolume,
@@ -228,7 +229,7 @@ pub fn app_volume_set(app_id: String, app_name: String, value: f64) -> bool {
 pub fn app_volume_set_mute(app_id: String, app_name: String, muted: bool) -> bool {
     let sessions = app_sessions(&app_id, &app_name);
     for s in &sessions {
-        let _ = unsafe { s.SetMute(muted, std::ptr::null()) };
+        let _ = unsafe { s.SetMute(BOOL(muted as i32), std::ptr::null()) };
     }
     !sessions.is_empty()
 }
