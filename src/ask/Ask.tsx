@@ -59,6 +59,18 @@ export function Ask() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const srcRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const modeRef = useRef<HTMLDivElement>(null);
+  const [ind, setInd] = useState({ x: 0, w: 0, on: false });
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<number>(0);
+
+  // Close with a short settle-out instead of vanishing; reopening (ask-open)
+  // cancels it mid-flight, so the transition retargets like the island's.
+  const hide = () => {
+    if (closing) return;
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => invoke("ask_hide"), 150);
+  };
 
   // Ask state
   const [input, setInput] = useState("");
@@ -85,6 +97,8 @@ export function Ask() {
     });
 
   useEvent<string>("ask-open", (m) => {
+    window.clearTimeout(closeTimer.current);
+    setClosing(false);
     const next = m === "translate" ? "translate" : "ask";
     setMode(next);
     requestAnimationFrame(() => {
@@ -94,6 +108,20 @@ export function Ask() {
     });
   });
   useEffect(() => void focusInput(), [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sliding Ask/Translate indicator: measured geometry, glides + stretches.
+  useLayoutEffect(() => {
+    const box = modeRef.current;
+    if (!box) return;
+    const measure = () => {
+      const btn = box.querySelector<HTMLButtonElement>("button.on");
+      if (btn) setInd({ x: btn.offsetLeft, w: btn.offsetWidth, on: true });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [mode]);
 
   // Hide when focus moves to another app.
   useEffect(() => {
@@ -215,7 +243,7 @@ export function Ask() {
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      invoke("ask_hide");
+      hide();
     } else if (e.key === "Tab") {
       e.preventDefault();
       setMode(mode === "ask" ? "translate" : "ask");
@@ -229,10 +257,13 @@ export function Ask() {
   const lastAnswer = [...turns].reverse().find((t) => t.role === "model")?.text ?? "";
 
   return (
-    <div className="ask-root" onMouseDown={(e) => e.target === e.currentTarget && invoke("ask_hide")} onKeyDown={onKey}>
-      <div className="ask-card" ref={cardRef}>
+    <div className="ask-root" onMouseDown={(e) => e.target === e.currentTarget && hide()} onKeyDown={onKey}>
+      <div className={`ask-card${closing ? " closing" : ""}`} ref={cardRef}>
         <div className="ask-top">
-          <Icon name={mode === "ask" ? "spark" : "translate"} size={20} className="grad-icon" />
+          <span className={`ask-ico ${mode === "ask" ? "is-a" : "is-b"}`} aria-hidden>
+            <span><Icon name="spark" size={20} className="grad-icon" /></span>
+            <span><Icon name="translate" size={20} className="grad-icon" /></span>
+          </span>
           {mode === "ask" ? (
             <textarea
               ref={inputRef}
@@ -260,7 +291,8 @@ export function Ask() {
               </select>
             </div>
           )}
-          <div className="mode" title="Switch with Tab">
+          <div className="mode" title="Switch with Tab" ref={modeRef}>
+            <span className="mode-ind" style={{ transform: `translateX(${ind.x}px)`, width: ind.w, opacity: ind.on ? 1 : 0 }} />
             <button className={mode === "ask" ? "on" : ""} onClick={() => setMode("ask")}>Ask</button>
             <button className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>Translate</button>
           </div>
@@ -275,10 +307,10 @@ export function Ask() {
         {mode === "ask" && qr && (
           <div className="quick">
             <span className="muted">{qr.text}</span>
-            <span className="quick-val grad-text tnum">{qr.value}</span>
+            <span key={qr.value} className="quick-val grad-text tnum">{qr.value}</span>
             <span className="grow" />
             {qr.note && <span className="faint" style={{ fontSize: 11 }}>{qr.note}</span>}
-            <button className="btn sm" onClick={() => copy(qr.value, "quick")}>{copied === "quick" ? "Copied" : "Copy"}</button>
+            <button className="btn sm" onClick={() => copy(qr.value, "quick")}><span key={copied} className="copy-pop">{copied === "quick" ? "Copied" : "Copy"}</span></button>
           </div>
         )}
 
@@ -336,7 +368,7 @@ export function Ask() {
                 <span className="grow">{s.translateTarget}</span>
                 {out && (
                   <button
-                    className="btn sm ghost"
+                    className="btn sm ghost swap-btn"
                     title="Swap languages"
                     onClick={() => {
                       if (detected && LANGUAGES.includes(detected)) patch({ translateTarget: detected });
@@ -359,7 +391,7 @@ export function Ask() {
                 ) : trErr ? (
                   <span className="error">{trErr}</span>
                 ) : out ? (
-                  out
+                  <span key={out} className="tr-result">{out}</span>
                 ) : (
                   <span className="faint">Translation appears here.</span>
                 )}
@@ -368,7 +400,7 @@ export function Ask() {
           </div>
         )}
 
-        <div className="ask-foot">
+        <div className="ask-foot" key={mode}>
           {mode === "ask" ? (
             <>
               <span><kbd>Enter</kbd> {qr ? "copy result" : "send"}</span>
@@ -377,7 +409,7 @@ export function Ask() {
               <span className="grow" />
               {lastAnswer && (
                 <button className="btn sm ghost" onClick={() => copy(lastAnswer, "answer")}>
-                  <Icon name="copy" size={12} /> {copied === "answer" ? "Copied" : "Copy"}
+                  <Icon name="copy" size={12} /> <span key={copied} className="copy-pop">{copied === "answer" ? "Copied" : "Copy"}</span>
                 </button>
               )}
               {turns.length > 0 && (
@@ -394,7 +426,7 @@ export function Ask() {
               <span className="grow" />
               {out && (
                 <button className="btn sm ghost" onClick={() => copy(out, "tr")}>
-                  <Icon name="copy" size={12} /> {copied === "tr" ? "Copied" : "Copy"}
+                  <Icon name="copy" size={12} /> <span key={copied} className="copy-pop">{copied === "tr" ? "Copied" : "Copy"}</span>
                 </button>
               )}
               <button

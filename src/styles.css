@@ -1461,3 +1461,105 @@ html[data-reduce-gpu="1"] .mode button, html[data-reduce-gpu="1"] .results butto
 html[data-reduce-gpu="1"] .about-news, html[data-reduce-gpu="1"] .results,
 html[data-reduce-gpu="1"] .ask-body, html[data-reduce-gpu="1"] .todo-card,
 html[data-reduce-gpu="1"] .wgrid, html[data-reduce-gpu="1"] .segmented { transition: none; }
+
+/* ---- Ask/Translate micro transitions (full section, #17 language) ---- */
+/* Window open settles in (pop above); close settles out, interruptible:
+   reopening removes .closing and the transition retargets from here. */
+.ask-card { transition: opacity 0.16s var(--ease), transform 0.22s var(--ease-spring), border-color 0.25s var(--ease), box-shadow 0.3s var(--ease); }
+.ask-card.closing { opacity: 0; transform: scale(0.97) translateY(-8px); pointer-events: none; }
+/* Input focus glow: accent hairline + soft halo under the top bar,
+   icon wakes up. Box-shadow only on the card, no blur animation. */
+.ask-top { position: relative; transition: background 0.25s var(--ease); }
+.ask-top::after {
+  content: ""; position: absolute; left: 14px; right: 14px; bottom: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent2), var(--accent), transparent);
+  opacity: 0; transform: scaleX(0.6);
+  transition: opacity 0.3s var(--ease), transform 0.4s var(--ease-spring);
+}
+.ask-card:focus-within { border-color: color-mix(in srgb, var(--accent2) 55%, transparent); box-shadow: 0 10px 26px rgba(0,0,0,0.55), 0 0 0 1px color-mix(in srgb, var(--accent2) 35%, transparent), 0 6px 32px color-mix(in srgb, var(--accent2) 22%, transparent); }
+.ask-card:focus-within .ask-top::after { opacity: 1; transform: scaleX(1); }
+.ask-input { transition: height 0.18s var(--ease); }
+.ask-input::placeholder, .tr textarea::placeholder { transition: color 0.2s var(--ease); }
+.ask-input:focus::placeholder { color: color-mix(in srgb, var(--faint) 60%, transparent); }
+/* Spark/translate icon morph: stacked glyphs crossfade + rotate. */
+.ask-ico { position: relative; display: grid; width: 20px; height: 20px; flex: none; transition: transform 0.3s var(--ease-pop), filter 0.25s var(--ease); }
+.ask-card:focus-within .ask-ico { transform: scale(1.12); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 65%, transparent)); }
+.ask-ico > span { position: absolute; inset: 0; display: grid; place-items: center; transition: transform 0.32s var(--ease-pop), opacity 0.16s var(--ease); }
+.ask-ico.is-a > span:last-child { opacity: 0; transform: rotate(90deg) scale(0.45); }
+.ask-ico.is-b > span:first-child { opacity: 0; transform: rotate(-90deg) scale(0.45); }
+/* Mode switch: one highlight glides + stretches, labels crossfade. */
+.mode { position: relative; }
+.mode-ind {
+  position: absolute; left: 0; top: 2px; height: 24px; border-radius: 7px;
+  background: var(--card2); border: 1px solid var(--line2);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
+  pointer-events: none;
+  transition: transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring), opacity 0.18s var(--ease);
+}
+.mode button { position: relative; z-index: 1; }
+.mode button.on { background: transparent; }
+.mode button:active { transform: scale(0.92); transition-duration: 0.09s; }
+/* Top bar content swaps (input <-> language picker) slide by direction. */
+.ask-top > .grow, .ask-top > .ask-input { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring); }
+@starting-style { .ask-top > .grow, .ask-top > .ask-input { opacity: 0; transform: translateY(4px); } }
+/* Message bubbles enter: user from its corner, model rises. Transitions
+   from @starting-style so rapid sends retarget, never queue. */
+.msg-user, .msg-model { transition: opacity 0.28s var(--ease), transform 0.36s var(--ease-spring); }
+@starting-style {
+  .msg-user { opacity: 0; transform: translateY(8px) scale(0.94); transform-origin: bottom right; }
+  .msg-model { opacity: 0; transform: translateY(8px); }
+}
+.msg-model a, .msg-model code { transition: color 0.18s var(--ease), background 0.18s var(--ease); }
+/* Typing dots bounce (transform only) and settle in. */
+.thinking { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring); }
+@starting-style { .thinking { opacity: 0; transform: translateY(4px); } }
+.thinking i { animation: think-bounce 1.1s var(--ease) infinite; }
+@keyframes think-bounce {
+  0%, 60%, 100% { transform: translateY(0) scale(0.85); opacity: 0.35; }
+  30% { transform: translateY(-4px) scale(1.15); opacity: 1; }
+}
+/* Quick math + key setup + errors settle in; value pops on change. */
+.quick { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring); }
+@starting-style { .quick { opacity: 0; transform: translateY(-4px); } }
+.quick-val { display: inline-block; animation: quick-pop 0.3s var(--ease-pop); }
+@keyframes quick-pop { from { opacity: 0; transform: translateY(5px) scale(0.94); } to { opacity: 1; transform: none; } }
+.ask-card .error { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring); }
+/* Translate panes slide in from their sides; result settles; swap rotates. */
+.tr { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring); }
+.tr > div { transition: opacity 0.28s var(--ease), transform 0.36s var(--ease-spring); }
+@starting-style {
+  .tr > div:first-child { opacity: 0; transform: translateX(-8px); }
+  .tr > div:last-child { opacity: 0; transform: translateX(8px); }
+}
+.tr textarea { transition: color 0.2s var(--ease); }
+.tr-out { transition: opacity 0.24s var(--ease); }
+.tr-result { display: block; animation: quick-pop 0.32s var(--ease-spring); }
+.swap-btn svg { transition: transform 0.35s var(--ease-pop); }
+.swap-btn:hover svg { transform: rotate(180deg); }
+.swap-btn:active svg { transform: rotate(180deg) scale(0.85); }
+.tr .tnum { transition: color 0.25s var(--ease); }
+/* Footer: hints re-enter staggered per mode, kbd lifts on hover,
+   Copy/New chat/Clear press + hover like island buttons. */
+.ask-foot > span, .ask-foot > button { transition: opacity 0.24s var(--ease), transform 0.3s var(--ease-spring), background 0.18s var(--ease), color 0.18s var(--ease); }
+@starting-style { .ask-foot > span, .ask-foot > button { opacity: 0; transform: translateY(4px); } }
+.ask-foot > :nth-child(2) { transition-delay: 0.03s; }
+.ask-foot > :nth-child(3) { transition-delay: 0.06s; }
+.ask-foot kbd { display: inline-block; transition: transform 0.18s var(--ease-pop), border-color 0.18s var(--ease), color 0.18s var(--ease); }
+.ask-foot span:hover kbd { transform: translateY(-1px); border-color: var(--line2); color: var(--text); }
+.ask-foot .btn:hover { transform: translateY(-1px); color: var(--text); }
+.ask-foot .btn:active { transform: scale(0.92); transition-duration: 0.09s; }
+.ask-foot .btn svg { transition: transform 0.25s var(--ease-pop); }
+.ask-foot .btn:hover svg { transform: scale(1.15); }
+.copy-pop { display: inline-block; animation: quick-pop 0.28s var(--ease-pop); }
+/* Reduce GPU: same states, no travelling, dots still. */
+html[data-reduce-gpu="1"] .ask-card, html[data-reduce-gpu="1"] .ask-top::after,
+html[data-reduce-gpu="1"] .ask-ico, html[data-reduce-gpu="1"] .ask-ico > span,
+html[data-reduce-gpu="1"] .mode-ind, html[data-reduce-gpu="1"] .msg-user,
+html[data-reduce-gpu="1"] .msg-model, html[data-reduce-gpu="1"] .thinking,
+html[data-reduce-gpu="1"] .quick, html[data-reduce-gpu="1"] .tr,
+html[data-reduce-gpu="1"] .tr > div, html[data-reduce-gpu="1"] .ask-foot > span,
+html[data-reduce-gpu="1"] .ask-foot > button, html[data-reduce-gpu="1"] .ask-foot kbd,
+html[data-reduce-gpu="1"] .swap-btn svg, html[data-reduce-gpu="1"] .ask-input { transition: none; }
+html[data-reduce-gpu="1"] .thinking i, html[data-reduce-gpu="1"] .quick-val,
+html[data-reduce-gpu="1"] .tr-result, html[data-reduce-gpu="1"] .copy-pop { animation: none; }
+.ask-input:focus-visible, .tr textarea:focus-visible { outline: none; }
