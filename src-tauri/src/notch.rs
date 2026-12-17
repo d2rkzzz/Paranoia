@@ -23,11 +23,15 @@ use windows::Win32::{
     },
 };
 
+/// Window width, the SAME open and collapsed. A narrower collapsed
+/// window (560) saved GPU composite area, but shrink_later then moved
+/// the window sideways 100px to stay centered after every close, and
+/// WebView2 repainted a frame late: the pill jumped sideways for one
+/// frame. Constant width means the window only ever changes height,
+/// anchored at the top, so the centered island cannot move sideways.
+/// Cost: the collapsed transparent surface is 760x84 instead of
+/// 560x84 (+36% pixels, only composited while something animates).
 pub const NOTCH_W: f64 = 760.0;
-/// Collapsed width: widest pill is lyrics (470) + shadow. A 760-wide
-/// transparent surface made WebView2 composite 26% more pixels than this
-/// on every animated frame for empty space nobody sees.
-pub const NOTCH_W_COLLAPSED: f64 = 560.0;
 /// The window is only as tall as what is on screen: a 760x600 transparent
 /// always-on-top surface forced WebView2's GPU process to composite the
 /// whole area on every animated frame (beatwaves, spinning cover), which
@@ -36,21 +40,19 @@ pub const NOTCH_W_COLLAPSED: f64 = 560.0;
 pub const NOTCH_H: f64 = 84.0;
 pub const NOTCH_H_OPEN: f64 = 500.0; // 440 panel * 1.05 + 8 top + shadow margin
 
-/// Window surface for a notch scale (Settings slider, 0.8..=1.5). At or
-/// below 105% the historic sizes stand, so the GPU composite area does
-/// not grow for anyone who never touches the slider. Past that the
-/// window grows with the island: open fits the 680x440 panel scaled
-/// (1020x660 at 150%) plus the same margins as at 105%; collapsed fits
-/// the widest pill (lyrics 470) and tallest (Bluetooth 56 + top offset).
-/// Frontend winW() in Notch.tsx mirrors the open width.
+/// Window surface for a notch scale (Settings slider, 0.8..=1.5).
+/// Width is constant across open/collapsed (see NOTCH_W); only the
+/// height changes. At or below 105% the historic sizes stand. Past
+/// that the window grows with the island: width fits the 680 panel
+/// scaled (1020 at 150%) plus the same margins as at 105%; collapsed
+/// height fits the tallest pill (Bluetooth 56 + top offset).
+/// Frontend winW() in Notch.tsx mirrors this width.
 pub fn dims(open: bool, scale: f64) -> (f64, f64) {
     let scale = scale.clamp(0.8, 1.5);
     if scale <= 1.05 {
-        if open { (NOTCH_W, NOTCH_H_OPEN) } else { (NOTCH_W_COLLAPSED, NOTCH_H) }
-    } else if open {
-        (680.0 * scale + 46.0, 440.0 * scale + 38.0)
+        (NOTCH_W, if open { NOTCH_H_OPEN } else { NOTCH_H })
     } else {
-        (470.0 * scale + 90.0, 64.0 * scale + 20.0)
+        (680.0 * scale + 46.0, if open { 440.0 * scale + 38.0 } else { 64.0 * scale + 20.0 })
     }
 }
 
@@ -307,8 +309,8 @@ pub fn notch_set_monitor(app: AppHandle, state: State<'_, NotchState>, id: Strin
 pub fn set_height(win: &WebviewWindow, open: bool, scale: f64) {
     let s = win.scale_factor().unwrap_or(1.0);
     let (w, h) = dims(open, scale);
-    // Grow/shrink around the center so the pill never jumps sideways,
-    // atomically: one bounds change, no in-between frame.
+    // Width is constant, so x does not move; still one atomic bounds
+    // change (set_bounds), no in-between frame.
     let new_w = (w * s).round() as u32;
     let new_h = (h * s).round() as u32;
     if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
@@ -456,9 +458,9 @@ pub fn start_poller(app: AppHandle) {
             };
 
             let button_down = left_button_down();
-            // Pill rect arrives in open-window coordinates; the collapsed
-            // window is narrower, so its local pill x shifts by half the
-            // width difference (both grow past 105% notch scale).
+            // Pill rect arrives in window coordinates. Width is constant
+            // open/collapsed, so this shift is 0; kept as a formula so
+            // the poller stays correct if the widths ever diverge again.
             let pill_shift = {
                 let scale = app.state::<NotchState>().0.lock().map(|st| st.scale()).unwrap_or(1.0);
                 (dims(true, scale).0 - dims(false, scale).0) / 2.0

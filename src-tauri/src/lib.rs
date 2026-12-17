@@ -627,7 +627,7 @@ pub fn run() {
                 .position(-10000.0, -10000.0)
                 .focused(false)
                 .drag_and_drop(true)
-                .inner_size(notch::NOTCH_W_COLLAPSED, notch::NOTCH_H)
+                .inner_size(notch::NOTCH_W, notch::NOTCH_H)
                 .build()?;
             notch::make_tool_window(&notch);
             let _ = notch.set_ignore_cursor_events(true);
