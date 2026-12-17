@@ -671,6 +671,7 @@ button.about-row:hover { background: rgba(255,255,255,0.04); }
 .island {
   transition: width 0.45s var(--ease-spring), height 0.45s var(--ease-spring),
     border-radius 0.4s var(--ease-spring), top 0.35s var(--ease-spring),
+    box-shadow 0.45s var(--ease-spring),
     opacity 0.22s var(--ease), transform 0.3s var(--ease-spring);
   contain: layout style;
 }
@@ -1270,21 +1271,28 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
    row and the panel keep their final layout sizes the whole time -- no
    layer is ever scaled, so no frame is stretched, and the panel is
    revealed by the growing clip instead of growing itself. The two layers
-   never share a visible frame: opening fades the pill out first (70ms),
-   then the panel in; closing fades the panel out first (90ms) and the
-   pill back in late, once the island is nearly pill-sized, so there is
-   no pill ghost floating over the panel and no double frame. Everything
-   is a transition, so reversing mid-flight retargets from the current
-   frame (interruptible). */
+   never share a visible frame, by construction, not by fade timing:
+   opening hides the pill in the same frame and holds panel content
+   invisible until the island is near full size; closing hides the panel
+   instantly and returns the pill late. Fading either layer across the
+   morph (the old 70/90ms crossfade) left a pill ghost over the panel
+   top and the fixed panel layout visibly cropped mid-grow -- the
+   one-frame glitch. The island shadow transitions with the size too;
+   snapping it on painted a full panel halo around the still-small
+   pill. Reversing mid-flight retargets the size spring; the hidden
+   layer simply stays hidden until its turn. */
 .pill {
   inset: 0; width: auto; height: auto; padding: 0; gap: 0;
   display: flex; justify-content: center; align-items: flex-start;
   visibility: visible;
-  transition: opacity 0.18s var(--ease) 0.24s, visibility 0s 0.24s;
+  /* Close: pill returns only once the island is nearly pill-sized. */
+  transition: opacity 0.14s var(--ease) 0.3s, visibility 0s 0.3s;
 }
 .island.open .pill {
+  /* Open: gone in the same frame the island starts growing. Any fade
+     here leaves a pill ghost floating over the panel top. */
   opacity: 0; pointer-events: none; visibility: hidden;
-  transition: opacity 0.07s var(--ease), visibility 0s 0.08s;
+  transition: none;
 }
 /* Fixed pill layout: cover/title/bars keep their places while the island
    morphs around them. Its own size transition matches the island's, so
@@ -1300,11 +1308,15 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
 .panel {
   inset: 0; width: auto; height: auto; padding: 0;
   display: block; visibility: hidden; opacity: 0; transform: none;
-  transition: opacity 0.09s var(--ease), visibility 0s 0.1s;
+  /* Close: gone instantly, island shrinks empty. */
+  transition: none;
 }
 .island.open .panel {
   visibility: visible; opacity: 1; transform: none;
-  transition: opacity 0.22s var(--ease) 0.08s, visibility 0s;
+  /* Open: content appears only when the island is near full size
+     (450ms morph), so the fixed 680px layout is never seen cropped
+     mid-grow -- that crop was the double-frame glitch. */
+  transition: opacity 0.16s var(--ease) 0.3s, visibility 0s 0.3s, pointer-events 0s 0.3s;
 }
 /* Final panel layout from the first frame; the island clip reveals it.
    Centered by offset, not margin:auto -- auto margins collapse to 0 when
