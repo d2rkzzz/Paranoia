@@ -56,6 +56,7 @@ features = [
   "Win32_Globalization",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "Win32_Devices_Bluetooth",
   "Win32_Devices_Properties",
   "Win32_Devices_DeviceAndDriverInstallation",
   "UI_Notifications",

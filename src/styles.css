@@ -1903,3 +1903,15 @@ html[data-reduce-gpu="1"] .ly-skel-row span { animation: none; }
 .ov-bt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ov-bt-title { font-size: 13px; font-weight: 600; }
 .ov-bt-sub { font-size: 11px; color: var(--dim); }
+/* Battery ring on the peek's right side, percent inside; unknown battery
+   keeps the plain Bluetooth glyph instead. Fill sweeps from empty. */
+.ov-bt-ring { position: relative; flex: none; width: 36px; height: 36px; display: grid; place-items: center; }
+.ov-bt-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ov-bt-ring circle { fill: none; stroke-width: 3; }
+.ov-bt-ring-track { stroke: rgba(255, 255, 255, 0.14); }
+.ov-bt-ring-fill { stroke: #4ade80; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: var(--bt-off, 0); animation: bt-ring-fill 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+.ov-bt-ring.low .ov-bt-ring-fill { stroke: #f87171; }
+@keyframes bt-ring-fill { from { stroke-dashoffset: 100; } }
+.ov-bt-ring-num { font-size: 11px; font-weight: 700; line-height: 1; }
+.ov-bt-ring-num small { font-size: 7px; font-weight: 600; color: var(--dim); margin-left: 0.5px; }
+html[data-reduce-gpu="1"] .ov-bt-ring-fill { animation: none; }

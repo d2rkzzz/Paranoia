@@ -13,6 +13,7 @@ use windows::{
     core::{w, GUID},
     Win32::{
         Devices::{
+            Bluetooth::{BluetoothGetDeviceInfo, BLUETOOTH_DEVICE_INFO},
             DeviceAndDriverInstallation::{
                 SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
                 SetupDiGetDeviceInstanceIdW, SetupDiGetDevicePropertyW, DIGCF_ALLCLASSES,
@@ -309,14 +310,32 @@ fn bt_address(id: &str) -> Option<String> {
         .map(|run| run.to_string())
 }
 
-/// Present Bluetooth devices as (key, display name, kind, battery percent).
-/// Every connected device shows up as present PnP nodes: classic devices
-/// under BTHENUM (a DEV_ node plus one node per profile: audio, HID, ...),
-/// BLE devices under BTHLE / BTHLEDEVICE. Disconnected paired devices are
-/// not present, so a device appearing here is a fresh connection. Nodes are
-/// merged by Bluetooth address, keeping the best name, the most specific
-/// kind and any battery Windows reports.
-fn bt_devices() -> Vec<(String, String, &'static str, Option<u8>)> {
+/// True connection state for a classic Bluetooth address, from the stack
+/// itself. Present PnP nodes alone lie: paired-but-disconnected devices
+/// (a phone, say) keep DEV_ / profile nodes that flicker in and out of
+/// enumeration when the radio wakes, which used to peek as a fresh
+/// connection. None when the stack does not know the address (BLE-only
+/// devices), so the caller falls back to stable-presence instead.
+fn bt_connected(key: &str) -> Option<bool> {
+    let addr = u64::from_str_radix(key, 16).ok()?;
+    if key.len() != 12 || addr == 0 {
+        return None;
+    }
+    let mut info = BLUETOOTH_DEVICE_INFO::default();
+    info.dwSize = std::mem::size_of::<BLUETOOTH_DEVICE_INFO>() as u32;
+    info.Address.Anonymous.ullLong = addr;
+    let ret = unsafe { BluetoothGetDeviceInfo(None, &mut info) };
+    (ret == 0).then(|| info.fConnected.as_bool())
+}
+
+/// Present Bluetooth devices as (key, display name, kind, battery percent,
+/// connected state). Classic devices show up under BTHENUM (a DEV_ node
+/// plus one node per profile: audio, HID, ...), BLE devices under BTHLE /
+/// BTHLEDEVICE. Presence is not connection (see bt_connected), so the
+/// state rides along and the poller peeks only on a real transition.
+/// Nodes are merged by Bluetooth address, keeping the best name, the most
+/// specific kind and any battery Windows reports.
+fn bt_devices() -> Vec<(String, String, &'static str, Option<u8>, Option<bool>)> {
     // key -> (name, name score, kind, kind rank, battery)
     let mut groups: HashMap<String, (String, u8, &'static str, u8, Option<u8>)> = HashMap::new();
     for enumerator in [w!("BTHENUM"), w!("BTHLE"), w!("BTHLEDEVICE")] {
@@ -404,20 +423,23 @@ fn bt_devices() -> Vec<(String, String, &'static str, Option<u8>)> {
     }
     // A node whose id carried no address grouped by name instead; fold it
     // into the addressed group of the same device so it peeks only once.
-    let mut out: Vec<(String, String, &'static str, Option<u8>)> = Vec::new();
+    let mut out: Vec<(String, String, &'static str, Option<u8>, Option<bool>)> = Vec::new();
     for (key, (name, score, kind, _, battery)) in groups {
         // Only placeholder names seen: not a device worth peeking.
         if score <= 1 || name.is_empty() {
             continue;
         }
-        match out.iter_mut().find(|(_, n, _, _)| n.eq_ignore_ascii_case(&name)) {
-            Some((_, _, k, b)) => {
+        let connected = bt_connected(&key);
+        match out.iter_mut().find(|(_, n, _, _, _)| n.eq_ignore_ascii_case(&name)) {
+            Some((_, _, k, b, c)) => {
                 if *k == "bluetooth" {
                     *k = kind;
                 }
                 *b = b.or(battery);
+                // A verified state from any node of the device wins.
+                *c = c.or(connected);
             }
-            None => out.push((key, name, kind, battery)),
+            None => out.push((key, name, kind, battery, connected)),
         }
     }
     out
@@ -517,12 +539,21 @@ pub fn start(app: AppHandle) {
     });
 
     // Bluetooth devices (headphones, controllers, mice, keyboards, ...):
-    // poll present device nodes. First poll is the baseline, so devices
-    // already connected stay quiet on launch; one appearing after that is
-    // a fresh connection.
+    // poll present device nodes, but peek only on a verified transition
+    // to connected. Paired-but-disconnected devices keep stale nodes that
+    // flicker as the radio wakes (connecting a controller once peeked a
+    // disconnected phone), so presence alone never peeks: classic devices
+    // must report fConnected, BLE devices the stack cannot verify must be
+    // present two polls in a row. The first three polls are the baseline,
+    // so devices already connected stay quiet on launch even while the
+    // first enumerations are still settling.
     let bt_app = app.clone();
     thread::spawn(move || {
-        let mut known: Option<HashMap<String, Option<u8>>> = None;
+        // key -> (was connected / already peeked, last seen present)
+        let mut known: HashMap<String, (bool, Instant)> = HashMap::new();
+        // Unverified (BLE) devices seen once, awaiting a second poll.
+        let mut pending: HashMap<String, u8> = HashMap::new();
+        let mut baseline_polls = 0u8;
         // Shown without battery: re-show once if battery lands within 10s
         // (the battery node often appears a beat after the device).
         let mut awaiting_battery: HashMap<String, Instant> = HashMap::new();
@@ -532,14 +563,39 @@ pub fn start(app: AppHandle) {
         loop {
             thread::sleep(Duration::from_secs(2));
             let devices = bt_devices();
-            let now: HashMap<String, Option<u8>> =
-                devices.iter().map(|(k, _, _, b)| (k.clone(), *b)).collect();
-            let Some(prev) = known.replace(now.clone()) else { continue };
-            for (key, name, kind, battery) in devices {
+            let present: std::collections::HashSet<String> =
+                devices.iter().map(|(k, _, _, _, _)| k.clone()).collect();
+            if baseline_polls < 3 {
+                baseline_polls += 1;
+                for (key, _, _, _, connected) in &devices {
+                    // Stale paired nodes baseline as not connected, so a
+                    // later real connection still peeks.
+                    known.insert(key.clone(), (*connected != Some(false), Instant::now()));
+                }
+                continue;
+            }
+            for (key, name, kind, battery, connected) in devices {
                 // Label carries the icon kind after a unit separator,
                 // same trick as the language overlay.
                 let label = format!("{name}\u{1}{kind}");
-                if !prev.contains_key(&key) {
+                let was = known.get(&key).map(|(c, _)| *c).unwrap_or(false);
+                // Fresh connection: verified connected now and not before,
+                // or unverified but stably present (second poll running).
+                let fresh = match connected {
+                    Some(true) => !was,
+                    Some(false) => false,
+                    None => {
+                        if was {
+                            false
+                        } else {
+                            let n = pending.entry(key.clone()).or_insert(0);
+                            *n += 1;
+                            *n >= 2
+                        }
+                    }
+                };
+                if fresh {
+                    pending.remove(&key);
                     let name_key = name.to_lowercase();
                     let cooled = last_shown
                         .get(&name_key)
@@ -547,9 +603,9 @@ pub fn start(app: AppHandle) {
                     if cooled {
                         last_shown.insert(name_key, Instant::now());
                         // value: battery percent, or -1 when Windows has none.
-                        emit(&bt_app, "bluetooth", battery.map_or(-1.0, |b| b as f64), true, label);
+                        emit(&bt_app, "bluetooth", battery.map_or(-1.0, |b| b as f64), true, label.clone());
                         if battery.is_none() {
-                            awaiting_battery.insert(key, Instant::now());
+                            awaiting_battery.insert(key.clone(), Instant::now());
                         }
                     }
                 } else if let Some(since) = awaiting_battery.get(&key) {
@@ -560,8 +616,23 @@ pub fn start(app: AppHandle) {
                         emit(&bt_app, "bluetooth", b as f64, true, label);
                     }
                 }
+                // Verified disconnected resets at once so the next real
+                // connection peeks; unverified presence counts as connected
+                // only once it has peeked (or baselined).
+                let now_connected = match connected {
+                    Some(c) => c,
+                    None => was || fresh,
+                };
+                known.insert(key, (now_connected, Instant::now()));
             }
-            awaiting_battery.retain(|k, _| now.contains_key(k));
+            // A device missing for a poll or two is enumeration flicker,
+            // not a disconnect: keep it known for 15s so its return does
+            // not peek again. Longer absence is a real disconnect.
+            known.retain(|k, (_, seen)| {
+                present.contains(k) || seen.elapsed() <= Duration::from_secs(15)
+            });
+            pending.retain(|k, _| present.contains(k));
+            awaiting_battery.retain(|k, _| present.contains(k));
         }
     });
 

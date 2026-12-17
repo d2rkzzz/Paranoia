@@ -50,6 +50,7 @@ function OverlayView({ ov }: { ov: Ov }) {
   if (ov.kind === "bluetooth") {
     const [name, kind] = ov.label.split("\u0001");
     const icon = ["headset", "gamepad", "mouse", "keyboard"].includes(kind) ? kind : "bluetooth";
+    const battery = ov.value >= 0 ? Math.min(100, Math.round(ov.value)) : null;
     return (
       <div className="ov ov-bt" key={ov.at}>
         <span className="ov-bt-icon">
@@ -57,11 +58,27 @@ function OverlayView({ ov }: { ov: Ov }) {
         </span>
         <span className="ov-bt-text">
           <span className="ov-bt-title ellipsis">{name} Connected</span>
-          <span className="ov-bt-sub">
-            {ov.value >= 0 ? `Battery ${Math.round(ov.value)}% · Bluetooth` : "Bluetooth"}
-          </span>
+          <span className="ov-bt-sub">Bluetooth</span>
         </span>
-        <Icon name="bluetooth" size={15} className="grad-icon" />
+        {battery !== null ? (
+          <span
+            className={`ov-bt-ring${battery <= 20 ? " low" : ""}`}
+            style={{ "--bt-off": 100 - battery } as CSSProperties}
+            role="img"
+            aria-label={`Battery ${battery}%`}
+          >
+            <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+              <circle className="ov-bt-ring-track" cx="18" cy="18" r="15.5" pathLength="100" />
+              <circle className="ov-bt-ring-fill" cx="18" cy="18" r="15.5" pathLength="100" />
+            </svg>
+            <span className="ov-bt-ring-num tnum">
+              {battery}
+              <small>%</small>
+            </span>
+          </span>
+        ) : (
+          <Icon name="bluetooth" size={15} className="grad-icon" />
+        )}
       </div>
     );
   }
