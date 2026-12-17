@@ -1178,9 +1178,10 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
     0 14px 36px rgba(0, 0, 0, 0.5);
 }
 .island.s-classic::before {
-  /* Spans past both side walls so the sheen reaches the fillet ears too;
-     z-index 1 puts it over the ear fill (::after) but under pill/panel. */
-  content: ""; position: absolute; left: calc(var(--ear) * -1); right: calc(var(--ear) * -1);
+  /* Inside the island box only. Extending past the side walls painted an
+     unmasked light rectangle over the transparent scoop -- the grey wedge
+     Dark saw. Ears stay pure island fill, nothing paints over them. */
+  content: ""; position: absolute; left: 0; right: 0;
   top: 0; height: 55%;
   max-height: 44px; pointer-events: none; z-index: 1;
   background: radial-gradient(65% 100% at 50% 0%, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 78%);
@@ -1208,38 +1209,26 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
 .island.s-classic.open { --ear: 22px; }
 .island.s-classic.mini { --ear: 10px; }
 .island.s-classic::after {
-  /* Ears paint with the island's own gradient (sized to the full island
-     height, so the tone at the side-wall junction matches exactly),
-     masked to the concave scoop, with the same hairline rim along the
-     curve and a drop-shadow so the glow/shadow wraps the ears instead
-     of stopping at the side wall. No flat tile, no seam. */
+  /* One fill only: the island's own gradient, masked to the concave scoop.
+     No rim ring and no drop-shadow on the ears -- both painted light/grey
+     outside the silhouette and made the ears read as separate wedges.
+     The island box-shadow carries the whole shape. */
   content: ""; position: absolute; top: 0;
   left: calc(var(--ear) * -1); right: calc(var(--ear) * -1);
   height: var(--ear); pointer-events: none; z-index: 0;
-  background:
-    radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.75px), rgba(255, 255, 255, 0.13) calc(var(--ear) + 0.25px), transparent calc(var(--ear) + 1.25px)) left top / var(--ear) var(--ear) no-repeat,
-    radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.75px), rgba(255, 255, 255, 0.13) calc(var(--ear) + 0.25px), transparent calc(var(--ear) + 1.25px)) right top / var(--ear) var(--ear) no-repeat,
-    linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 34px no-repeat;
+  background: linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 34px no-repeat;
   -webkit-mask:
     radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.5px), #000 calc(var(--ear) + 0.5px)) left top / var(--ear) var(--ear) no-repeat,
     radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.5px), #000 calc(var(--ear) + 0.5px)) right top / var(--ear) var(--ear) no-repeat;
   mask:
     radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.5px), #000 calc(var(--ear) + 0.5px)) left top / var(--ear) var(--ear) no-repeat,
     radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.5px), #000 calc(var(--ear) + 0.5px)) right top / var(--ear) var(--ear) no-repeat;
-  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
 }
 .island.s-classic.open::after {
-  background:
-    radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.75px), rgba(255, 255, 255, 0.13) calc(var(--ear) + 0.25px), transparent calc(var(--ear) + 1.25px)) left top / var(--ear) var(--ear) no-repeat,
-    radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.75px), rgba(255, 255, 255, 0.13) calc(var(--ear) + 0.25px), transparent calc(var(--ear) + 1.25px)) right top / var(--ear) var(--ear) no-repeat,
-    linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 440px no-repeat;
-  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45));
+  background: linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 440px no-repeat;
 }
 .island.s-classic.mini::after {
-  background:
-    radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.75px), rgba(255, 255, 255, 0.13) calc(var(--ear) + 0.25px), transparent calc(var(--ear) + 1.25px)) left top / var(--ear) var(--ear) no-repeat,
-    radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.75px), rgba(255, 255, 255, 0.13) calc(var(--ear) + 0.25px), transparent calc(var(--ear) + 1.25px)) right top / var(--ear) var(--ear) no-repeat,
-    linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 26px no-repeat;
+  background: linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 26px no-repeat;
 }
 .island.s-classic > .pill, .island.s-classic > .panel {
   overflow: hidden; border-radius: inherit;
