@@ -103,7 +103,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.0);
 }
 .island.s-classic { top: 0; border-radius: 0 0 16px 16px; }
-.island.s-classic.open { border-radius: 0 0 26px 26px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45); }
+.island.s-classic.open { border-radius: 0 0 26px 26px; }
 .island.s-floating { top: 8px; border-radius: 20px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
 .island.s-floating.open { border-radius: 26px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); }
 .island.s-glass {
@@ -960,7 +960,7 @@ button.set-close:active:not(:disabled) { transform: none; }
 .track > div { transition: none; }
 /* Smaller outer shadow blur = smaller repaint region around the island.
    Inset glass light is untouched, so the look stays. */
-.island.s-classic.open { box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); }
+.island.s-classic.open { box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.16); }
 .island.s-floating { box-shadow: 0 5px 14px rgba(0, 0, 0, 0.35); }
 .island.s-floating.open { box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55); }
 
@@ -1159,32 +1159,20 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
    and a soft top sheen so it reads as one piece of glass, not a black bar.
    Static paint only, no loops. Floating/Glass untouched. */
 .island.s-classic {
-  background: linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%);
+  /* Solid #000, one fill for island and ears alike. The old gradient +
+     sheen + outer blurred box-shadow were three different paints meeting
+     at the ear junction: the shadow's rectangular halo around the ears
+     is the grey wedge Dark saw on his real screen (mock renders on flat
+     backgrounds hid it). No outer shadow, no sheen, no gradient. */
+  background: #000;
   /* 18px: bottom arc starts where the 16px fillet lands on a 34px pill,
      so ear and corner meet tangent with no kink in the silhouette. */
   border-radius: 0 0 18px 18px;
-  box-shadow:
-    inset 0 -1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -10px 18px rgba(255, 255, 255, 0.045),
-    0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.14);
 }
 .island.s-classic.open {
   border-radius: 0 0 30px 30px;
-  box-shadow:
-    inset 0 -1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -14px 26px rgba(255, 255, 255, 0.05),
-    inset 1px 0 0 rgba(255, 255, 255, 0.05),
-    inset -1px 0 0 rgba(255, 255, 255, 0.05),
-    0 14px 36px rgba(0, 0, 0, 0.5);
-}
-.island.s-classic::before {
-  /* Inside the island box only. Extending past the side walls painted an
-     unmasked light rectangle over the transparent scoop -- the grey wedge
-     Dark saw. Ears stay pure island fill, nothing paints over them. */
-  content: ""; position: absolute; left: 0; right: 0;
-  top: 0; height: 55%;
-  max-height: 44px; pointer-events: none; z-index: 1;
-  background: radial-gradient(65% 100% at 50% 0%, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 78%);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.16);
 }
 .island.s-classic > .pill, .island.s-classic > .panel { z-index: 1; }
 .island.s-classic.mini { border-radius: 0 0 14px 14px; }
@@ -1209,26 +1197,18 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
 .island.s-classic.open { --ear: 22px; }
 .island.s-classic.mini { --ear: 10px; }
 .island.s-classic::after {
-  /* One fill only: the island's own gradient, masked to the concave scoop.
-     No rim ring and no drop-shadow on the ears -- both painted light/grey
-     outside the silhouette and made the ears read as separate wedges.
-     The island box-shadow carries the whole shape. */
+  /* Ears are plain radial-gradient tiles in the same solid #000 as the
+     island: transparent disc scoops each corner, black fills the rest.
+     No mask layer, no gradient sizing to mismatch the island height
+     (peek is 56px, lyrics 40px -- the old fixed 34px ear gradient never
+     matched those), no shadow. Same pixel value as the island at every
+     row, so there is no seam to see on any background. */
   content: ""; position: absolute; top: 0;
   left: calc(var(--ear) * -1); right: calc(var(--ear) * -1);
   height: var(--ear); pointer-events: none; z-index: 0;
-  background: linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 34px no-repeat;
-  -webkit-mask:
+  background:
     radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.5px), #000 calc(var(--ear) + 0.5px)) left top / var(--ear) var(--ear) no-repeat,
     radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.5px), #000 calc(var(--ear) + 0.5px)) right top / var(--ear) var(--ear) no-repeat;
-  mask:
-    radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.5px), #000 calc(var(--ear) + 0.5px)) left top / var(--ear) var(--ear) no-repeat,
-    radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.5px), #000 calc(var(--ear) + 0.5px)) right top / var(--ear) var(--ear) no-repeat;
-}
-.island.s-classic.open::after {
-  background: linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 440px no-repeat;
-}
-.island.s-classic.mini::after {
-  background: linear-gradient(180deg, #050507 0%, #000 55%, #030304 100%) center top / 100% 26px no-repeat;
 }
 .island.s-classic > .pill, .island.s-classic > .panel {
   overflow: hidden; border-radius: inherit;
