@@ -18,7 +18,10 @@ use windows::{
                 SetupDiGetDeviceInstanceIdW, SetupDiGetDevicePropertyW, DIGCF_ALLCLASSES,
                 DIGCF_PRESENT, HDEVINFO, SP_DEVINFO_DATA,
             },
-            Properties::{DEVPKEY_Device_FriendlyName, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_STRING},
+            Properties::{
+                DEVPKEY_Device_FriendlyName, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_STRING,
+                DEVPROP_TYPE_UINT32,
+            },
         },
         Foundation::DEVPROPKEY,
         Globalization::{GetLocaleInfoEx, LCIDToLocaleName},
@@ -159,6 +162,53 @@ const DEVPKEY_BLUETOOTH_BATTERY: DEVPROPKEY = DEVPROPKEY {
     pid: 2,
 };
 
+/// DEVPKEY_Bluetooth_DeviceAddress (string, e.g. "F44EFD00C255") and
+/// DEVPKEY_Bluetooth_ClassOfDevice (u32) from devpkey.h: the exact address
+/// merges a device's nodes, and the class says mouse/keyboard/gamepad/
+/// headset even when the name does not.
+const DEVPKEY_BLUETOOTH_ADDRESS: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x2bd67d8b_8beb_48d5_87e0_6cda3428040a),
+    pid: 1,
+};
+const DEVPKEY_BLUETOOTH_CLASS: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x2bd67d8b_8beb_48d5_87e0_6cda3428040a),
+    pid: 4,
+};
+
+fn dev_prop_string(set: HDEVINFO, data: &SP_DEVINFO_DATA, key: &DEVPROPKEY) -> Option<String> {
+    let (ty, buf) = dev_prop(set, data, key)?;
+    if ty != DEVPROP_TYPE_STRING.0 {
+        return None;
+    }
+    let wide: Vec<u16> = buf
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|&c| c != 0)
+        .collect();
+    Some(String::from_utf16_lossy(&wide))
+}
+
+/// Icon kind from the Bluetooth Class of Device: major class in bits 8-12,
+/// minor class in bits 2-7. Peripheral minor high bits flag keyboard /
+/// pointing device; low bits name joystick/gamepad. Audio/Video is a
+/// headset for icon purposes.
+fn bt_kind_from_class(cod: u32) -> Option<&'static str> {
+    let major = (cod >> 8) & 0x1f;
+    let minor = (cod >> 2) & 0x3f;
+    match major {
+        4 => Some("headset"),
+        5 => match minor & 0x30 {
+            0x10 | 0x30 => Some("keyboard"),
+            0x20 => Some("mouse"),
+            _ => match minor & 0x0f {
+                1 | 2 => Some("gamepad"),
+                _ => None,
+            },
+        },
+        _ => None,
+    }
+}
+
 fn dev_prop(set: HDEVINFO, data: &SP_DEVINFO_DATA, key: &DEVPROPKEY) -> Option<(u32, Vec<u8>)> {
     let mut ty = Default::default();
     let mut buf = vec![0u8; 512];
@@ -192,7 +242,8 @@ fn bt_generic_name(lower: &str) -> bool {
     lower.is_empty()
         || matches!(
             lower,
-            "bluetooth device"
+            "bluetooth"
+                | "bluetooth device"
                 | "bluetooth le device"
                 | "bluetooth hid device"
                 | "bluetooth audio device"
@@ -201,6 +252,11 @@ fn bt_generic_name(lower: &str) -> bool {
                 | "generic bluetooth adapter"
         )
         || lower.contains("enumerator")
+        || lower.contains("personal area network")
+        || lower.contains("serial port")
+        || lower.contains("gatt compliant")
+        || lower.contains("hid-compliant")
+        || lower.contains("bluetooth low energy")
         || lower.contains("adapter")
         || lower.contains("radio")
         || lower == "hid-compliant device"
@@ -288,23 +344,18 @@ fn bt_devices() -> Vec<(String, String, &'static str, Option<u8>)> {
                 let id = String::from_utf16_lossy(&id)
                     .trim_end_matches('\0')
                     .to_uppercase();
-                let raw_name = dev_prop(set, &data, &DEVPKEY_Device_FriendlyName)
-                    .filter(|(ty, _)| *ty == DEVPROP_TYPE_STRING.0)
-                    .map(|(_, buf)| {
-                        let wide: Vec<u16> = buf
-                            .chunks_exact(2)
-                            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                            .take_while(|&c| c != 0)
-                            .collect();
-                        String::from_utf16_lossy(&wide)
-                    })
-                    .unwrap_or_default();
+                let raw_name =
+                    dev_prop_string(set, &data, &DEVPKEY_Device_FriendlyName).unwrap_or_default();
                 let name = bt_clean_name(&raw_name);
                 let lower = name.to_lowercase();
                 if lower.contains("enumerator") || lower.contains("microsoft bluetooth") {
                     continue; // The radio / LE enumerator itself, not a device.
                 }
-                let key = bt_address(&id).unwrap_or_else(|| lower.clone());
+                let key = dev_prop_string(set, &data, &DEVPKEY_BLUETOOTH_ADDRESS)
+                    .map(|a| a.to_uppercase())
+                    .filter(|a| a.len() == 12)
+                    .or_else(|| bt_address(&id))
+                    .unwrap_or_else(|| lower.clone());
                 if key.is_empty() {
                     continue;
                 }
@@ -317,7 +368,19 @@ fn bt_devices() -> Vec<(String, String, &'static str, Option<u8>)> {
                 } else {
                     2
                 };
-                let (kind, rank) = bt_kind(&id, &lower);
+                let (mut kind, mut rank) = bt_kind(&id, &lower);
+                if rank < 3 {
+                    // Name did not say what it is; the class of device does.
+                    if let Some(cod) = dev_prop(set, &data, &DEVPKEY_BLUETOOTH_CLASS)
+                        .filter(|(ty, buf)| *ty == DEVPROP_TYPE_UINT32.0 && buf.len() >= 4)
+                        .map(|(_, buf)| u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]))
+                    {
+                        if let Some(k) = bt_kind_from_class(cod) {
+                            kind = k;
+                            rank = 3;
+                        }
+                    }
+                }
                 let battery = dev_prop(set, &data, &DEVPKEY_BLUETOOTH_BATTERY)
                     .filter(|(ty, buf)| {
                         *ty == DEVPROP_TYPE_BYTE.0 && !buf.is_empty() && buf[0] <= 100
@@ -463,6 +526,9 @@ pub fn start(app: AppHandle) {
         // Shown without battery: re-show once if battery lands within 10s
         // (the battery node often appears a beat after the device).
         let mut awaiting_battery: HashMap<String, Instant> = HashMap::new();
+        // Last peek per device name: nodes can arrive staggered under
+        // different keys, and a flapping connection must not spam peeks.
+        let mut last_shown: HashMap<String, Instant> = HashMap::new();
         loop {
             thread::sleep(Duration::from_secs(2));
             let devices = bt_devices();
@@ -474,10 +540,17 @@ pub fn start(app: AppHandle) {
                 // same trick as the language overlay.
                 let label = format!("{name}\u{1}{kind}");
                 if !prev.contains_key(&key) {
-                    // value: battery percent, or -1 when Windows has none.
-                    emit(&bt_app, "bluetooth", battery.map_or(-1.0, |b| b as f64), true, label);
-                    if battery.is_none() {
-                        awaiting_battery.insert(key, Instant::now());
+                    let name_key = name.to_lowercase();
+                    let cooled = last_shown
+                        .get(&name_key)
+                        .is_none_or(|t| t.elapsed() > Duration::from_secs(20));
+                    if cooled {
+                        last_shown.insert(name_key, Instant::now());
+                        // value: battery percent, or -1 when Windows has none.
+                        emit(&bt_app, "bluetooth", battery.map_or(-1.0, |b| b as f64), true, label);
+                        if battery.is_none() {
+                            awaiting_battery.insert(key, Instant::now());
+                        }
                     }
                 } else if let Some(since) = awaiting_battery.get(&key) {
                     if since.elapsed() > Duration::from_secs(10) {
