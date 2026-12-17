@@ -1,4 +1,4 @@
-// Ask Paranoia (Ctrl+Alt+Space) and Translate (Tab). Uses the user's own free Gemini key.
+// Ask Paranoia and Translate. Uses the user's own free Gemini key.
 import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize, getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -35,7 +35,7 @@ export function KeySetup({ onSaved }: { onSaved?: () => void }) {
         <li>Paste it below. It is saved only on this PC.</li>
       </ol>
       <div className="row">
-        <input className="field grow" type="password" placeholder="Paste your key (starts with AIza…)" value={key} onChange={(e) => setKey(e.target.value)} />
+        <input className="field grow" type="password" aria-label="Gemini API key" placeholder="Paste your key (starts with AIza…)" value={key} onChange={(e) => setKey(e.target.value)} />
         <button
           className="btn primary"
           disabled={key.trim().length < 20}
@@ -80,6 +80,9 @@ export function Ask() {
   const [qr, setQr] = useState<QuickResult>(null);
   const [copied, setCopied] = useState("");
   const abort = useRef<AbortController | null>(null);
+  // Bumped by New chat: a send that resolves after it must not resurrect
+  // the cleared turns/input or clear the next send's busy state.
+  const gen = useRef(0);
 
   // Translate state
   const [src, setSrc] = useState("");
@@ -163,10 +166,15 @@ export function Ask() {
   }, [input]);
 
   const copy = async (text: string, tag: string) => {
-    await invoke("copy_text", { text });
-    setCopied(tag);
-    setTimeout(() => setCopied(""), 1300);
+    try {
+      await invoke("copy_text", { text });
+      setCopied(tag);
+    } catch {
+      setCopied(`!${tag}`);
+    }
+    setTimeout(() => setCopied(""), 1600);
   };
+  const copyLabel = (tag: string) => (copied === tag ? "Copied" : copied === `!${tag}` ? "Copy failed" : "Copy");
 
   const send = async () => {
     const q = input.trim();
@@ -176,6 +184,7 @@ export function Ask() {
       return;
     }
     const history: Turn[] = [...turns, { role: "user", text: q }];
+    const myGen = gen.current;
     setTurns(history);
     setInput("");
     setErr("");
@@ -183,18 +192,21 @@ export function Ask() {
     abort.current = new AbortController();
     try {
       const a = await ask(s.geminiKey, s.geminiModel, history, abort.current.signal);
+      if (gen.current !== myGen) return;
       setTurns([...history, { role: "model", text: a }]);
     } catch (e) {
+      if (gen.current !== myGen) return;
       const m = (e as Error).message;
       if (m !== "NO_KEY") setErr(m);
       setTurns(turns);
       setInput(q);
     } finally {
-      setBusy(false);
+      if (gen.current === myGen) setBusy(false);
     }
   };
 
   const newChat = () => {
+    gen.current++;
     abort.current?.abort();
     setTurns([]);
     setErr("");
@@ -244,9 +256,25 @@ export function Ask() {
     if (e.key === "Escape") {
       e.preventDefault();
       hide();
-    } else if (e.key === "Tab") {
+    } else if (e.key === "Tab" && e.ctrlKey) {
       e.preventDefault();
       setMode(mode === "ask" ? "translate" : "ask");
+    } else if (e.key === "Tab") {
+      // Focus trap: Tab cycles the card's controls instead of escaping
+      // into the (invisible) rest of the window.
+      const card = cardRef.current;
+      if (!card) return;
+      const els = [...card.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+      )].filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (!els.length) return;
+      e.preventDefault();
+      const i = els.indexOf(document.activeElement as HTMLElement);
+      const next = e.shiftKey
+        ? els[(i <= 0 ? els.length : i) - 1]
+        : els[(i + 1) % els.length];
+      next.focus();
+      if (next instanceof HTMLTextAreaElement || next instanceof HTMLInputElement) next.select();
     } else if (mode === "ask" && e.ctrlKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
       newChat();
@@ -267,7 +295,7 @@ export function Ask() {
           {mode === "ask" ? (
             <textarea
               ref={inputRef}
-              className="ask-input"
+              className="ask-input" aria-label="Ask Paranoia"
               rows={1}
               placeholder={turns.length ? "Ask a follow-up…" : "Ask Paranoia anything, or type 12*8= or 100usd to idr ="}
               value={input}
@@ -286,15 +314,15 @@ export function Ask() {
           ) : (
             <div className="grow" style={{ fontSize: 15, color: "var(--dim)" }}>
               Translate to{" "}
-              <select className="field" style={{ width: "auto", display: "inline-block", height: 28 }} value={s.translateTarget} onChange={(e) => patch({ translateTarget: e.target.value })}>
+              <select aria-label="Translate into" className="field" style={{ width: "auto", display: "inline-block", height: 28 }} value={s.translateTarget} onChange={(e) => patch({ translateTarget: e.target.value })}>
                 {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
               </select>
             </div>
           )}
-          <div className="mode" title="Switch with Tab" ref={modeRef}>
+          <div className="mode" title="Switch with Ctrl+Tab" ref={modeRef} role="tablist" aria-label="Ask or Translate">
             <span className="mode-ind" style={{ transform: `translateX(${ind.x}px)`, width: ind.w, opacity: ind.on ? 1 : 0 }} />
-            <button className={mode === "ask" ? "on" : ""} onClick={() => setMode("ask")}>Ask</button>
-            <button className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>Translate</button>
+            <button role="tab" aria-selected={mode === "ask"} className={mode === "ask" ? "on" : ""} onClick={() => setMode("ask")}>Ask</button>
+            <button role="tab" aria-selected={mode === "translate"} className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>Translate</button>
           </div>
         </div>
 
@@ -310,7 +338,7 @@ export function Ask() {
             <span key={qr.value} className="quick-val grad-text tnum">{qr.value}</span>
             <span className="grow" />
             {qr.note && <span className="faint" style={{ fontSize: 11 }}>{qr.note}</span>}
-            <button className="btn sm" onClick={() => copy(qr.value, "quick")}><span key={copied} className="copy-pop">{copied === "quick" ? "Copied" : "Copy"}</span></button>
+            <button className="btn sm" onClick={() => copy(qr.value, "quick")}><span key={copied} className="copy-pop">{copyLabel("quick")}</span></button>
           </div>
         )}
 
@@ -346,7 +374,7 @@ export function Ask() {
               <textarea
                 ref={srcRef}
                 maxLength={MAX_TR}
-                placeholder="Type or paste text. Enter to translate, Shift+Enter for a new line."
+                aria-label="Text to translate" placeholder="Type or paste text. Enter to translate, Shift+Enter for a new line."
                 value={src}
                 onChange={(e) => setSource(e.target.value)}
                 onKeyDown={(e) => {
@@ -369,7 +397,7 @@ export function Ask() {
                 {out && (
                   <button
                     className="btn sm ghost swap-btn"
-                    title="Swap languages"
+                    aria-label="Swap languages" title="Swap languages"
                     onClick={() => {
                       if (detected && LANGUAGES.includes(detected)) patch({ translateTarget: detected });
                       setSource(out, true);
@@ -405,11 +433,11 @@ export function Ask() {
             <>
               <span><kbd>Enter</kbd> {qr ? "copy result" : "send"}</span>
               <span><kbd>Shift+Enter</kbd> new line</span>
-              <span><kbd>Tab</kbd> translate</span>
+              <span><kbd>Ctrl+Tab</kbd> translate</span>
               <span className="grow" />
               {lastAnswer && (
                 <button className="btn sm ghost" onClick={() => copy(lastAnswer, "answer")}>
-                  <Icon name="copy" size={12} /> <span key={copied} className="copy-pop">{copied === "answer" ? "Copied" : "Copy"}</span>
+                  <Icon name="copy" size={12} /> <span key={copied} className="copy-pop">{copyLabel("answer")}</span>
                 </button>
               )}
               {turns.length > 0 && (
@@ -422,11 +450,11 @@ export function Ask() {
             <>
               <span><kbd>Enter</kbd> translate</span>
               <span><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd> undo / redo</span>
-              <span><kbd>Tab</kbd> ask</span>
+              <span><kbd>Ctrl+Tab</kbd> ask</span>
               <span className="grow" />
               {out && (
                 <button className="btn sm ghost" onClick={() => copy(out, "tr")}>
-                  <Icon name="copy" size={12} /> <span key={copied} className="copy-pop">{copied === "tr" ? "Copied" : "Copy"}</span>
+                  <Icon name="copy" size={12} /> <span key={copied} className="copy-pop">{copyLabel("tr")}</span>
                 </button>
               )}
               <button

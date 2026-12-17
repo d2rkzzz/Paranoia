@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { StrictMode, lazy, Suspense } from "react";
+import { Component, StrictMode, lazy, Suspense, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -39,10 +39,34 @@ const views = {
 };
 const View = views[label as keyof typeof views] ?? views.settings;
 
+/** A crashed view must say so (with a way back), never a blank window. */
+class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(e: unknown) {
+    console.error("Paranoia view crashed", e);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="crash" role="alert">
+        <div>Paranoia hit a problem in this window.</div>
+        <button className="btn sm primary" onClick={() => location.reload()}>
+          Reload
+        </button>
+      </div>
+    );
+  }
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Suspense fallback={null}>
-      <View />
-    </Suspense>
+    <Boundary>
+      <Suspense fallback={null}>
+        <View />
+      </Suspense>
+    </Boundary>
   </StrictMode>,
 );

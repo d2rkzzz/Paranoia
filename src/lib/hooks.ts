@@ -105,6 +105,14 @@ export function fmtTime(d: Date, use24h: boolean, tz?: string) {
   return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: tz });
 }
 
+/** "HH:MM" (stored 24h) shown in the user's clock format. */
+export function fmtHM(hm: string, use24h: boolean) {
+  const [h, m] = hm.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return hm;
+  const d = new Date(2000, 0, 1, h, m);
+  return fmtTime(d, use24h);
+}
+
 export function ymd(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -124,7 +132,7 @@ export function useHotkeys() {
   useEffect(() => {
     invoke<[string, string][]>("hotkeys").then((list) => {
       if (list.length) setKeys(Object.fromEntries(list));
-    });
+    }).catch(() => { /* defaults stay shown; Settings flags moved keys */ });
   }, []);
   const refresh = (list: [string, string][]) => {
     if (list.length) setKeys(Object.fromEntries(list));

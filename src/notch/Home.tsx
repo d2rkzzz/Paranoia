@@ -29,29 +29,19 @@ function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; 
   const prev = idx > 0 ? ly.synced[idx - 1] : undefined;
   const cur = idx >= 0 ? ly.synced[idx] : undefined;
   const next = idx < 0 ? ly.synced[0] : ly.synced[idx + 1];
+  const line = (cls: string, l: { t: number; text: string } | undefined, fallback = "") =>
+    l ? (
+      <button type="button" className={`ly ${cls} ellipsis ly-seek`} title={`Jump to ${fmtDur(l.t)}`} aria-label={`Jump to ${fmtDur(l.t)}: ${l.text || "instrumental"}`} onClick={() => onSeek(l.t)}>
+        {l.text || "♪"}
+      </button>
+    ) : (
+      <div className={`ly ${cls} ellipsis`}>{fallback}</div>
+    );
   return (
     <div className="lyrics ly-synced" key={idx}>
-      <div
-        className={`ly ly-prev ellipsis${prev ? " ly-seek" : ""}`}
-        title={prev ? `Jump to ${fmtDur(prev.t)}` : undefined}
-        onClick={prev ? () => onSeek(prev.t) : undefined}
-      >
-        {prev ? prev.text || "♪" : ""}
-      </div>
-      <div
-        className={`ly cur grad-text ly-in${cur ? " ly-seek" : ""}`}
-        title={cur ? `Jump to ${fmtDur(cur.t)}` : undefined}
-        onClick={cur ? () => onSeek(cur.t) : undefined}
-      >
-        {cur ? cur.text || "♪" : "♪"}
-      </div>
-      <div
-        className={`ly ly-next ellipsis${next ? " ly-seek" : ""}`}
-        title={next ? `Jump to ${fmtDur(next.t)}` : undefined}
-        onClick={next ? () => onSeek(next.t) : undefined}
-      >
-        {next ? next.text || "♪" : ""}
-      </div>
+      {line("ly-prev", prev)}
+      {cur ? line("cur grad-text ly-in", cur) : <div className="ly cur grad-text ly-in ellipsis">♪</div>}
+      {line("ly-next", next)}
     </div>
   );
 }
@@ -59,7 +49,7 @@ function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; 
 /** System volume: speaker button (mute/unmute) + slider, in the controls row. */
 function VolumeBar() {
   const [vol, setVol] = useState<number | null>(null); // 0-100, null until the first read lands
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState<boolean | null>(null); // null = unknown, never shown as unmuted
   const dragging = useRef(false);
   useEffect(() => {
     invoke<[number, boolean]>("volume_get")
@@ -67,7 +57,7 @@ function VolumeBar() {
         setVol(Math.round(v * 100));
         setMuted(m);
       })
-      .catch(() => {});
+      .catch(() => { /* stays unknown/disabled until an overlay event lands */ });
     const up = () => {
       dragging.current = false;
     };
@@ -88,11 +78,15 @@ function VolumeBar() {
       <button
         className="sec volume-btn"
         title={muted ? "Unmute" : "Mute"}
-        aria-pressed={muted}
+        aria-label={muted ? "Unmute" : "Mute"}
+        aria-pressed={!!muted}
+        disabled={muted === null}
         onClick={() => {
+          if (muted === null) return;
           const m = !muted;
           setMuted(m);
-          void invoke("volume_set_mute", { muted: m });
+          // Optimistic, but a failed set reverts instead of lying.
+          void invoke("volume_set_mute", { muted: m }).catch(() => setMuted(!m));
         }}
       >
         <span className={`morph-icon morph-sm ${muted || shown === 0 ? "is-b" : "is-a"}`} aria-hidden="true">
@@ -119,9 +113,12 @@ function VolumeBar() {
           setVol(v);
           if (muted && v > 0) {
             setMuted(false);
-            void invoke("volume_set_mute", { muted: false });
+            void invoke("volume_set_mute", { muted: false }).catch(() => setMuted(true));
           }
-          void invoke("volume_set", { value: v / 100 });
+          void invoke("volume_set", { value: v / 100 }).catch(() => {
+            // Re-read the real level so the slider does not lie.
+            void invoke<[number, boolean]>("volume_get").then(([rv, rm]) => { setVol(Math.round(rv * 100)); setMuted(rm); }).catch(() => {});
+          });
         }}
       />
     </span>
@@ -133,8 +130,8 @@ function AudioToggles() {
   const [mic, setMic] = useState<boolean | null>(null);
   const [out, setOut] = useState<boolean | null>(null);
   useEffect(() => {
-    invoke<boolean>("mic_get").then(setMic).catch(() => setMic(false));
-    invoke<[number, boolean]>("volume_get").then(([, m]) => setOut(m)).catch(() => setOut(false));
+    invoke<boolean>("mic_get").then(setMic).catch(() => { /* unknown: stays disabled */ });
+    invoke<[number, boolean]>("volume_get").then(([, m]) => setOut(m)).catch(() => { /* unknown: stays disabled */ });
   }, []);
   // Output mute also changes from the slider speaker / media keys.
   useEvent<{ kind: string; value: number; on: boolean }>("overlay", (o) => {
@@ -160,8 +157,8 @@ function AudioToggles() {
   );
   return (
     <span className="audio-toggles">
-      {btn(mic, "mic", "microphone", (m) => { setMic(m); void invoke("mic_set_mute", { muted: m }); })}
-      {btn(out, "headset", "output", (m) => { setOut(m); void invoke("volume_set_mute", { muted: m }); })}
+      {btn(mic, "mic", "microphone", (m) => { setMic(m); void invoke("mic_set_mute", { muted: m }).catch(() => setMic(!m)); })}
+      {btn(out, "headset", "output", (m) => { setOut(m); void invoke("volume_set_mute", { muted: m }).catch(() => setOut(!m)); })}
     </span>
   );
 }
@@ -261,14 +258,13 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
         {media.has ? (
           <>
             {media.sessions.length > 1 && (
-              <div className="session-chips" role="tablist" aria-label="Music apps">
+              <div className="session-chips" role="group" aria-label="Music apps">
                 {media.sessions.map((x) => (
                   <button
                     key={x.id}
-                    role="tab"
-                    aria-selected={x.selected}
+                    aria-pressed={x.selected}
                     className={`session-chip ${x.selected ? "on" : ""}`}
-                    title={`${x.app}${x.title ? ` — ${x.title}` : ""}${x.playing ? " (playing)" : ""}`}
+                    aria-label={`${x.app}${x.title ? ` — ${x.title}` : ""}${x.playing ? " (playing)" : ""}`} title={`${x.app}${x.title ? ` — ${x.title}` : ""}${x.playing ? " (playing)" : ""}`}
                     onClick={() => { patch({ preferredMediaApp: x.id, followPlayingApp: false }); void mediaSelect(x.id); }}
                   >
                     <span className={`session-dot ${x.playing ? "playing" : ""}`} />
@@ -276,7 +272,7 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
                   </button>
                 ))}
                 {!s.followPlayingApp && (
-                  <button className="session-chip follow" title="Follow whichever app is playing" onClick={() => patch({ followPlayingApp: true })}>
+                  <button className="session-chip follow" aria-label="Follow whichever app is playing" title="Follow whichever app is playing" onClick={() => patch({ followPlayingApp: true })}>
                     Follow playing
                   </button>
                 )}
@@ -308,6 +304,20 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
                 <span>{fmtDur(scrubPct != null ? (scrubPct / 100) * media.duration : position)}</span>
                 <div
                   className={`track${seekPct != null ? " seeking" : ""}${scrubPct != null ? " scrubbing" : ""}`}
+                  role="slider"
+                  aria-label="Seek"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(media.duration)}
+                  aria-valuenow={Math.round(position)}
+                  aria-valuetext={`${fmtDur(position)} of ${fmtDur(media.duration)}`}
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    const step = e.shiftKey ? 30 : 5;
+                    if (e.key === "ArrowRight") { e.preventDefault(); seekTo(Math.min(media.duration, position + step)); }
+                    else if (e.key === "ArrowLeft") { e.preventDefault(); seekTo(Math.max(0, position - step)); }
+                    else if (e.key === "Home") { e.preventDefault(); seekTo(0); }
+                    else if (e.key === "End") { e.preventDefault(); seekTo(media.duration); }
+                  }}
                   onPointerDown={(e) => {
                     scrubRef.current = { x: e.clientX, moved: false };
                     e.currentTarget.setPointerCapture(e.pointerId);
@@ -342,21 +352,21 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
               <button
                 className={`sec lyrics-btn ${s.lyrics ? "on" : ""}`}
                 onClick={() => patch({ lyrics: !s.lyrics })}
-                title={s.lyrics ? "Hide lyrics" : "Show lyrics"}
+                aria-label={s.lyrics ? "Hide lyrics" : "Show lyrics"} title={s.lyrics ? "Hide lyrics" : "Show lyrics"}
                 aria-pressed={s.lyrics}
               >
                 <Icon name="lyrics" size={19} />
               </button>
-              <button className="sec" onClick={() => mediaControl("prev")} title="Previous">
+              <button className="sec" onClick={() => mediaControl("prev")} aria-label="Previous" title="Previous">
                 <Icon name="prev" size={20} />
               </button>
-              <button className="main" onClick={() => mediaControl("toggle")} title={media.playing ? "Pause" : "Play"}>
+              <button className="main" onClick={() => mediaControl("toggle")} aria-label={media.playing ? "Pause" : "Play"} title={media.playing ? "Pause" : "Play"}>
                 <span className={`morph-icon ${media.playing ? "is-b" : "is-a"}`} aria-hidden="true">
                   <span className="morph-a"><Icon name="play" size={20} /></span>
                   <span className="morph-b"><Icon name="pause" size={20} /></span>
                 </span>
               </button>
-              <button className="sec" onClick={() => mediaControl("next")} title="Next">
+              <button className="sec" onClick={() => mediaControl("next")} aria-label="Next" title="Next">
                 <Icon name="next" size={20} />
               </button>
               <VolumeBar />

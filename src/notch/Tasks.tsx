@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
-import { useMinuteClock, ymd } from "../lib/hooks";
-import { uid, useKv, type Todo } from "../lib/store";
+import { fmtHM, fmtTime, useMinuteClock, ymd } from "../lib/hooks";
+import { uid, useKv, useSettings, type Todo } from "../lib/store";
 
 const PAGE = 5;
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -23,6 +23,7 @@ const byWhen = (todayKey: string) => (a: Todo, b: Todo) => {
 
 export function Tasks() {
   const [todos, setTodos] = useKv<Todo[]>("todos", []);
+  const [s] = useSettings();
   const now = useMinuteClock(false);
   const [text, setText] = useState("");
   const [time, setTime] = useState("");
@@ -98,7 +99,7 @@ export function Tasks() {
 
   const row = (t: Todo) => (
     <div key={t.id} className={`item todo-row${t.done ? " is-done" : ""}${restoredId === t.id ? " restored" : ""}${newId === t.id ? " todo-new" : ""}`}>
-      <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggle(t.id)} title={t.done ? "Mark as not done" : "Mark as done"}>
+      <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggle(t.id)} aria-label={t.done ? "Mark as not done" : "Mark as done"} title={t.done ? "Mark as not done" : "Mark as done"}>
         <span className="todo-tick"><Icon name="check" size={12} /></span>
       </button>
       {editId === t.id ? (
@@ -123,18 +124,18 @@ export function Tasks() {
           {Number(t.date.slice(8, 10))} {MON[Number(t.date.slice(5, 7)) - 1]}
         </span>
       )}
-      {t.time && <span className="faint tnum" style={{ fontSize: 11 }}>{t.time}</span>}
+      {t.time && <span className="faint tnum" style={{ fontSize: 11 }}>{fmtHM(t.time, s.use24h)}</span>}
       {t.remind && !t.done && <Icon name="bell" size={13} className="grad-icon" />}
       <div className="acts">
         {t.date && (
-          <button className={`icon-btn ${t.remind ? "on" : ""}`} onClick={() => toggleRemind(t.id)} title={t.remind ? "Remove reminder" : `Remind me${t.time ? "" : " (09:00)"}`}>
+          <button className={`icon-btn ${t.remind ? "on" : ""}`} onClick={() => toggleRemind(t.id)} aria-label={t.remind ? "Remove reminder" : `Remind me${t.time ? "" : " (09:00)"}`} title={t.remind ? "Remove reminder" : `Remind me${t.time ? "" : " (09:00)"}`}>
             <Icon name="bell" size={13} />
           </button>
         )}
-        <button className="icon-btn" onClick={() => { setEditId(t.id); setDraft(t.text); }} title="Edit">
+        <button className="icon-btn" onClick={() => { setEditId(t.id); setDraft(t.text); }} aria-label="Edit" title="Edit">
           <Icon name="pencil" size={13} />
         </button>
-        <button className="icon-btn" onClick={() => remove(t.id)} title="Delete">
+        <button className="icon-btn" onClick={() => remove(t.id)} aria-label="Delete" title="Delete">
           <Icon name="trash" size={13} />
         </button>
       </div>
@@ -154,7 +155,7 @@ export function Tasks() {
         <span className="todo-clock-icon"><Icon name="clock" size={16} /></span>
         <span className="faint tnum">
           {DOW[now.getDay()]} {now.getDate()} {MON[now.getMonth()]} {now.getFullYear()}{" "}
-          {now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+          {fmtTime(now, s.use24h)}
         </span>
       </div>
       <div className="two todo-cols" style={{ gridTemplateColumns: "190px 1fr" }}>
@@ -164,9 +165,9 @@ export function Tasks() {
             <span className="faint">/{todays.length}</span>
           </div>
           <div className="todo-count-label">Task Done Today</div>
-          <div className="todo-filter" role="tablist">
+          <div className="todo-filter" role="group" aria-label="Filter tasks">
             {(["all", "active", "done"] as const).map((f) => (
-              <button key={f} className={filter === f ? "on" : ""} onClick={() => { setFilter(f); setPage(0); }}>
+              <button key={f} className={filter === f ? "on" : ""} aria-pressed={filter === f} onClick={() => { setFilter(f); setPage(0); }}>
                 {f === "all" ? "All" : f === "active" ? "Active" : "Done"}
               </button>
             ))}
@@ -185,7 +186,7 @@ export function Tasks() {
               <input
                 ref={inputRef}
                 className="field grow"
-                placeholder="Add a to-do and press Enter"
+                aria-label="New task" placeholder="Add a to-do and press Enter"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
@@ -193,11 +194,11 @@ export function Tasks() {
                   if (e.key === "Escape") setAdding(false);
                 }}
               />
-              <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} style={{ width: 92 }} title="Time (optional)" />
-              <button className={`icon-btn ${remind ? "on" : ""}`} onClick={() => setRemind(!remind)} title="Remind me">
+              <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} style={{ width: 92 }} title="Time (optional)" aria-label="Time (optional)" />
+              <button className={`icon-btn ${remind ? "on" : ""}`} onClick={() => setRemind(!remind)} aria-label="Remind me" title="Remind me">
                 <Icon name="bell" size={15} />
               </button>
-              <button className="icon-btn" onClick={add} title="Add task">
+              <button className="icon-btn" onClick={add} aria-label="Add task" title="Add task">
                 <Icon name="plus" size={15} />
               </button>
             </div>

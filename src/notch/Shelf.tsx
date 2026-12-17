@@ -101,13 +101,13 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
       </div>
       <div className="row">
         <span className="label"><span key={items.length} className="w-val">{items.length}</span> item{items.length === 1 ? "" : "s"}</span>
-        {msg && <span key={msg} className="faint ellipsis w-val" style={{ fontSize: 12 }}>{msg}</span>}
+        {msg && <span key={msg} role="status" className="faint ellipsis w-val" style={{ fontSize: 12 }}>{msg}</span>}
         <div className="grow" />
-        <button className="glass-btn" onClick={() => invoke("shelf_add_files")} title="Add files to the Shelf">
+        <button className="glass-btn" onClick={() => void invoke("shelf_add_files").catch((e) => say(String(e)))} aria-label="Add files to the Shelf" title="Add files to the Shelf">
           <Icon name="plus" size={14} /> Add files
         </button>
         {items.length > 0 && (
-          <button className="glass-btn ghost" onClick={clearAll} title="Clear the Shelf">Clear</button>
+          <button className="glass-btn ghost" onClick={clearAll} aria-label="Clear the Shelf" title="Clear the Shelf">Clear</button>
         )}
       </div>
       {items.length === 0 ? (
@@ -141,16 +141,16 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
                   <div className="shelf-name ellipsis">{displayName(it.name)}</div>
                   {gone && <div className="shelf-gone">Moved or deleted</div>}
                   <div className="shelf-acts">
-                    <button className="icon-btn" disabled={gone} onClick={() => invoke("open_path", { path: it.path })} title="Open">
+                    <button className="icon-btn" disabled={gone} onClick={() => void invoke("open_path", { path: it.path }).catch((e) => say(String(e)))} title="Open" aria-label={`Open ${displayName(it.name)}`}>
                       <Icon name="open" size={13} />
                     </button>
-                    <button className="icon-btn" disabled={gone} onClick={() => invoke("reveal_path", { path: it.path })} title="Show in Explorer">
+                    <button className="icon-btn" disabled={gone} onClick={() => void invoke("reveal_path", { path: it.path }).catch((e) => say(String(e)))} title="Show in Explorer" aria-label={`Show ${displayName(it.name)} in Explorer`}>
                       <Icon name="folder" size={13} />
                     </button>
-                    <button className="icon-btn" disabled={gone} onClick={() => copy([it.path])} title="Copy file">
+                    <button className="icon-btn" disabled={gone} onClick={() => copy([it.path])} title="Copy file" aria-label={`Copy ${displayName(it.name)}`}>
                       <Icon name="copy" size={13} />
                     </button>
-                    <button className="icon-btn" onClick={() => removeItem(it)} title="Remove from Shelf">
+                    <button className="icon-btn" onClick={() => removeItem(it)} title="Remove from Shelf" aria-label={`Remove ${displayName(it.name)} from Shelf`}>
                       <Icon name="x" size={13} />
                     </button>
                   </div>
@@ -160,13 +160,13 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
           </div>
           {pages > 1 && (
             <div className="shelf-pager">
-              <button className="icon-btn" disabled={cur === 0} onClick={() => { setPageDir(-1); setPage(cur - 1); }} title="Previous page">
+              <button className="icon-btn" disabled={cur === 0} onClick={() => { setPageDir(-1); setPage(cur - 1); }} aria-label="Previous page" title="Previous page">
                 <Icon name="chevL" size={14} />
               </button>
               {Array.from({ length: pages }, (_, i) => (
-                <button key={i} className={`todo-dot${i === cur ? " on" : ""}`} onClick={() => { setPageDir(i > cur ? 1 : -1); setPage(i); }} title={`Page ${i + 1}`} />
+                <button key={i} className={`todo-dot${i === cur ? " on" : ""}`} onClick={() => { setPageDir(i > cur ? 1 : -1); setPage(i); }} aria-label={`Page ${i + 1}`} title={`Page ${i + 1}`} />
               ))}
-              <button className="icon-btn" disabled={cur >= pages - 1} onClick={() => { setPageDir(1); setPage(cur + 1); }} title="Next page">
+              <button className="icon-btn" disabled={cur >= pages - 1} onClick={() => { setPageDir(1); setPage(cur + 1); }} aria-label="Next page" title="Next page">
                 <Icon name="chevR" size={14} />
               </button>
             </div>

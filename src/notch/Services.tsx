@@ -91,6 +91,7 @@ export function Services() {
           await invoke("alarm_ring", {
             info: { kind: "focus", title: "Focus session done", body: `${body} Session ${sessions} today.` },
             pauseMusic: s.alarmPauseMusic,
+            fullscreen: s.alarmFullscreen,
           });
         } else {
           await notify("Focus session done", body, "focus", "timer");
@@ -101,7 +102,7 @@ export function Services() {
       }
     }, Math.max(0, ms));
     return () => clearTimeout(id);
-  }, [focus.endsAt, focus.mode, s.focusMinutes, s.breakMinutes]);
+  }, [focus.endsAt, focus.mode, s.focusMinutes, s.breakMinutes, s.focusAlarm, s.alarmPauseMusic, s.alarmFullscreen]);
 
   // Calendar: alert 10 minutes before timed events.
   useEffect(() => {

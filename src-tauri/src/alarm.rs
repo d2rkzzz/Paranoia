@@ -1,6 +1,10 @@
-// Full-screen alarm (used when a focus session ends): a topmost window on the
-// monitor under the cursor, a looping chime played by Windows, and the music
-// paused while it rings and resumed afterwards.
+// Alarm (used when a focus session ends): a topmost window on the monitor
+// under the cursor -- full-screen by default, or a small dismissible window
+// when the user turned that off -- a looping chime played by Windows, and
+// the music paused while it rings and resumed afterwards. Every way out
+// (Stop, +5 min, the 5-minute safety net) goes through dismiss(), so the
+// window always closes and paused music always resumes.
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 
@@ -11,7 +15,11 @@ use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_LOOP, SND_MEMORY, 
 
 use crate::media::{Cmd, MediaCtl};
 
-#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AlarmInfo {
     pub kind: String,
@@ -21,7 +29,21 @@ pub struct AlarmInfo {
     pub at: u64,
     #[serde(default)]
     pub paused_music: bool,
+    #[serde(default = "default_true")]
+    pub fullscreen: bool,
+    /// Ring generation: tells a re-ring apart from the ring it replaced,
+    /// even inside the same millisecond.
+    #[serde(default)]
+    pub seq: u64,
 }
+
+impl Default for AlarmInfo {
+    fn default() -> Self {
+        Self { kind: String::new(), title: String::new(), body: String::new(), at: 0, paused_music: false, fullscreen: true, seq: 0 }
+    }
+}
+
+static SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 pub struct AlarmState(pub Mutex<Option<AlarmInfo>>);
@@ -95,15 +117,29 @@ fn send_media(app: &AppHandle, cmd: Cmd) {
     };
 }
 
-/// Show the alarm. `pause_music` pauses whatever is playing until the alarm is dismissed.
-pub fn ring(app: &AppHandle, mut info: AlarmInfo, pause_music: bool) {
+/// Show the alarm. `pause_music` pauses whatever is playing until the alarm
+/// is dismissed; `fullscreen` picks the full-screen screen vs a small
+/// top-center window that still rings and dismisses the same way.
+pub fn ring(app: &AppHandle, mut info: AlarmInfo, pause_music: bool, fullscreen: bool) {
     let playing = app.state::<MediaCtl>().last.lock().map(|m| m.has && m.playing).unwrap_or(false);
-    info.paused_music = pause_music && playing;
+    // Re-ring while an alarm is up: the music may already be paused by the
+    // previous ring (so `playing` reads false), and that resume duty must
+    // carry over or dismissing would leave the music paused forever.
+    let was_paused_by_us = app
+        .state::<AlarmState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|s| s.as_ref().map(|i| i.paused_music))
+        .unwrap_or(false);
+    info.paused_music = was_paused_by_us || (pause_music && playing);
+    info.fullscreen = fullscreen;
+    info.seq = SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     info.at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    if info.paused_music {
+    if pause_music && playing && !was_paused_by_us {
         send_media(app, Cmd::Pause);
     }
     if let Ok(mut s) = app.state::<AlarmState>().0.lock() {
@@ -111,14 +147,15 @@ pub fn ring(app: &AppHandle, mut info: AlarmInfo, pause_music: bool) {
     }
     sound(true);
 
-    // Safety net: never ring for more than 5 minutes, even if the page fails to load.
-    let at = info.at;
+    // Safety net: never ring for more than 5 minutes, even if the page fails
+    // to load. Same dismiss as Stop: chime off, window closed, music resumed.
+    let seq = info.seq;
     let app2 = app.clone();
     thread::spawn(move || {
         thread::sleep(std::time::Duration::from_secs(300));
-        let same = app2.state::<AlarmState>().0.lock().ok().and_then(|s| s.as_ref().map(|i| i.at)) == Some(at);
+        let same = app2.state::<AlarmState>().0.lock().ok().and_then(|s| s.as_ref().map(|i| i.seq)) == Some(seq);
         if same {
-            sound(false);
+            dismiss(&app2);
         }
     });
 
@@ -139,7 +176,12 @@ pub fn ring(app: &AppHandle, mut info: AlarmInfo, pause_music: bool) {
                 .build()
             {
                 Ok(w) => w,
-                Err(_) => return,
+                Err(_) => {
+                    // No window to dismiss from: do not leave the chime
+                    // ringing or the music paused with no way out.
+                    dismiss(&app);
+                    return;
+                }
             },
         };
         let mon = app
@@ -148,8 +190,19 @@ pub fn ring(app: &AppHandle, mut info: AlarmInfo, pause_music: bool) {
             .and_then(|p| win.monitor_from_point(p.x, p.y).ok().flatten())
             .or_else(|| win.primary_monitor().ok().flatten());
         if let Some(m) = mon {
-            let _ = win.set_position(PhysicalPosition::new(m.position().x, m.position().y));
-            let _ = win.set_size(PhysicalSize::new(m.size().width, m.size().height));
+            let (mx, my) = (m.position().x, m.position().y);
+            let (mw, mh) = (m.size().width as i32, m.size().height as i32);
+            if fullscreen {
+                let _ = win.set_position(PhysicalPosition::new(mx, my));
+                let _ = win.set_size(PhysicalSize::new(mw as u32, mh as u32));
+            } else {
+                // Small window, top-center of the same monitor.
+                let sf = win.scale_factor().unwrap_or(1.0);
+                let w = ((560.0 * sf) as i32).min(mw - 32).max(280);
+                let h = ((430.0 * sf) as i32).min(mh - 32).max(280);
+                let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
+                let _ = win.set_position(PhysicalPosition::new(mx + (mw - w) / 2, my + (24.0 * sf) as i32));
+            }
         }
         let _ = win.show();
         let _ = win.set_always_on_top(true);
@@ -159,8 +212,8 @@ pub fn ring(app: &AppHandle, mut info: AlarmInfo, pause_music: bool) {
 }
 
 #[tauri::command]
-pub fn alarm_ring(app: AppHandle, info: AlarmInfo, pause_music: bool) {
-    ring(&app, info, pause_music);
+pub fn alarm_ring(app: AppHandle, info: AlarmInfo, pause_music: bool, fullscreen: bool) {
+    ring(&app, info, pause_music, fullscreen);
 }
 
 #[tauri::command]
@@ -174,15 +227,20 @@ pub fn alarm_silence() {
     sound(false);
 }
 
-/// Dismiss: stop the chime, hide the window, and resume music we paused.
-#[tauri::command]
-pub fn alarm_stop(app: AppHandle) {
+/// The one way out: stop the chime, hide the window, and resume music we
+/// paused. Stop, +5 min and the safety net all land here.
+fn dismiss(app: &AppHandle) {
     sound(false);
     let info = app.state::<AlarmState>().0.lock().ok().and_then(|mut s| s.take());
     if info.map(|i| i.paused_music).unwrap_or(false) {
-        send_media(&app, Cmd::Play);
+        send_media(app, Cmd::Play);
     }
     if let Some(w) = app.get_webview_window("alarm") {
         let _ = w.hide();
     }
+}
+
+#[tauri::command]
+pub fn alarm_stop(app: AppHandle) {
+    dismiss(&app);
 }

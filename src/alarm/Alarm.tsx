@@ -7,7 +7,7 @@ import { useEvent, useNow } from "../lib/hooks";
 import { useSettings } from "../lib/store";
 import { Icon } from "../ui/Icon";
 
-type Info = { kind: string; title: string; body: string; at: number; pausedMusic: boolean };
+type Info = { kind: string; title: string; body: string; at: number; pausedMusic: boolean; fullscreen?: boolean };
 
 const SNOOZE_MIN = 5;
 const SILENCE_AFTER = 5 * 60_000;
@@ -21,6 +21,7 @@ export function Alarm() {
   const [info, setInfo] = useState<Info | null>(null);
   const [busy, setBusy] = useState(false);
   const [silent, setSilent] = useState(false);
+  const [err, setErr] = useState("");
   const now = useNow(1000);
   const rootRef = useRef<HTMLDivElement>(null);
   const shownAt = useRef(0);
@@ -30,11 +31,12 @@ export function Alarm() {
     shownAt.current = Date.now();
     setBusy(false);
     setSilent(false);
+    setErr("");
     // Focus the screen, not the Stop button, so a typed space cannot press it.
     setTimeout(() => rootRef.current?.focus(), 60);
   };
   useEffect(() => {
-    invoke<Info | null>("alarm_info").then(load);
+    invoke<Info | null>("alarm_info").then(load).catch(() => setErr("Could not load the alarm. Press Stop to dismiss it."));
   }, []);
   useEvent<Info>("alarm-ring", load);
 
@@ -43,25 +45,40 @@ export function Alarm() {
     if (!info || silent) return;
     const left = SILENCE_AFTER - (Date.now() - info.at);
     const id = setTimeout(() => {
-      setSilent(true);
-      void invoke("alarm_silence");
+      void invoke("alarm_silence").then(() => setSilent(true)).catch(() => {});
     }, Math.max(0, left));
     return () => clearTimeout(id);
   }, [info, silent]);
 
   const early = (ms: number) => Date.now() - shownAt.current < ms;
+  // Busy always resets: a failed dismiss must leave Stop pressable again,
+  // never a dead screen with disabled buttons.
   const stop = async () => {
     if (busy || early(GRACE_CLICK)) return;
     setBusy(true);
-    await invoke("alarm_stop");
-    setInfo(null);
+    setErr("");
+    try {
+      await invoke("alarm_stop");
+      setInfo(null);
+    } catch {
+      setErr("Could not dismiss the alarm. Try Stop again.");
+    } finally {
+      setBusy(false);
+    }
   };
   const snooze = async () => {
     if (busy || early(GRACE_CLICK)) return;
     setBusy(true);
-    await focusAction("extend", SNOOZE_MIN, 0);
-    await invoke("alarm_stop");
-    setInfo(null);
+    setErr("");
+    try {
+      await focusAction("extend", SNOOZE_MIN, 0);
+      await invoke("alarm_stop");
+      setInfo(null);
+    } catch {
+      setErr(`Could not add ${SNOOZE_MIN} minutes. Try again, or press Stop.`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -87,8 +104,9 @@ export function Alarm() {
   const ampm = s.use24h ? "" : now.getHours() < 12 ? "AM" : "PM";
   const date = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
+  const compact = info ? info.fullscreen === false : !s.alarmFullscreen;
   return (
-    <div ref={rootRef} tabIndex={-1} className={`alarm ${info ? "ringing" : ""}`} style={{ outline: "none" }}>
+    <div ref={rootRef} tabIndex={-1} role="alertdialog" aria-label={info?.title ?? "Alarm"} className={`alarm ${info ? "ringing" : ""} ${compact ? "compact" : ""}`} style={{ outline: "none" }}>
       <div className="alarm-glow" />
       <div className="alarm-top">
         <span className="alarm-chip">
@@ -111,6 +129,7 @@ export function Alarm() {
         <h1>{info?.title ?? "Alarm"}</h1>
         {info?.body && <p>{info.body}</p>}
         {info?.pausedMusic && <p className="alarm-note">Your music is paused and starts again when you dismiss this.</p>}
+        {err && <p className="alarm-note" role="alert" style={{ color: "var(--bad)" }}>{err}</p>}
       </div>
 
       <div className="alarm-actions">

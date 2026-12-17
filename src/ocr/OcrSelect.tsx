@@ -22,8 +22,19 @@ export function OcrSelect() {
     setB(null);
     setBusy(false);
     setErr("");
-    const data = await invoke<string | null>("ocr_image");
-    setImg(data);
+    try {
+      const data = await invoke<string | null>("ocr_image");
+      if (!data) throw new Error("no snapshot");
+      setImg(data);
+    } catch {
+      // No snapshot: show the error with a way out instead of a black
+      // screen (or a hidden window that looks like nothing happened).
+      setImg(null);
+      setErr("OCR could not capture the screen.");
+      const w = getCurrentWindow();
+      await w.show().catch(() => {});
+      await w.setFocus().catch(() => {});
+    }
   };
   useEffect(() => {
     load();
@@ -32,7 +43,8 @@ export function OcrSelect() {
 
   const cancel = () => {
     setImg(null);
-    invoke("ocr_cancel");
+    setErr("");
+    void invoke("ocr_cancel").catch(() => void getCurrentWindow().hide().catch(() => {}));
   };
 
   useEffect(() => {
@@ -78,6 +90,11 @@ export function OcrSelect() {
           ref={imgRef}
           src={img}
           alt=""
+          onError={() => {
+            setImg(null);
+            setErr("OCR could not show the snapshot.");
+            void getCurrentWindow().show().catch(() => {});
+          }}
           onLoad={async () => {
             const w = getCurrentWindow();
             await w.show();
@@ -88,7 +105,12 @@ export function OcrSelect() {
       {rect ? <div className="ocr-sel" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} /> : <div className="ocr-dim" />}
       <div className="ocr-hint">
         <Icon name="scan" size={15} />
-        {busy ? "Reading text…" : err ? <span className="error">{err}</span> : "Drag around the text to copy it · Esc to cancel"}
+        {busy ? "Reading text…" : err ? <span className="error" role="alert">{err} Drag to try again, or Esc to cancel.</span> : "Drag around the text to copy it · Esc to cancel"}
+        {err && !busy && (
+          <button className="btn sm" onClick={cancel}>
+            Cancel
+          </button>
+        )}
       </div>
     </div>
   );

@@ -3,9 +3,9 @@ import { useState } from "react";
 import iconUrl from "../../assets/icon.svg";
 import { Icon } from "../ui/Icon";
 
-const open = (url: string) => void invoke("open_url", { url });
+const open = (url: string) => void invoke("open_url", { url }).catch(() => {});
 
-function Row({ label, value, onClick, badge }: { label: string; value: string; onClick?: () => void; badge?: string }) {
+function Row({ label, value, onClick, badge, expanded }: { label: string; value: string; onClick?: () => void; badge?: string; expanded?: boolean }) {
   const inner = (
     <>
       <span className="grow">{label}</span>
@@ -15,7 +15,7 @@ function Row({ label, value, onClick, badge }: { label: string; value: string; o
     </>
   );
   return onClick ? (
-    <button className="item about-row" onClick={onClick}>{inner}</button>
+    <button className="item about-row" onClick={onClick} aria-expanded={expanded}>{inner}</button>
   ) : (
     <div className="item about-row">{inner}</div>
   );
@@ -44,7 +44,7 @@ export function About() {
 
       <h2>Info</h2>
       <div className="list">
-        <Row label="What's new in 0.2.0" value="" badge="New" onClick={() => setWhatsNew((v) => !v)} />
+        <Row label="What's new in 0.2.0" value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
             Microinteractions everywhere, optional Windows notifications in the pill,

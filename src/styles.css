@@ -545,7 +545,11 @@ button:active { transform: scale(0.96); }
 @keyframes eq { 0%,100% { height: 6px; } 50% { height: 27px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+  /* The logo keyframes end at opacity 0 (fade-out); collapsed to 0.01ms
+     with fill both, that final frame would hide the eyes for the whole
+     slot. Static open eyes instead, same as Reduce GPU. */
+  .idle-eyes, .idle-eye, .idle-pupil, .idle-bg { animation: none !important; }
 }
 
 /* ------------------------------------------------ idle audit + sessions */
@@ -1267,33 +1271,62 @@ html[data-reduce-gpu="1"] .idle-eye,
 html[data-reduce-gpu="1"] .idle-pupil,
 html[data-reduce-gpu="1"] .idle-bg { animation: none; }
 
-/* Expand/collapse: fixed-size layers, no stretch/overlap flash frame.
-   The pill layer is locked to the exact pill size (--pill-w/h from
-   Notch.tsx) and centered at the top, so it can never spread across the
-   resizing island: height:100%/full-width made the cover and bars fly to
-   the panel's corners on close while the island was still shrinking --
-   the one-frame stretched ghost. Its own width/height transition matches
-   the island's, so pill-size changes (media, lyrics, overlays) stay in
-   sync. On close the pill fades back in late, once the island is nearly
-   pill-sized again; on open it leaves immediately. The panel keeps its
-   full 680x440 layout and grows from the top center on the same spring
-   and duration as the island, fading in with the resize instead of
-   after it; exit is faster than entrance. All transitions, so reversing
-   mid-flight retargets from the current frame. */
+/* Expand/collapse: ONE morph. The island is the only surface that resizes
+   (width/height spring, clipped by its own overflow). Inside it, the pill
+   row and the panel keep their final layout sizes the whole time -- no
+   layer is ever scaled, so no frame is stretched, and the panel is
+   revealed by the growing clip instead of growing itself. The two layers
+   never share a visible frame: opening fades the pill out first (70ms),
+   then the panel in; closing fades the panel out first (90ms) and the
+   pill back in late, once the island is nearly pill-sized, so there is
+   no pill ghost floating over the panel and no double frame. Everything
+   is a transition, so reversing mid-flight retargets from the current
+   frame (interruptible). */
 .pill {
-  inset: auto; top: 0; left: 50%; transform: translateX(-50%);
+  inset: 0; width: auto; height: auto; padding: 0; gap: 0;
+  display: flex; justify-content: center; align-items: flex-start;
+  visibility: visible;
+  transition: opacity 0.18s var(--ease) 0.24s, visibility 0s 0.24s;
+}
+.island.open .pill {
+  opacity: 0; pointer-events: none; visibility: hidden;
+  transition: opacity 0.07s var(--ease), visibility 0s 0.08s;
+}
+/* Fixed pill layout: cover/title/bars keep their places while the island
+   morphs around them. Its own size transition matches the island's, so
+   pill-size changes (media, lyrics, overlays, mini) stay in sync. */
+.pill-row {
+  position: relative; flex: none;
   width: var(--pill-w, 186px); height: var(--pill-h, 32px);
-  transition: width 0.45s var(--ease-spring), height 0.45s var(--ease-spring),
-    opacity 0.16s var(--ease) 0.16s;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 12px; gap: 10px;
+  transition: width 0.45s var(--ease-spring), height 0.45s var(--ease-spring);
 }
-.island.open .pill { transition: width 0.45s var(--ease-spring), height 0.45s var(--ease-spring), opacity 0.08s var(--ease), visibility 0s 0.09s; visibility: hidden; }
+.island.mini .pill-row { justify-content: center; padding: 0; gap: 0; }
 .panel {
-  inset: auto; top: 0; left: calc(50% - 340px); width: 680px; height: 440px;
-  visibility: hidden; transform-origin: top center;
-  transform: translateY(10px) scale(0.97);
-  transition: opacity 0.14s var(--ease), transform 0.3s var(--ease), visibility 0s 0.15s;
+  inset: 0; width: auto; height: auto; padding: 0;
+  display: block; visibility: hidden; opacity: 0; transform: none;
+  transition: opacity 0.09s var(--ease), visibility 0s 0.1s;
 }
-.island.open .panel { visibility: visible; transform: none; transition: opacity 0.26s var(--ease) 0.05s, transform 0.45s var(--ease-spring), visibility 0s; }
+.island.open .panel {
+  visibility: visible; opacity: 1; transform: none;
+  transition: opacity 0.22s var(--ease) 0.08s, visibility 0s;
+}
+/* Final panel layout from the first frame; the island clip reveals it.
+   Centered by offset, not margin:auto -- auto margins collapse to 0 when
+   the inner is wider than the still-growing island, anchoring it left. */
+.panel-inner {
+  width: 680px; height: 440px; margin-left: calc(50% - 340px);
+  display: flex; flex-direction: column;
+}
+.island.s-classic .panel { padding-top: 0; }
+.island.s-classic .panel-inner { padding-top: 6px; }
+/* Peek must not change the morph's timing mid-flight. */
+.island.peek {
+  transition: opacity 0.14s ease-out, width 0.45s var(--ease-spring),
+    height 0.45s var(--ease-spring), border-radius 0.4s var(--ease-spring),
+    top 0.35s var(--ease-spring), transform 0.3s var(--ease-spring);
+}
 
 /* ------------------------------------------------ microinteractions */
 /* Reel-inspired, same look: press, sliding tab, icon morph, interruptible
@@ -1870,3 +1903,52 @@ html[data-reduce-gpu="1"] .ly-skel-row span { animation: none; }
 .ov-bt-ring-num { font-size: 11px; font-weight: 700; line-height: 1; }
 .ov-bt-ring-num small { font-size: 7px; font-weight: 600; color: var(--dim); margin-left: 0.5px; }
 html[data-reduce-gpu="1"] .ov-bt-ring-fill { animation: none; }
+
+/* ------------------------------------------------ batch 2: keyboard/AT + failures */
+/* Hover-only actions also appear when keyboard focus lands inside. */
+.item:focus-within .acts,
+.cal-notes .item:focus-within .acts { opacity: 1; transform: none; }
+.widget:focus-within .w-swap { opacity: 1; }
+.shelf-tile:focus-within .shelf-acts { opacity: 1; transform: none; }
+.todo-row:focus-within .acts, .clip-item:focus-within .acts { transform: none; }
+
+/* Clipboard copy area is a real button; pin/delete stay siblings. */
+.clip-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
+  font: inherit; color: inherit; text-align: left;
+}
+.clip-item { cursor: default; }
+
+/* Custom-font row: select + remove are sibling buttons. */
+.wopt-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  background: none; border: 0; padding: 0; cursor: pointer;
+  font: inherit; color: inherit; text-align: left;
+}
+
+/* Lyric seek lines are buttons now; keep the lyric look. */
+button.ly {
+  background: none; border: 0; padding: 0; margin: 0; width: 100%;
+  font: inherit; text-align: center; cursor: pointer;
+}
+.track:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent); outline-offset: 3px; border-radius: 4px; }
+
+/* Error boundary fallback: visible, with a way back. */
+.crash {
+  min-height: 100vh; display: flex; flex-direction: column; gap: 12px;
+  align-items: center; justify-content: center; text-align: center;
+  padding: 24px; color: var(--text); background: var(--bg, #0c0b12);
+  font-size: 14px;
+}
+
+/* Compact (non-fullscreen) alarm: same screen, small-window sizes. */
+.alarm.compact { padding: 18px 22px 20px; border-radius: 18px; }
+.alarm.compact .alarm-clock { font-size: 64px; }
+.alarm.compact .alarm-date { font-size: 14px; }
+.alarm.compact .alarm-msg { margin-bottom: 14px; }
+.alarm.compact .alarm-msg h1 { font-size: 22px; margin-top: 8px; }
+.alarm.compact .alarm-msg p { font-size: 14px; }
+.alarm.compact .alarm-bell { width: 48px; height: 48px; }
+.alarm.compact .alarm-actions { width: 100%; }
+.alarm.compact .alarm-actions button { height: 52px; font-size: 17px; border-radius: 16px; }

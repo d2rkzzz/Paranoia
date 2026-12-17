@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { Icon } from "../ui/Icon";
-import { useEvent, useNow } from "../lib/hooks";
+import { useEvent, useHotkeys, useNow } from "../lib/hooks";
 import { focusAction, focusRemaining, useFocus, useWater } from "../lib/data";
 import { useSettings } from "../lib/store";
 import { fmtClock } from "../widgets/Widgets";
@@ -12,10 +12,12 @@ export function Tools() {
   const [water, addWater] = useWater();
   const [ocr, setOcr] = useState<string>(() => localStorage.getItem("last-ocr") ?? "");
   const [copied, setCopied] = useState(false);
+  const [copyErr, setCopyErr] = useState(false);
+  const { keys } = useHotkeys();
   useNow(500);
-  useEvent<string>("ocr-result", (t) => {
-    setOcr(t);
-    localStorage.setItem("last-ocr", t);
+  useEvent<{ text: string; copied: boolean }>("ocr-result", ({ text }) => {
+    setOcr(text);
+    localStorage.setItem("last-ocr", text);
   });
 
   const total = f.mode !== "idle" && f.total ? f.total : (f.mode === "break" ? s.breakMinutes : s.focusMinutes) * 60_000;
@@ -75,7 +77,7 @@ export function Tools() {
           <span key={water} className="w-val">{water * s.waterGlassMl}</span> ml of {s.waterGoal * s.waterGlassMl} ml
         </div>
         <div className="row" style={{ justifyContent: "center", marginTop: "auto" }}>
-          <button className="btn sm" onClick={() => addWater(-1)}>−</button>
+          <button className="btn sm" onClick={() => addWater(-1)} aria-label="Remove a glass">−</button>
           <button className="btn sm primary" onClick={() => addWater(1)}><Icon name="drop" size={12} /> Add glass</button>
         </div>
       </div>
@@ -83,15 +85,15 @@ export function Tools() {
       <div className="card col tool-card">
         <div className="label">Smart OCR</div>
         <div className="faint" style={{ fontSize: 12, lineHeight: 1.5 }}>
-          Drag a box around any text on screen. It is read offline by Windows and copied. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>
+          Drag a box around any text on screen. It is read offline by Windows and copied. <kbd>{keys.ocr || "Tray > Smart OCR"}</kbd>
         </div>
-        <button className="btn primary sm" onClick={() => invoke("ocr_start")}>
+        <button className="btn primary sm" onClick={() => void invoke("ocr_start").catch(() => setCopyErr(true))}>
           <Icon name="scan" size={13} /> Capture text
         </button>
         {ocr && (
           <>
             <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 4, background: "#0e0e14", padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
-            <button className="btn sm" onClick={() => { void invoke("copy_text", { text: ocr, record: false }); setCopied(true); setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied)} className="w-val">{copied ? "Copied" : "Copy again"}</span></button>
+            <button className="btn sm" onClick={async () => { try { await invoke("copy_text", { text: ocr, record: false }); setCopied(true); setCopyErr(false); } catch { setCopyErr(true); } setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied) + String(copyErr)} className="w-val">{copied ? "Copied" : copyErr ? "Copy failed" : "Copy again"}</span></button>
           </>
         )}
       </div>

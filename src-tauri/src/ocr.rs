@@ -96,13 +96,29 @@ fn encode_png(w: u32, h: u32, bgra: &[u8]) -> Option<String> {
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out)))
 }
 
+/// OCR could not start: say so in the notch instead of doing nothing
+/// (or leaving a black selection screen up).
+fn fail(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window("ocr") {
+        let _ = w.hide();
+    }
+    let _ = app.emit_to(
+        "notch",
+        "overlay",
+        serde_json::json!({ "kind": "note", "value": 0, "on": true, "label": label, "icon": "scan" }),
+    );
+}
+
 /// Start an OCR selection (hotkey, tray or the notch button).
 pub fn begin(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         // Let the notch collapse first so it is not in the way of the snapshot.
         thread::sleep(std::time::Duration::from_millis(120));
-        let Some(cap) = capture_monitor_at_cursor() else { return };
+        let Some(cap) = capture_monitor_at_cursor() else {
+            fail(&app, "OCR could not capture the screen");
+            return;
+        };
         let rect = cap.rect;
         if let Ok(mut s) = app.state::<OcrState>().0.lock() {
             *s = Some(cap);
@@ -120,7 +136,10 @@ pub fn begin(app: &AppHandle) {
                 .build()
             {
                 Ok(w) => w,
-                Err(_) => return,
+                Err(_) => {
+                    fail(&app, "OCR could not open");
+                    return;
+                }
             },
         };
         let _ = win.set_position(PhysicalPosition::new(rect.left, rect.top));
@@ -228,6 +247,7 @@ pub async fn ocr_recognize(app: AppHandle, x: f64, y: f64, w: f64, h: f64, lang:
     if let Some(wn) = app.get_webview_window("ocr") {
         let _ = wn.hide();
     }
+    let mut copied = false;
     if !text.trim().is_empty() {
         if let Ok(mut cb) = arboard::Clipboard::new() {
             // OCR text (often read off private screens) is never recorded
@@ -235,11 +255,12 @@ pub async fn ocr_recognize(app: AppHandle, x: f64, y: f64, w: f64, h: f64, lang:
             crate::clip::suppress_next(&app);
             if cb.set_text(text.clone()).is_ok() {
                 crate::clip::mark_own(&app);
+                copied = true;
             } else {
                 crate::clip::clear_suppress(&app);
             }
         }
     }
-    let _ = app.emit("ocr-result", text.clone());
+    let _ = app.emit("ocr-result", serde_json::json!({ "text": text.clone(), "copied": copied }));
     Ok(text)
 }

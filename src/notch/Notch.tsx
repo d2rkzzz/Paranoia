@@ -222,12 +222,12 @@ function IdleLogo({ seconds }: { seconds: number }) {
   );
 }
 
-type IdleData = { weather: Weather | null; prayer: { name: string; at: Date } | null };
+type IdleData = { weather: Weather | null; weatherAt: number; prayer: { name: string; at: Date } | null };
 
 /** Weather/prayer for the idle rotation, fetched only while rotation is on
  *  and the item is selected (world.ts caches both). */
 function useIdleData(s: Settings, active: boolean): IdleData {
-  const [data, setData] = useState<IdleData>({ weather: null, prayer: null });
+  const [data, setData] = useState<IdleData>({ weather: null, weatherAt: 0, prayer: null });
   const wantWeather = active && s.idleRotation.items.includes("weather");
   const wantPrayer = active && s.idleRotation.items.includes("prayer");
   const placeKey = `${s.useMyLocation}:${s.place?.lat ?? ""},${s.place?.lon ?? ""}`;
@@ -241,7 +241,13 @@ function useIdleData(s: Settings, active: boolean): IdleData {
         wantWeather ? weather(place, s.tempUnit).catch(() => null) : Promise.resolve(null),
         wantPrayer ? nextPrayer(place, s.prayerMethod, s.prayerSchool).then((r) => r.next).catch(() => null) : Promise.resolve(null),
       ]);
-      if (alive) setData((d) => ({ weather: w ?? d.weather, prayer: pr ?? d.prayer }));
+      // A failed refresh keeps the last reading only while it is fresh;
+      // past 45 minutes it drops out of the rotation instead of lying.
+      if (alive) setData((d) => ({
+        weather: w ?? (Date.now() - d.weatherAt < 45 * 60_000 ? d.weather : null),
+        weatherAt: w ? Date.now() : d.weatherAt,
+        prayer: pr ?? d.prayer,
+      }));
     };
     void load();
     const t = setInterval(load, 10 * 60_000);
@@ -283,7 +289,6 @@ export function Notch() {
   });
   useEvent<boolean>("notch-expanded", (v) => setOpen(v));
   const [peek, setPeek] = useState(false);
-  const [resizing, setResizing] = useState(false);
   useEvent<boolean>("notch-peek", (v) => setPeek(v));
   const visibleTabs = TABS.filter((t) => s.sections[t.id]);
   // Page switching: mouse wheel over the panel header / non-scrollable area,
@@ -327,8 +332,8 @@ export function Notch() {
     // section; a specific section shortcut opens that section even if hidden.
     setTab(want.id === "home" && !s.sections.home ? (visibleTabs[0]?.id ?? "home") : want.id);
   });
-  useEvent<string>("ocr-result", (text) =>
-    showOv({ kind: "ocr", value: 0, on: true, icon: "scan", label: text.trim() ? `Copied ${text.trim().length} characters of text` : "No text found in that area" }, 2600),
+  useEvent<{ text: string; copied: boolean }>("ocr-result", ({ text, copied }) =>
+    showOv({ kind: "ocr", value: 0, on: true, icon: "scan", label: !text.trim() ? "No text found in that area" : copied ? `Copied ${text.trim().length} characters of text` : "Text found, but copying failed. It is in Tools." }, 2600),
   );
   useEffect(() => {
     const f = (e: Event) => { const d = (e as CustomEvent<Omit<Ov, "at">>).detail; showOv(d, d.snoozeTodoId ? 9000 : 4000); };
@@ -540,14 +545,13 @@ export function Notch() {
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
-        className={`island s-${s.notchStyle} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""} ${resizing ? "resizing" : ""}`}
-        onTransitionStart={(e) => (e.propertyName === "width" || e.propertyName === "height") && setResizing(true)}
-        onTransitionEnd={(e) => (e.propertyName === "width" || e.propertyName === "height") && setResizing(false)}
+        className={`island s-${s.notchStyle} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
       >
-        <div className="pill">
+        <div className="pill" aria-hidden={open}>
+          <div className="pill-row">
           {mini ? (
-            media.has && cover ? (
+            media.has && cover && s.coverStyle !== "off" ? (
               <img className={`mini-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" />
             ) : media.playing ? (
               <div className="bars mini-bars">
@@ -637,6 +641,7 @@ export function Notch() {
               <span className="pill-dot" />
             </>
           )}
+          </div>
         </div>
 
         <div
@@ -658,8 +663,26 @@ export function Notch() {
             cycleTab(e.deltaY > 0 ? 1 : -1);
           }}
         >
+         <div className="panel-inner">
           <div className="panel-head">
-            <div className="tabs" ref={tabsRef}>
+            <div
+              className="tabs"
+              ref={tabsRef}
+              role="tablist"
+              aria-label="Sections"
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                e.preventDefault();
+                e.stopPropagation();
+                const dir = e.key === "ArrowRight" ? 1 : -1;
+                const i = visibleTabs.findIndex((x) => x.id === shownTab);
+                const next = visibleTabs[(i + dir + visibleTabs.length) % visibleTabs.length];
+                if (next) {
+                  setTab(next.id);
+                  tabBtnRefs.current.get(next.id)?.focus();
+                }
+              }}
+            >
               <span className="tab-ind" ref={tabIndRef} aria-hidden="true" />
               {visibleTabs.map((t) => (
                 <button
@@ -668,7 +691,10 @@ export function Notch() {
                   className={`tab ${shownTab === t.id ? "on" : ""}`}
                   onClick={() => setTab(t.id)}
                   title={t.name}
-                  aria-pressed={shownTab === t.id}
+                  role="tab"
+                  aria-selected={shownTab === t.id}
+                  aria-label={t.name}
+                  tabIndex={shownTab === t.id ? 0 : -1}
                 >
                   <Icon name={t.icon} size={15} />
                   <span className="t-label">{t.name}</span>
@@ -676,22 +702,22 @@ export function Notch() {
               ))}
             </div>
             <div className="grow" />
-            <button className="icon-btn" title="Ask Paranoia" onClick={() => invoke("ask_open", { mode: "ask" })}>
+            <button className="icon-btn" aria-label="Ask Paranoia" title="Ask Paranoia" onClick={() => invoke("ask_open", { mode: "ask" })}>
               <Icon name="spark" size={16} />
             </button>
             <button
               className={`icon-btn ${s.minimized ? "on" : ""}`}
-              title={s.minimized ? "Un-minimize: back to the normal pill" : "Minimize to a tiny square/circle (hover it to reopen)"}
+              aria-label={s.minimized ? "Un-minimize: back to the normal pill" : "Minimize to a tiny square/circle (hover it to reopen)"} title={s.minimized ? "Un-minimize: back to the normal pill" : "Minimize to a tiny square/circle (hover it to reopen)"}
               onClick={() => patch({ minimized: !s.minimized })}
             >
               <Icon name={s.minimized ? "expand" : "minus"} size={16} />
             </button>
-            <button className="icon-btn" title="Settings" onClick={() => invoke("show_settings", {})}>
+            <button className="icon-btn" aria-label="Settings" title="Settings" onClick={() => invoke("show_settings", {})}>
               <Icon name="gear" size={16} />
             </button>
             <span className="panel-clock tnum">{fmtTime(now, s.use24h)}</span>
           </div>
-          <div className="panel-body">
+          <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
             <div key={shownTab} className="panel-page">
                 {shownTab === "home" && <Home media={media} cover={cover} position={position} />}
                 {shownTab === "calendar" && <Calendar />}
@@ -701,6 +727,7 @@ export function Notch() {
                 {shownTab === "clipboard" && <Clipboard />}
             </div>
           </div>
+         </div>
         </div>
       </div>
     </div>

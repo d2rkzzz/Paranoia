@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { disable as autoOff, enable as autoOn, isEnabled as autoIs } from "@tauri-apps/plugin-autostart";
-import { useEffect, useState } from "react";
+import { Children, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { LANGUAGES, KeySetup } from "../ask/Ask";
 import { testKey } from "../lib/gemini";
@@ -32,13 +32,14 @@ const SECTIONS = [
   { id: "about", name: "About", icon: "info", color: "linear-gradient(180deg,#48484a,#2c2c2e)" },
 ];
 
-function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
   return (
     <button
       className={`switch ${on ? "on" : ""}`}
       onClick={() => onChange(!on)}
       role="switch"
       aria-checked={on}
+      aria-label={label}
       disabled={disabled}
       style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
     />
@@ -46,13 +47,23 @@ function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean
 }
 
 function Opt({ title, desc, children }: { title: string; desc?: React.ReactNode; children?: React.ReactNode }) {
+  // Name the control after its row title so switches/selects/inputs are
+  // never anonymous to assistive tech (existing labels win).
+  const named = Children.map(children, (c) => {
+    if (!isValidElement(c)) return c;
+    const props = c.props as Record<string, unknown>;
+    if (c.type === Toggle && !props.label) return cloneElement(c, { label: title } as Partial<typeof props>);
+    if ((c.type === "select" || c.type === "input") && !props["aria-label"])
+      return cloneElement(c, { "aria-label": title } as Partial<typeof props>);
+    return c;
+  });
   return (
     <div className="set">
       <div className="grow">
         <div>{title}</div>
         {desc && <div>{desc}</div>}
       </div>
-      {children}
+      {named}
     </div>
   );
 }
@@ -130,7 +141,7 @@ function Welcome({ go }: { go: (s: string) => void }) {
       </div>
       <h2>Try it</h2>
       <ul className="steps">
-        <li><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> Ask Paranoia. Press <kbd>Tab</kbd> there to translate.</li>
+        <li><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> Ask Paranoia. Press <kbd>Ctrl+Tab</kbd> there to translate.</li>
         <li>Type <b>240*1.11=</b> or <b>100usd to idr =</b> in Ask for instant answers.</li>
         <li><kbd>{keys.ocr || "Tray > Smart OCR"}</kbd> copy text from anything on screen (offline OCR).</li>
         <li><kbd>{keys.clipboard || "Tray > Clipboard"}</kbd> clipboard history. Drag files onto the notch to keep them on the Shelf.</li>
@@ -145,9 +156,10 @@ function Welcome({ go }: { go: (s: string) => void }) {
 
 function General() {
   const [s, patch] = useSettings();
-  const [auto, setAuto] = useState(false);
+  const [auto, setAuto] = useState<boolean | null>(null);
+  const [autoErr, setAutoErr] = useState("");
   useEffect(() => {
-    autoIs().then(setAuto).catch(() => {});
+    autoIs().then(setAuto).catch(() => setAutoErr("Could not read the Windows startup setting."));
   }, []);
   useEvent<boolean>("autostart-changed", setAuto);
   const { keys } = useHotkeys();
@@ -161,21 +173,27 @@ function General() {
       <p className="lead">Paranoia runs in the tray. Right-click the tray icon for Exit.</p>
       <Opt title="Start with Windows" desc="Open Paranoia quietly when you sign in. On by default from the first install; turn it off here or in the tray and it stays off.">
         <Toggle
-          on={auto}
+          on={auto ?? false}
+          disabled={auto === null}
           onChange={async (v) => {
+            setAutoErr("");
             try {
               if (v) await autoOn();
               else await autoOff();
               const now = await autoIs();
               setAuto(now);
+              if (now !== v) setAutoErr("Windows did not apply that. Try again.");
               // Keep the tray check mark in step.
               void emit("autostart-changed", now);
             } catch {
-              /* ignore */
+              // Re-read the real state; never leave the switch lying.
+              setAutoErr("Could not change the Windows startup setting.");
+              autoIs().then(setAuto).catch(() => setAuto(null));
             }
           }}
         />
       </Opt>
+      {autoErr && <p className="hint" role="alert" style={{ color: "var(--bad)" }}>{autoErr}</p>}
       <Opt title="Hide in full screen" desc="Hide the notch while a game, video or slideshow fills the screen.">
         <Toggle on={s.hideFullscreen} onChange={(v) => patch({ hideFullscreen: v })} />
       </Opt>
@@ -197,7 +215,7 @@ function General() {
         <Toggle on={s.reduceGpu} onChange={(v) => patch({ reduceGpu: v })} />
       </Opt>
       <Opt title="Windows notifications in the notch" desc="New Windows notifications flash in the pill and land in the Calendar list. Windows may ask for access the first time; titles never leave your PC.">
-        <Toggle on={s.winNotifications} onChange={(v) => { patch({ winNotifications: v }); setWinNoteDenied(false); if (v) void invoke<string>("win_notifications_status", { request: true }).then((st) => setWinNoteDenied(st === "denied")).catch(() => {}); }} />
+        <Toggle on={s.winNotifications} onChange={(v) => { patch({ winNotifications: v }); setWinNoteDenied(false); if (v) void invoke<string>("win_notifications_status", { request: true }).then((st) => setWinNoteDenied(st === "denied")).catch(() => setWinNoteDenied(true)); }} />
       </Opt>
       {s.winNotifications && winNoteDenied && (
         <p className="hint">Windows said no. Allow it in Windows Settings &gt; Privacy &amp; security &gt; Notifications, then toggle this off and on.</p>
@@ -239,7 +257,11 @@ function Widgets() {
   const [s, patch] = useSettings();
   const [pending, setPending] = useState<WidgetId[]>([]);
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
-  const loadMonitors = () => void invoke<MonitorInfo[]>("notch_list_monitors").then(setMonitors).catch(() => {});
+  const [monErr, setMonErr] = useState(false);
+  const loadMonitors = () =>
+    void invoke<MonitorInfo[]>("notch_list_monitors")
+      .then((m) => { setMonitors(m); setMonErr(false); })
+      .catch(() => setMonErr(true));
   useEffect(loadMonitors, []);
   const zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
   const [tz, setTz] = useState("");
@@ -257,7 +279,7 @@ function Widgets() {
       <h2>Style</h2>
       <div className="styles">
         {(["classic", "floating", "glass"] as const).map((st) => (
-          <button key={st} className={`style-opt ${s.notchStyle === st ? "on" : ""}`} onClick={() => patch({ notchStyle: st })}>
+          <button key={st} className={`style-opt ${s.notchStyle === st ? "on" : ""}`} aria-pressed={s.notchStyle === st} onClick={() => patch({ notchStyle: st })}>
             <div
               className="style-prev"
               style={
@@ -277,9 +299,11 @@ function Widgets() {
       <Opt
         title="Monitor"
         desc={
-          monitors.length > 1
-            ? "Which screen the notch lives on. If that monitor is unplugged, the notch falls back to the primary screen and returns when you plug it back in."
-            : "Only one monitor detected. Plug in another screen and it will show up here."
+          monErr
+            ? "Could not list monitors. The notch stays where it is; reopen Settings to try again."
+            : monitors.length > 1
+              ? "Which screen the notch lives on. If that monitor is unplugged, the notch falls back to the primary screen and returns when you plug it back in."
+              : "Only one monitor detected. Plug in another screen and it will show up here."
         }
       >
         <select
@@ -399,7 +423,7 @@ function Widgets() {
         {WIDGETS.map((w) => {
           const i = shown.indexOf(w.id);
           return (
-            <button key={w.id} className={`wopt ${i >= 0 ? "on" : ""}`} onClick={() => pick(w.id)}>
+            <button key={w.id} className={`wopt ${i >= 0 ? "on" : ""}`} aria-pressed={i >= 0} onClick={() => pick(w.id)}>
               <Icon name={w.icon} size={16} />
               <span>{w.name}</span>
               {i >= 0 && <span className="num">{i + 1}</span>}
@@ -424,20 +448,20 @@ function Widgets() {
         {s.clocks.map((c) => (
           <div key={c} className="item">
             <span className="grow">{c.replace(/_/g, " ")}</span>
-            <button className="icon-btn" onClick={() => patch({ clocks: s.clocks.filter((x) => x !== c) })}><Icon name="x" size={13} /></button>
+            <button className="icon-btn" aria-label={`Remove ${c.replace(/_/g, " ")}`} title="Remove" onClick={() => patch({ clocks: s.clocks.filter((x) => x !== c) })}><Icon name="x" size={13} /></button>
           </div>
         ))}
       </div>
       <div className="row" style={{ marginTop: 8 }}>
-        <input className="field grow" list="tzs" placeholder="Add a time zone, e.g. Asia/Jakarta" value={tz} onChange={(e) => setTz(e.target.value)} />
+        <input className="field grow" list="tzs" aria-label="Add a time zone" placeholder="Add a time zone, e.g. Asia/Jakarta" value={tz} onChange={(e) => setTz(e.target.value)} />
         <datalist id="tzs">{zones.map((z) => <option key={z} value={z} />)}</datalist>
         <button className="btn" disabled={!zones.includes(tz) || s.clocks.includes(tz)} onClick={() => (patch({ clocks: [...s.clocks, tz] }), setTz(""))}>Add</button>
       </div>
 
       <h2>Countdown</h2>
       <div className="row">
-        <input className="field grow" value={s.countdown.label} onChange={(e) => patch({ countdown: { ...s.countdown, label: e.target.value } })} placeholder="Label" />
-        <input className="field" type="date" style={{ width: 170 }} value={s.countdown.date} onChange={(e) => patch({ countdown: { ...s.countdown, date: e.target.value } })} />
+        <input className="field grow" aria-label="Countdown label" value={s.countdown.label} onChange={(e) => patch({ countdown: { ...s.countdown, label: e.target.value } })} placeholder="Label" />
+        <input className="field" type="date" aria-label="Countdown date" style={{ width: 170 }} value={s.countdown.date} onChange={(e) => patch({ countdown: { ...s.countdown, date: e.target.value } })} />
       </div>
 
       <h2>Focus & water</h2>
@@ -447,8 +471,11 @@ function Widgets() {
       <Opt title="Break length (minutes)">
         <input className="field" type="number" min={1} max={60} style={{ width: 90 }} value={s.breakMinutes} onChange={(e) => patch({ breakMinutes: Math.max(1, +e.target.value || 5) })} />
       </Opt>
-      <Opt title="Alarm when focus ends" desc="A full-screen alarm with a chime, like a phone alarm. Stop starts your break, +5 min keeps you focused a little longer.">
+      <Opt title="Alarm when focus ends" desc="An alarm with a chime, like a phone alarm. Stop starts your break, +5 min keeps you focused a little longer.">
         <Toggle on={s.focusAlarm} onChange={(v) => patch({ focusAlarm: v })} />
+      </Opt>
+      <Opt title="Fullscreen alarm" desc="On: the alarm fills the screen. Off: a small window at the top of the screen that still rings until you press Stop or +5 min.">
+        <Toggle on={s.alarmFullscreen} onChange={(v) => patch({ alarmFullscreen: v })} />
       </Opt>
       <Opt title="Pause music during the alarm" desc="The music starts again when you press Stop or +5 min.">
         <Toggle on={s.alarmPauseMusic} onChange={(v) => patch({ alarmPauseMusic: v })} />
@@ -488,7 +515,7 @@ function MediaPlayer() {
       <h2>Album cover</h2>
       <div className="segmented">
         {covers.map(([id, name]) => (
-          <button key={id} className={`wopt ${s.coverStyle === id ? "on" : ""}`} onClick={() => patch({ coverStyle: id })}>
+          <button key={id} className={`wopt ${s.coverStyle === id ? "on" : ""}`} aria-pressed={s.coverStyle === id} onClick={() => patch({ coverStyle: id })}>
             <Icon name="music" size={16} />
             <span>{name}</span>
           </button>
@@ -519,7 +546,7 @@ function MediaPlayer() {
       <h2>Song title effect</h2>
       <div className="segmented">
         {titles.map(([id, name]) => (
-          <button key={id} className={`wopt ${s.titleEffect === id ? "on" : ""}`} onClick={() => patch({ titleEffect: id })}>
+          <button key={id} className={`wopt ${s.titleEffect === id ? "on" : ""}`} aria-pressed={s.titleEffect === id} onClick={() => patch({ titleEffect: id })}>
             <span className={`title-${id}`}>{name}</span>
           </button>
         ))}
@@ -601,6 +628,7 @@ function hslToHex(h: number, s: number, l: number): string {
 function Appearance() {
   const [s, patch] = useSettings();
   const [fontErr, setFontErr] = useState("");
+  const fontFile = useRef<HTMLInputElement>(null);
   const addFont = async (file: File | undefined) => {
     setFontErr("");
     if (!file) return;
@@ -648,7 +676,7 @@ function Appearance() {
       <h2>Theme</h2>
       <div className="segmented">
         {modes.map(([id, name]) => (
-          <button key={id} className={`wopt ${s.theme.mode === id ? "on" : ""}`} onClick={() => theme({ mode: id })}>
+          <button key={id} className={`wopt ${s.theme.mode === id ? "on" : ""}`} aria-pressed={s.theme.mode === id} onClick={() => theme({ mode: id })}>
             <span>{name}</span>
           </button>
         ))}
@@ -658,7 +686,7 @@ function Appearance() {
           {THEME_PRESETS.map((preset) => (
             <button
               key={preset.id}
-              className={`wopt ${s.theme.preset === preset.id ? "on" : ""}`}
+              className={`wopt ${s.theme.preset === preset.id ? "on" : ""}`} aria-pressed={s.theme.preset === preset.id}
               onClick={() => theme({ mode: "preset", preset: preset.id })}
               style={{ flexDirection: "column", alignItems: "stretch", textAlign: "left" }}
             >
@@ -713,45 +741,48 @@ function Appearance() {
       <h2>Font</h2>
       <div className="wgrid">
         {FONTS.map((f) => (
-          <button key={f.id} className={`wopt ${s.font === f.id ? "on" : ""}`} onClick={() => patch({ font: f.id })} style={{ fontFamily: f.stack }}>
+          <button key={f.id} className={`wopt ${s.font === f.id ? "on" : ""}`} aria-pressed={s.font === f.id} onClick={() => patch({ font: f.id })} style={{ fontFamily: f.stack }}>
             <span>{f.name}</span>
           </button>
         ))}
         {s.customFonts.map((f) => (
-          <button
-            key={f.id}
-            className={`wopt ${s.font === `custom:${f.id}` ? "on" : ""}`}
-            onClick={() => patch({ font: `custom:${f.id}` })}
-            style={{ fontFamily: `"${customFontFamily(f.id)}", "Segoe UI", sans-serif` }}
-            title={f.name}
-          >
-            <span className="ellipsis">{f.name}</span>
-            <span
-              role="button"
+          <div key={f.id} className={`wopt ${s.font === `custom:${f.id}` ? "on" : ""}`} style={{ fontFamily: `"${customFontFamily(f.id)}", "Segoe UI", sans-serif` }}>
+            <button
+              className="wopt-main"
+              aria-pressed={s.font === `custom:${f.id}`}
+              onClick={() => patch({ font: `custom:${f.id}` })}
+              title={f.name}
+            >
+              <span className="ellipsis">{f.name}</span>
+            </button>
+            <button
+              className="icon-btn"
               aria-label={`Remove ${f.name}`}
               title="Remove font"
-              style={{ marginLeft: "auto", opacity: 0.7, padding: "0 2px" }}
-              onClick={(e) => {
-                e.stopPropagation();
+              style={{ marginLeft: "auto", opacity: 0.7 }}
+              onClick={() =>
                 patch({
                   customFonts: s.customFonts.filter((x) => x.id !== f.id),
                   ...(s.font === `custom:${f.id}` ? { font: "segoe" } : {}),
-                });
-              }}
+                })
+              }
             >
               <Icon name="x" size={12} />
-            </span>
-          </button>
+            </button>
+          </div>
         ))}
-        <label className="wopt" style={{ cursor: "pointer" }} title="Add a .ttf, .otf, .woff or .woff2 font (max 3 MB)">
+        <button className="wopt" title="Add a .ttf, .otf, .woff or .woff2 font (max 3 MB)" onClick={() => fontFile.current?.click()}>
           <span>+ Add font</span>
-          <input
-            type="file"
-            accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
-            style={{ display: "none" }}
-            onChange={(e) => { void addFont(e.target.files?.[0]); e.target.value = ""; }}
-          />
-        </label>
+        </button>
+        <input
+          ref={fontFile}
+          type="file"
+          accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+          style={{ display: "none" }}
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(e) => { void addFont(e.target.files?.[0]); e.target.value = ""; }}
+        />
       </div>
       {fontErr && <div className="error" style={{ marginTop: 8 }}>{fontErr}</div>}
       <p className="faint" style={{ fontSize: 12, margin: "8px 0 0" }}>
@@ -833,7 +864,7 @@ function AskSection() {
       )}
       {test.msg && <div style={{ color: test.ok ? "var(--ok)" : test.ok === false ? "var(--bad)" : "var(--dim)", fontSize: 12 }}>{test.msg}</div>}
       <Opt title="Model" desc="gemini-flash-latest always points to Google's current fast model on the free tier.">
-        <input className="field" list="models" style={{ width: 220 }} value={s.geminiModel} onChange={(e) => patch({ geminiModel: e.target.value.trim() })} />
+        <input className="field" list="models" aria-label="Model" style={{ width: 220 }} value={s.geminiModel} onChange={(e) => patch({ geminiModel: e.target.value.trim() })} />
         <datalist id="models">{MODELS.map((m) => <option key={m} value={m} />)}</datalist>
       </Opt>
       <Opt title="Translate into" desc="Default target language. Change it any time in the Translate bar.">
@@ -901,7 +932,7 @@ function Calendar() {
         <li>Paste it below. Keep it private: anyone with the link can read the calendar.</li>
       </ol>
       <div className="row" style={{ marginTop: 12 }}>
-        <input className="field grow" placeholder="webcal://p…-caldav.icloud.com/published/2/…  or  https://calendar.google.com/calendar/ical/…" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <input className="field grow" aria-label="Calendar link" placeholder="webcal://p…-caldav.icloud.com/published/2/…  or  https://calendar.google.com/calendar/ical/…" value={url} onChange={(e) => setUrl(e.target.value)} />
         <button className="btn primary" disabled={!valid} onClick={add}>Connect</button>
       </div>
       {url && !valid && <div className="error" style={{ marginTop: 6 }}>That doesn't look like an iCloud calendar link or a Google Calendar iCal address.</div>}
@@ -969,7 +1000,7 @@ function Prayer() {
       {!s.useMyLocation && (
         <div style={{ padding: "12px 0" }}>
           <div style={{ marginBottom: 6 }}>City {s.place && <span className="faint">· {s.place.name}</span>}</div>
-          <input className="field" placeholder="Search a city…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="field" aria-label="Search a city" placeholder="Search a city…" value={q} onChange={(e) => setQ(e.target.value)} />
           {res.length > 0 && (
             <div className="results">
               {res.map((p) => (
@@ -1018,24 +1049,26 @@ function Prayer() {
 
 function Tools() {
   const [s, patch] = useSettings();
+  const { keys } = useHotkeys();
   const [langs, setLangs] = useState<[string, string][]>([]);
   const [cleared, setCleared] = useState(false);
+  const [clearErr, setClearErr] = useState(false);
   useEffect(() => {
-    invoke<[string, string][]>("ocr_languages").then(setLangs);
+    invoke<[string, string][]>("ocr_languages").then(setLangs).catch(() => setLangs([]));
   }, []);
   return (
     <>
       <h1>Clipboard & OCR</h1>
       <h2>Clipboard history</h2>
-      <p className="lead">Text and images you copy are kept on this PC only, up to the newest 500 items. Pinned items are never trimmed and survive Clear. Open it with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>. Copies marked private by password managers, and OCR text, are never recorded.</p>
+      <p className="lead">Text and images you copy are kept on this PC only, up to the newest 500 items. Pinned items are never trimmed and survive Clear. Open it with <kbd>{keys.clipboard || "Tray > Clipboard"}</kbd>. Copies marked private by password managers, and OCR text, are never recorded.</p>
       <Opt title="Keep clipboard history" desc="Off stops recording new copies. What is already saved stays until you clear it.">
         <Toggle on={s.clipboardHistory} onChange={(v) => patch({ clipboardHistory: v })} />
       </Opt>
-      <button className="btn" onClick={() => invoke("clip_clear").then(() => setCleared(true)).catch((e) => console.error("clipboard clear failed", e))}>
-        <Icon name="trash" size={13} /> {cleared ? "Cleared" : "Clear history (keep pinned)"}
+      <button className="btn" onClick={() => invoke("clip_clear").then(() => { setCleared(true); setClearErr(false); }).catch(() => setClearErr(true))}>
+        <Icon name="trash" size={13} /> {cleared ? "Cleared" : clearErr ? "Clear failed, try again" : "Clear history (keep pinned)"}
       </button>
       <h2>Smart OCR</h2>
-      <p className="lead">Offline text recognition by Windows. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>, drag a box, and the text is copied.</p>
+      <p className="lead">Offline text recognition by Windows. Press <kbd>{keys.ocr || "Tray > Smart OCR"}</kbd>, drag a box, and the text is copied.</p>
       <Opt title="OCR language" desc="Add more in Windows Settings > Time & language > Language (install the language pack with OCR).">
         <select className="field" style={{ width: 240 }} value={s.ocrLang} onChange={(e) => patch({ ocrLang: e.target.value })}>
           <option value="auto">Automatic (my Windows languages)</option>
@@ -1127,7 +1160,7 @@ function Shortcuts() {
       setDupMsg("");
       const shortcuts = { ...SHORTCUT_DEFAULTS, ...s.shortcuts, [action]: combo };
       patch({ shortcuts });
-      void invoke<[string, string][]>("set_shortcuts", { shortcuts }).then(refresh).catch(() => {});
+      void invoke<[string, string][]>("set_shortcuts", { shortcuts }).then(refresh).catch(() => setDupMsg("Could not register that shortcut. Try a different combination."));
       setCapturing(null);
     };
     window.addEventListener("keydown", onKey, true);
@@ -1139,18 +1172,20 @@ function Shortcuts() {
   const reset = () => {
     const shortcuts = { ...SHORTCUT_DEFAULTS };
     patch({ shortcuts });
-    void invoke<[string, string][]>("set_shortcuts", { shortcuts }).then(refresh).catch(() => {});
+    void invoke<[string, string][]>("set_shortcuts", { shortcuts }).then(refresh).catch(() => setDupMsg("Could not register that shortcut. Try a different combination."));
     setCapturing(null);
     setDupMsg("");
   };
 
+  const peekName = s.peekKey === "off" ? "Off (General)" : `Hold ${s.peekKey[0].toUpperCase() + s.peekKey.slice(1)} over the notch`;
   const rows: [string, string][] = [
-    ["Tab (in Ask)", "Switch between Ask and Translate"],
+    ["Ctrl + Tab (in Ask)", "Switch between Ask and Translate"],
+    ["Tab (in Ask)", "Move between controls"],
     ["Enter / Shift + Enter", "Send or translate / new line"],
     ["Ctrl + N (in Ask)", "New chat"],
     ["Ctrl + Z / Ctrl + Shift + Z", "Undo / redo in Translate"],
     ["Esc", "Close Ask, Translate or OCR"],
-    ["Hold Ctrl over the notch", "See and click behind it (key can be changed in General)"],
+    [peekName, "See and click behind it (key can be changed in General)"],
   ];
   const normCombo = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
   const moved = Object.keys(defaults).filter(
@@ -1260,7 +1295,7 @@ export function Settings() {
           )}
         </label>
         {shown.map((x) => (
-          <button key={x.id} className={`nav ${sec === x.id ? "on" : ""}`} onClick={() => setSec(x.id)}>
+          <button key={x.id} className={`nav ${sec === x.id ? "on" : ""}`} aria-current={sec === x.id ? "page" : undefined} onClick={() => setSec(x.id)}>
             <span className="nav-ico" style={{ background: x.color }}>
               <Icon name={x.icon} size={13} />
             </span>

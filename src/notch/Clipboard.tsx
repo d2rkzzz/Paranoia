@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { useEvent } from "../lib/hooks";
 
@@ -19,27 +19,44 @@ export function Clipboard() {
   const [total, setTotal] = useState(0);
   const [limit, setLimit] = useState(60);
   const [copied, setCopied] = useState<number | null>(null);
-
+  const [err, setErr] = useState("");
+  // Search race: a slow earlier query must not overwrite a newer one's
+  // results, and a failed load must say so instead of looking empty.
+  const seq = useRef(0);
   const load = useCallback(() => {
-    invoke<[Item[], number]>("clip_list", { query: q, limit }).then(([l, t]) => {
-      setItems(l);
-      setTotal(t);
-    });
+    const my = ++seq.current;
+    invoke<[Item[], number]>("clip_list", { query: q, limit })
+      .then(([l, t]) => {
+        if (seq.current !== my) return;
+        setItems(l);
+        setTotal(t);
+        setErr("");
+      })
+      .catch(() => {
+        if (seq.current === my) setErr("Could not load clipboard history.");
+      });
   }, [q, limit]);
   useEffect(load, [load]);
   useEvent("clipboard-changed", load);
 
   const copy = async (id: number) => {
-    await invoke("clip_copy", { id });
-    setCopied(id);
+    try {
+      await invoke("clip_copy", { id });
+      setCopied(id);
+      setErr("");
+    } catch {
+      setErr("Copy failed. The item may have been deleted.");
+    }
     setTimeout(() => setCopied(null), 1200);
   };
+  const act = (cmd: string, args?: Record<string, unknown>) =>
+    void invoke(cmd, args).catch(() => setErr("That did not work. Try again."));
 
   return (
     <div className="col" style={{ height: "100%" }}>
       <div className="row">
-        <span className="clip-search grow"><Icon name="search" size={13} /><input className="field" placeholder={`Search ${total} item${total === 1 ? "" : "s"}…`} value={q} onChange={(e) => setQ(e.target.value)} />{q && <button className="side-search-clear" onClick={() => setQ("")} aria-label="Clear search"><Icon name="x" size={11} /></button>}</span>
-        <button className="btn sm ghost" onClick={() => invoke("clip_clear").catch((e) => console.error("clipboard clear failed", e))} title="Clear everything except pinned items">
+        <span className="clip-search grow"><Icon name="search" size={13} /><input className="field" aria-label="Search clipboard history" placeholder={`Search ${total} item${total === 1 ? "" : "s"}…`} value={q} onChange={(e) => setQ(e.target.value)} />{q && <button className="side-search-clear" onClick={() => setQ("")} aria-label="Clear search"><Icon name="x" size={11} /></button>}</span>
+        <button className="btn sm ghost" onClick={() => act("clip_clear")} aria-label="Clear everything except pinned items" title="Clear everything except pinned items">
           Clear
         </button>
       </div>
@@ -51,24 +68,32 @@ export function Clipboard() {
           if (el.scrollTop + el.clientHeight > el.scrollHeight - 80 && items.length >= limit) setLimit((l) => l + 60);
         }}
       >
-        {items.length === 0 && <div key={q ? "nomatch" : "empty"} className="empty clip-empty"><span className="todo-empty-ico"><Icon name="clip" size={26} /></span>{q ? "No matches." : "Copy something. Text and images you copy are kept here, only on this PC."}</div>}
+        {err && <div className="empty" role="alert" style={{ color: "var(--bad)" }}>{err}</div>}
+        {items.length === 0 && !err && <div key={q ? "nomatch" : "empty"} className="empty clip-empty"><span className="todo-empty-ico"><Icon name="clip" size={26} /></span>{q ? "No matches." : "Copy something. Text and images you copy are kept here, only on this PC."}</div>}
         {items.map((it) => (
-          <div key={it.id} className={`item clip-item${copied === it.id ? " copied" : ""}${it.pinned ? " pinned" : ""}`} style={{ cursor: "pointer" }} onClick={() => copy(it.id)} title="Click to copy">
-            {it.kind === "image" ? (
-              <>
-                <img className="thumb" src={convertFileSrc(it.image)} alt="" />
-                <span className="grow faint" style={{ fontSize: 12 }}>Image · {it.width}×{it.height}</span>
-              </>
-            ) : (
-              <span className="grow clip-text">{it.text}</span>
-            )}
-            {copied === it.id ? <span className="chip copy-pop" style={{ color: "var(--ok)" }}><Icon name="check" size={11} /> Copied</span> : <span className="faint" style={{ fontSize: 11 }}>{when(it.ts)}</span>}
-            {it.pinned && <span className="clip-pin"><Icon name="pin" size={12} className="grad-icon" /></span>}
-            <div className="acts" onClick={(e) => e.stopPropagation()}>
-              <button className={`icon-btn ${it.pinned ? "on" : ""}`} onClick={() => invoke("clip_pin", { id: it.id, pinned: !it.pinned }).catch((e) => console.error("clipboard pin failed", e))} title={it.pinned ? "Unpin" : "Pin"}>
+          <div key={it.id} className={`item clip-item${copied === it.id ? " copied" : ""}${it.pinned ? " pinned" : ""}`}>
+            <button
+              className="clip-main"
+              onClick={() => copy(it.id)}
+              title="Click to copy"
+              aria-label={it.kind === "image" ? `Copy image ${it.width} by ${it.height}` : `Copy: ${it.text.slice(0, 80)}`}
+            >
+              {it.kind === "image" ? (
+                <>
+                  <img className="thumb" src={convertFileSrc(it.image)} alt="" />
+                  <span className="grow faint" style={{ fontSize: 12, textAlign: "left" }}>Image · {it.width}×{it.height}</span>
+                </>
+              ) : (
+                <span className="grow clip-text" style={{ textAlign: "left" }}>{it.text}</span>
+              )}
+              {copied === it.id ? <span className="chip copy-pop" style={{ color: "var(--ok)" }}><Icon name="check" size={11} /> Copied</span> : <span className="faint" style={{ fontSize: 11 }}>{when(it.ts)}</span>}
+              {it.pinned && <span className="clip-pin"><Icon name="pin" size={12} className="grad-icon" /></span>}
+            </button>
+            <div className="acts">
+              <button className={`icon-btn ${it.pinned ? "on" : ""}`} onClick={() => act("clip_pin", { id: it.id, pinned: !it.pinned })} title={it.pinned ? "Unpin" : "Pin"} aria-label={it.pinned ? "Unpin" : "Pin"} aria-pressed={it.pinned}>
                 <Icon name="pin" size={13} />
               </button>
-              <button className="icon-btn" onClick={() => invoke("clip_delete", { id: it.id }).catch((e) => console.error("clipboard delete failed", e))} title="Delete">
+              <button className="icon-btn" onClick={() => act("clip_delete", { id: it.id })} title="Delete" aria-label="Delete">
                 <Icon name="trash" size={13} />
               </button>
             </div>

@@ -198,6 +198,8 @@ export type Settings = {
   focusAlarm: boolean;
   peekKey: "ctrl" | "alt" | "shift" | "off";
   alarmPauseMusic: boolean;
+  /** Full-screen alarm (default) or a small dismissible window. */
+  alarmFullscreen: boolean;
   overlays: { volume: boolean; brightness: boolean; caps: boolean; lang: boolean; bluetooth: boolean };
   lyrics: boolean;
   lyricsInPill: boolean;
@@ -260,6 +262,7 @@ export const DEFAULT_SETTINGS: Settings = {
   focusAlarm: true,
   peekKey: "ctrl",
   alarmPauseMusic: true,
+  alarmFullscreen: true,
   overlays: { volume: true, brightness: true, caps: true, lang: true, bluetooth: true },
   lyrics: false,
   lyricsInPill: true,
@@ -406,6 +409,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     focusAlarm: bool(s.focusAlarm, d.focusAlarm),
     peekKey: oneOf(s.peekKey, ["ctrl", "alt", "shift", "off"] as const, d.peekKey),
     alarmPauseMusic: bool(s.alarmPauseMusic, d.alarmPauseMusic),
+    alarmFullscreen: bool(s.alarmFullscreen, d.alarmFullscreen),
     overlays: {
       volume: bool(rawOverlays.volume, d.overlays.volume),
       brightness: bool(rawOverlays.brightness, d.overlays.brightness),

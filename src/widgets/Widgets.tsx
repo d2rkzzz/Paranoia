@@ -74,10 +74,11 @@ function WeatherW() {
   const [place, perr] = usePlace();
   const [w, setW] = useState<Weather | null>(null);
   const [err, setErr] = useState("");
+  const [at, setAt] = useState(0);
   useEffect(() => {
     if (!place) return;
     let alive = true;
-    const load = () => weather(place, s.tempUnit).then((r) => alive && (setW(r), setErr(""))).catch((e) => alive && setErr(String(e.message ?? e)));
+    const load = () => weather(place, s.tempUnit).then((r) => alive && (setW(r), setErr(""), setAt(Date.now()))).catch((e) => alive && setErr(String(e.message ?? e)));
     load();
     const t = setInterval(load, 10 * 60_000);
     return () => {
@@ -96,7 +97,7 @@ function WeatherW() {
           <span key={kind + String(w.isDay)} className="w-ico"><Icon name={kind === "sun" && !w.isDay ? "moon" : kind} size={34} className="grad-icon" /></span>
           <div className="grow">
             <div className="w-big tnum"><AnimatedNumber value={w.temp} />{w.unit}</div>
-            <div key={w.code} className="w-sub ellipsis w-val">{weatherText(w.code)} · H {Math.round(w.hi)}° L {Math.round(w.lo)}°</div>
+            <div key={w.code} className="w-sub ellipsis w-val">{weatherText(w.code)} · H {Math.round(w.hi)}° L {Math.round(w.lo)}°{err ? " · couldn't refresh" : at && Date.now() - at > 30 * 60_000 ? ` · ${fmtTime(new Date(at), s.use24h)}` : ""}</div>
           </div>
         </div>
       ) : (
@@ -233,15 +234,15 @@ function FocusW() {
       <div className="row" style={{ flex: 1 }}>
         <div className="w-big tnum grow">{f.mode === "idle" ? fmtClock(s.focusMinutes * 60_000) : fmtClock(left)}</div>
         {f.mode === "idle" ? (
-          <button className="icon-btn" onClick={() => focusAction("start", s.focusMinutes, s.breakMinutes)} title="Start">
+          <button className="icon-btn" onClick={() => focusAction("start", s.focusMinutes, s.breakMinutes)} aria-label="Start" title="Start">
             <span key="play" className="ctl-pop"><Icon name="play" /></span>
           </button>
         ) : (
           <>
-            <button className="icon-btn" onClick={() => focusAction(running ? "pause" : "resume", s.focusMinutes, s.breakMinutes)} title={running ? "Pause" : "Resume"}>
+            <button className="icon-btn" onClick={() => focusAction(running ? "pause" : "resume", s.focusMinutes, s.breakMinutes)} aria-label={running ? "Pause" : "Resume"} title={running ? "Pause" : "Resume"}>
               <span key={running ? "pause" : "play"} className="ctl-pop"><Icon name={running ? "pause" : "play"} /></span>
             </button>
-            <button className="icon-btn" onClick={() => focusAction("reset", s.focusMinutes, s.breakMinutes)} title="Stop">
+            <button className="icon-btn" onClick={() => focusAction("reset", s.focusMinutes, s.breakMinutes)} aria-label="Stop" title="Stop">
               <Icon name="x" />
             </button>
           </>
@@ -256,13 +257,23 @@ type Bat = { hasBattery: boolean; percent: number; charging: boolean; plugged: b
 
 function BatteryW() {
   const [b, setB] = useState<Bat | null>(null);
+  const [stale, setStale] = useState(false);
   useEffect(() => {
-    const load = () => invoke<Bat>("battery").then(setB);
+    const load = () =>
+      invoke<Bat>("battery")
+        .then((r) => { setB(r); setStale(false); })
+        .catch(() => setStale(true));
     load();
     const t = setInterval(load, 20_000);
     return () => clearInterval(t);
   }, []);
-  if (!b) return <Head icon="battery">Battery</Head>;
+  if (!b)
+    return (
+      <>
+        <Head icon="battery">Battery</Head>
+        <div className="w-sub">{stale ? "Couldn't read the battery." : "Loading…"}</div>
+      </>
+    );
   const hrs = b.secondsLeft > 0 ? `${Math.floor(b.secondsLeft / 3600)}h ${Math.floor((b.secondsLeft % 3600) / 60)}m left` : b.plugged ? "Plugged in" : "";
   return (
     <>
@@ -276,7 +287,7 @@ function BatteryW() {
           <div className="ov-bar" style={{ flex: "none" }}>
             <div className="w-bat-fill" style={{ transform: `scaleX(${b.percent / 100})`, background: b.percent <= 15 ? "var(--bad)" : undefined }} />
           </div>
-          <div className="w-sub">{b.charging ? "Charging" : hrs}{b.saver ? " · Saver on" : ""}</div>
+          <div className="w-sub">{b.charging ? "Charging" : hrs}{b.saver ? " · Saver on" : ""}{stale ? " · couldn't refresh" : ""}</div>
         </>
       ) : (
         <div className="w-sub">No battery. This PC runs on AC power.</div>
@@ -334,7 +345,7 @@ function WaterW() {
           </div>
           <div className="w-sub"><AnimatedNumber value={count * s.waterGlassMl} /> ml</div>
         </div>
-        <button className="icon-btn" onClick={() => add(-1)} title="Remove a glass">
+        <button className="icon-btn" onClick={() => add(-1)} aria-label="Remove a glass" title="Remove a glass">
           <Icon name="x" size={14} />
         </button>
         <button className="btn sm primary" onClick={() => add(1)}>
@@ -365,7 +376,7 @@ export function Widget({ id, onSwap }: { id: WidgetId; onSwap?: () => void }) {
         <C />
       </div>
       {onSwap && (
-        <button className="icon-btn w-swap" onClick={onSwap} title="Show the next widget">
+        <button className="icon-btn w-swap" onClick={onSwap} aria-label="Show the next widget" title="Show the next widget">
           <Icon name="swap" size={13} />
         </button>
       )}
