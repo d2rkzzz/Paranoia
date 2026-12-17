@@ -4,7 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
-import { fmtTime, mediaSelect, mediaSetFollow, useEvent, useMedia, useMinuteClock } from "../lib/hooks";
+import { fmtTime, mediaSelect, mediaSetFollow, useEvent, useMedia, useMinuteClock, PanelOpen } from "../lib/hooks";
 import { focusRemaining, useFocus } from "../lib/data";
 import { kvGet, kvSet, useSettings, type IdleItemId, type Settings } from "../lib/store";
 import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
@@ -718,6 +718,7 @@ export function Notch() {
             <span className="panel-clock tnum">{fmtTime(now, s.use24h)}</span>
           </div>
           <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
+            <PanelOpen.Provider value={open}>
             <div key={shownTab} className="panel-page">
                 {shownTab === "home" && <Home media={media} cover={cover} position={position} />}
                 {shownTab === "calendar" && <Calendar />}
@@ -726,6 +727,7 @@ export function Notch() {
                 {shownTab === "shelf" && <Shelf dragOver={dragOver} />}
                 {shownTab === "clipboard" && <Clipboard />}
             </div>
+            </PanelOpen.Provider>
           </div>
          </div>
         </div>

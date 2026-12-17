@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
-import { fmtDur, mediaControl, mediaSelect, useEvent, type Media } from "../lib/hooks";
+import { fmtDur, mediaControl, mediaSelect, useEvent, usePanelOpen, type Media } from "../lib/hooks";
 import { useLyrics, type Lyrics } from "../lib/lyrics";
 import { useSettings, type WidgetId } from "../lib/store";
 import { Widget, WIDGETS } from "../widgets/Widgets";
@@ -163,7 +163,7 @@ function AudioToggles() {
   );
 }
 
-export function Home({ media, cover, position }: { media: Media; cover: string | null; position: number }) {
+export const Home = memo(function Home({ media, cover, position }: { media: Media; cover: string | null; position: number }) {
   const [s, patch] = useSettings();
   const { ly, idx } = useLyrics(media, position, s.lyrics);
   const swap = (slot: 0 | 1) => {
@@ -223,7 +223,13 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
   const [displayPct, setDisplayPct] = useState(targetPct);
   const displayRef = useRef(targetPct);
   const rafRef = useRef(0);
+  const panelOpen = usePanelOpen();
   useEffect(() => {
+    // Closed panel: no rAF glide behind the pill; snap so reopening is current.
+    if (!panelOpen) {
+      displayRef.current = Math.min(100, Math.max(0, targetPct));
+      return;
+    }
     const from = displayRef.current;
     const to = Math.min(100, Math.max(0, targetPct));
     if (Math.abs(to - from) < 0.01) return;
@@ -249,7 +255,7 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
     };
     rafRef.current = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [targetPct]);
+  }, [targetPct, panelOpen]);
   const coverCls = `cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`;
   const titleCls = `m-title ellipsis title-${s.titleEffect}`;
   return (
@@ -416,4 +422,4 @@ export function Home({ media, cover, position }: { media: Media; cover: string |
       </div>
     </div>
   );
-}
+});

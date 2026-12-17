@@ -506,6 +506,28 @@ export async function registerCustomFont(f: { id: string; dataUrl: string }): Pr
     return false;
   }
 }
+/** Accent as text/icon colour must stay readable on the darkest card
+ *  (#1e1e28) whatever custom colour the user picks: lighten toward white
+ *  until it clears WCAG AA 4.5:1. The raw accent still drives gradients,
+ *  borders and glows, where contrast rules differ. */
+export function readableAccent(hexColor: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hexColor);
+  if (!m) return hexColor;
+  let [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  const lum = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const bg = 0.2126 * lum(0x1e) + 0.7152 * lum(0x1e) + 0.0722 * lum(0x28);
+  for (let i = 0; i < 40; i++) {
+    const l = 0.2126 * lum(r) + 0.7152 * lum(g) + 0.0722 * lum(b);
+    if ((l + 0.05) / (bg + 0.05) >= 4.5) break;
+    r += Math.ceil((255 - r) * 0.12); g += Math.ceil((255 - g) * 0.12); b += Math.ceil((255 - b) * 0.12);
+  }
+  const h = (v: number) => v.toString(16).padStart(2, "0");
+  return `#${h(r)}${h(g)}${h(b)}`;
+}
+
 export function applyAppearance(s: Settings) {
   const root = document.documentElement;
   let a = s.theme.gradA, b = s.theme.gradB, c = s.theme.gradB;
@@ -516,6 +538,8 @@ export function applyAppearance(s: Settings) {
   }
   root.style.setProperty("--accent", b);
   root.style.setProperty("--accent2", c);
+  root.style.setProperty("--accent-text", readableAccent(b));
+  root.style.setProperty("--accent2-text", readableAccent(c));
   root.style.setProperty("--grad", `linear-gradient(120deg, ${a}, ${b} 45%, ${c})`);
   root.dataset.widgetGradients = s.widgetGradients ? "1" : "0";
   root.dataset.reduceGpu = s.reduceGpu ? "1" : "0";

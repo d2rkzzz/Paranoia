@@ -1,13 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+
+/** False while the notch panel is closed: panel pages stay mounted for the
+ *  morph, but their timers must not run behind the collapsed pill.
+ *  Default true for windows that are not the panel (Alarm, Services). */
+export const PanelOpen = createContext(true);
+export const usePanelOpen = () => useContext(PanelOpen);
 
 export function useNow(ms = 1000) {
   const [now, setNow] = useState(() => new Date());
+  const open = usePanelOpen();
   useEffect(() => {
+    if (!open) return;
+    setNow(new Date());
     const t = setInterval(() => setNow(new Date()), ms);
     return () => clearInterval(t);
-  }, [ms]);
+  }, [ms, open]);
   return now;
 }
 
@@ -15,7 +24,9 @@ export function useNow(ms = 1000) {
  *  actually on screen (focus timer / open panel), then it ticks each second. */
 export function useMinuteClock(seconds: boolean) {
   const [now, setNow] = useState(() => new Date());
+  const open = usePanelOpen();
   useEffect(() => {
+    if (!open) return;
     setNow(new Date());
     if (seconds) {
       const t = setInterval(() => setNow(new Date()), 1000);
@@ -28,7 +39,7 @@ export function useMinuteClock(seconds: boolean) {
     };
     arm();
     return () => window.clearTimeout(t);
-  }, [seconds]);
+  }, [seconds, open]);
   return now;
 }
 

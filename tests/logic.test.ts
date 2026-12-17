@@ -1,7 +1,7 @@
 // Run: npm run test:logic  (pure logic checks, no Tauri needed)
 import { evaluate } from "../src/lib/math";
 import { parseLrc, lineAt, cleanTitle, lyricsKey, lyricsFresh, LYRICS_MISS_TTL } from "../src/lib/lyrics";
-import { sanitizeSettings, DEFAULT_SETTINGS } from "../src/lib/store";
+import { sanitizeSettings, DEFAULT_SETTINGS, readableAccent } from "../src/lib/store";
 import { sanitizeFocus, sanitizeWater } from "../src/lib/data";
 import { parseIcs } from "../src/lib/ical";
 import { moon, methodFor, prayerInstant, pickNextPrayer } from "../src/lib/world";
@@ -104,5 +104,19 @@ eq("lyrics miss fresh", lyricsFresh({ at: 1000, v: null }, 1000 + LYRICS_MISS_TT
 eq("lyrics miss expired", lyricsFresh({ at: 1000, v: null }, 1000 + LYRICS_MISS_TTL + 1), false);
 eq("lyrics hit kept", lyricsFresh({ at: 0, v: { synced: [], plain: "x", instrumental: false } }, 10 ** 12), true);
 
+// Accent-as-text contrast guard: dark custom colours lighten to AA on card2.
+const lum = (hex: string) => {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+for (const c of ["#000000", "#1a1a2e", "#8b5cf6", "#123456", "#ff6fae"]) {
+  const out = readableAccent(c);
+  eq(`readableAccent ${c} AA`, (lum(out) + 0.05) / (lum("#1e1e28") + 0.05) >= 4.5, true);
+}
+eq("readableAccent keeps bright", readableAccent("#ff6fae"), "#ff6fae");
+eq("readableAccent passthrough", readableAccent("red"), "red");
+
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);
+

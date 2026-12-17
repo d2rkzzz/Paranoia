@@ -1,7 +1,7 @@
 // Shared app data hooks: calendar events, focus timer, water.
 import { useEffect, useState } from "react";
 import { loadCalendars, type CalEvent } from "./ical";
-import { ymd, startOfWeek } from "./hooks";
+import { ymd, startOfWeek, usePanelOpen } from "./hooks";
 import { kvGet, kvSet, useKv, type Todo } from "./store";
 
 // ---------------------------------------------------------------- calendar
@@ -28,6 +28,7 @@ export function useCalendar(urls: string[]) {
     return { events: [], errors: [], loading: urls.length > 0 };
   });
   const [nonce, setNonce] = useState(0);
+  const panelOpen = usePanelOpen();
 
   useEffect(() => {
     if (!urls.length) {
@@ -62,13 +63,14 @@ export function useCalendar(urls: string[]) {
       setState({ events, errors, loading: false });
     };
     load(nonce > 0);
+    if (!panelOpen) return () => { alive = false; };
     const t = setInterval(() => load(false), 60_000);
     return () => {
       alive = false;
       clearInterval(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, nonce]);
+  }, [key, nonce, panelOpen]);
   return { ...state, refresh: () => setNonce((n) => n + 1) };
 }
 

@@ -18,18 +18,18 @@ import { About } from "../about/About";
 // macOS System Settings style: each section gets a coloured rounded-square
 // sidebar glyph, like the native sidebar icons.
 const SECTIONS = [
-  { id: "welcome", name: "Welcome", icon: "spark", color: "linear-gradient(180deg,#bf5af2,#8e44ec)" },
-  { id: "general", name: "General", icon: "gear", color: "linear-gradient(180deg,#98989d,#636366)" },
-  { id: "widgets", name: "Notch & widgets", icon: "home", color: "linear-gradient(180deg,#409cff,#0a64d8)" },
-  { id: "media", name: "Media Player", icon: "music", color: "linear-gradient(180deg,#ff6482,#e8324f)" },
-  { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)" },
-  { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)" },
-  { id: "ask", name: "Ask & Translate", icon: "translate", color: "linear-gradient(180deg,#7d7aff,#4a3aff)" },
-  { id: "calendar", name: "Calendar", icon: "today", color: "linear-gradient(180deg,#ff6961,#d92b20)" },
-  { id: "prayer", name: "Location & prayer", icon: "location", color: "linear-gradient(180deg,#30d158,#1d9e46)" },
-  { id: "tools", name: "Clipboard & OCR", icon: "clip", color: "linear-gradient(180deg,#ffb340,#f07d00)" },
-  { id: "shortcuts", name: "Shortcuts", icon: "key", color: "linear-gradient(180deg,#5e9bff,#2456c9)" },
-  { id: "about", name: "About", icon: "info", color: "linear-gradient(180deg,#48484a,#2c2c2e)" },
+  { id: "welcome", name: "Welcome", icon: "spark", color: "linear-gradient(180deg,#bf5af2,#8e44ec)", kw: "setup gemini key city calendar start" },
+  { id: "general", name: "General", icon: "gear", color: "linear-gradient(180deg,#98989d,#636366)", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock keyboard language bluetooth" },
+  { id: "widgets", name: "Notch & widgets", icon: "home", color: "linear-gradient(180deg,#409cff,#0a64d8)", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
+  { id: "media", name: "Media Player", icon: "music", color: "linear-gradient(180deg,#ff6482,#e8324f)", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
+  { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)", kw: "theme preset solid gradient accent colour color surprise widget gradients font custom font" },
+  { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)", kw: "show hide tabs home calendar to-do tools shelf clipboard sections" },
+  { id: "ask", name: "Ask & Translate", icon: "translate", color: "linear-gradient(180deg,#7d7aff,#4a3aff)", kw: "gemini api key model translate language math currency" },
+  { id: "calendar", name: "Calendar", icon: "today", color: "linear-gradient(180deg,#ff6961,#d92b20)", kw: "google ical icloud iphone calendar link connect" },
+  { id: "prayer", name: "Location & prayer", icon: "location", color: "linear-gradient(180deg,#30d158,#1d9e46)", kw: "location city my location calculation method asr prayer times" },
+  { id: "tools", name: "Clipboard & OCR", icon: "clip", color: "linear-gradient(180deg,#ffb340,#f07d00)", kw: "clipboard history keep clear ocr language smart ocr" },
+  { id: "shortcuts", name: "Shortcuts", icon: "key", color: "linear-gradient(180deg,#5e9bff,#2456c9)", kw: "hotkeys keys rebind ask ocr clipboard panel hide mic mute shelf calendar to-do" },
+  { id: "about", name: "About", icon: "info", color: "linear-gradient(180deg,#48484a,#2c2c2e)", kw: "version coffee exit quit" },
 ];
 
 function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
@@ -431,10 +431,6 @@ function Widgets() {
           );
         })}
       </div>
-      <Opt title="Synced lyrics" desc="Line-by-line lyrics from LRCLIB under the music player.">
-        <Toggle on={s.lyrics} onChange={(v) => patch({ lyrics: v })} />
-      </Opt>
-
       <h2>Weather</h2>
       <Opt title="Units">
         <select className="field" style={{ width: 160 }} value={s.tempUnit} onChange={(e) => patch({ tempUnit: e.target.value as S["tempUnit"] })}>
@@ -466,10 +462,10 @@ function Widgets() {
 
       <h2>Focus & water</h2>
       <Opt title="Focus length (minutes)">
-        <input className="field" type="number" min={1} max={180} style={{ width: 90 }} value={s.focusMinutes} onChange={(e) => patch({ focusMinutes: Math.max(1, +e.target.value || 25) })} />
+        <input className="field" type="number" min={1} max={180} style={{ width: 90 }} value={s.focusMinutes} onChange={(e) => patch({ focusMinutes: Math.min(180, Math.max(1, +e.target.value || 25)) })} />
       </Opt>
       <Opt title="Break length (minutes)">
-        <input className="field" type="number" min={1} max={60} style={{ width: 90 }} value={s.breakMinutes} onChange={(e) => patch({ breakMinutes: Math.max(1, +e.target.value || 5) })} />
+        <input className="field" type="number" min={1} max={60} style={{ width: 90 }} value={s.breakMinutes} onChange={(e) => patch({ breakMinutes: Math.min(60, Math.max(1, +e.target.value || 5)) })} />
       </Opt>
       <Opt title="Alarm when focus ends" desc="An alarm with a chime, like a phone alarm. Stop starts your break, +5 min keeps you focused a little longer.">
         <Toggle on={s.focusAlarm} onChange={(v) => patch({ focusAlarm: v })} />
@@ -481,10 +477,10 @@ function Widgets() {
         <Toggle on={s.alarmPauseMusic} onChange={(v) => patch({ alarmPauseMusic: v })} />
       </Opt>
       <Opt title="Daily water goal (glasses)">
-        <input className="field" type="number" min={1} max={30} style={{ width: 90 }} value={s.waterGoal} onChange={(e) => patch({ waterGoal: Math.max(1, +e.target.value || 8) })} />
+        <input className="field" type="number" min={1} max={30} style={{ width: 90 }} value={s.waterGoal} onChange={(e) => patch({ waterGoal: Math.min(30, Math.max(1, +e.target.value || 8)) })} />
       </Opt>
       <Opt title="Glass size (ml)">
-        <input className="field" type="number" min={50} max={1000} step={50} style={{ width: 90 }} value={s.waterGlassMl} onChange={(e) => patch({ waterGlassMl: Math.max(50, +e.target.value || 250) })} />
+        <input className="field" type="number" min={50} max={1000} step={50} style={{ width: 90 }} value={s.waterGlassMl} onChange={(e) => patch({ waterGlassMl: Math.min(1000, Math.max(50, +e.target.value || 250)) })} />
       </Opt>
     </>
   );
@@ -628,6 +624,7 @@ function hslToHex(h: number, s: number, l: number): string {
 function Appearance() {
   const [s, patch] = useSettings();
   const [fontErr, setFontErr] = useState("");
+  const [removedFont, setRemovedFont] = useState<{ id: string; name: string; dataUrl: string } | null>(null);
   const fontFile = useRef<HTMLInputElement>(null);
   const addFont = async (file: File | undefined) => {
     setFontErr("");
@@ -760,12 +757,13 @@ function Appearance() {
               aria-label={`Remove ${f.name}`}
               title="Remove font"
               style={{ marginLeft: "auto", opacity: 0.7 }}
-              onClick={() =>
+              onClick={() => {
+                setRemovedFont(f);
                 patch({
                   customFonts: s.customFonts.filter((x) => x.id !== f.id),
                   ...(s.font === `custom:${f.id}` ? { font: "segoe" } : {}),
-                })
-              }
+                });
+              }}
             >
               <Icon name="x" size={12} />
             </button>
@@ -785,6 +783,12 @@ function Appearance() {
         />
       </div>
       {fontErr && <div className="error" style={{ marginTop: 8 }}>{fontErr}</div>}
+      {removedFont && !s.customFonts.some((x) => x.id === removedFont.id) && (
+        <div className="row" style={{ marginTop: 8 }}>
+          <span className="faint">Font "{removedFont.name}" removed.</span>
+          <button className="btn sm" onClick={() => { patch({ customFonts: [...s.customFonts, removedFont] }); setRemovedFont(null); }}>Undo</button>
+        </div>
+      )}
       <p className="faint" style={{ fontSize: 12, margin: "8px 0 0" }}>
         Custom fonts are stored in Paranoia's settings on this PC only (max 3 MB each, 6 total) and apply in the notch, Ask and Settings.
       </p>
@@ -834,6 +838,7 @@ const MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-l
 function AskSection() {
   const [s, patch] = useSettings();
   const [test, setTest] = useState<{ busy: boolean; msg: string; ok?: boolean }>({ busy: false, msg: "" });
+  const [removedKey, setRemovedKey] = useState("");
   return (
     <>
       <h1>Ask & Translate</h1>
@@ -855,11 +860,17 @@ function AskSection() {
           >
             Test
           </button>
-          <button className="btn ghost" onClick={() => patch({ geminiKey: "" })}>Remove</button>
+          <button className="btn ghost" onClick={() => { setRemovedKey(s.geminiKey); patch({ geminiKey: "" }); }}>Remove</button>
         </Opt>
       ) : (
         <div className="card" style={{ marginBottom: 8 }}>
           <KeySetup />
+          {removedKey && (
+            <div className="row" style={{ marginTop: 8 }}>
+              <span className="faint">Key removed.</span>
+              <button className="btn sm" onClick={() => { patch({ geminiKey: removedKey }); setRemovedKey(""); }}>Undo</button>
+            </div>
+          )}
         </div>
       )}
       {test.msg && <div style={{ color: test.ok ? "var(--ok)" : test.ok === false ? "var(--bad)" : "var(--dim)", fontSize: 12 }}>{test.msg}</div>}
@@ -890,6 +901,7 @@ function Calendar() {
   const [s, patch] = useSettings();
   const [url, setUrl] = useState("");
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [removedCal, setRemovedCal] = useState("");
   const valid = GOOGLE_ICAL.test(url.trim()) || ICLOUD_ICAL.test(url.trim());
   const add = async () => {
     const u = url.trim().replace(/^webcal:\/\//i, "https://");
@@ -940,11 +952,17 @@ function Calendar() {
       <h2>Connected calendars</h2>
       <div className="list">
         {s.icalUrls.length === 0 && <div className="empty">None yet.</div>}
+        {removedCal && !s.icalUrls.includes(removedCal) && (
+          <div className="item">
+            <span className="grow faint">Calendar removed.</span>
+            <button className="btn sm" onClick={() => { patch({ icalUrls: [...s.icalUrls, removedCal] }); setRemovedCal(""); }}>Undo</button>
+          </div>
+        )}
         {s.icalUrls.map((u, i) => (
           <div key={u} className="item">
             <Icon name="today" size={15} />
             <span className="grow ellipsis faint">{calKind(u)} {i + 1} · {maskCal(u)}</span>
-            <button className="btn sm ghost" onClick={() => (patch({ icalUrls: s.icalUrls.filter((x) => x !== u) }), localStorage.removeItem("c:cal"))}>Remove</button>
+            <button className="btn sm ghost" onClick={() => { setRemovedCal(u); patch({ icalUrls: s.icalUrls.filter((x) => x !== u) }); localStorage.removeItem("c:cal"); }}>Remove</button>
           </div>
         ))}
       </div>
@@ -1053,6 +1071,7 @@ function Tools() {
   const [langs, setLangs] = useState<[string, string][]>([]);
   const [cleared, setCleared] = useState(false);
   const [clearErr, setClearErr] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   useEffect(() => {
     invoke<[string, string][]>("ocr_languages").then(setLangs).catch(() => setLangs([]));
   }, []);
@@ -1064,9 +1083,19 @@ function Tools() {
       <Opt title="Keep clipboard history" desc="Off stops recording new copies. What is already saved stays until you clear it.">
         <Toggle on={s.clipboardHistory} onChange={(v) => patch({ clipboardHistory: v })} />
       </Opt>
-      <button className="btn" onClick={() => invoke("clip_clear").then(() => { setCleared(true); setClearErr(false); }).catch(() => setClearErr(true))}>
-        <Icon name="trash" size={13} /> {cleared ? "Cleared" : clearErr ? "Clear failed, try again" : "Clear history (keep pinned)"}
-      </button>
+      <div className="row">
+        <button
+          className="btn"
+          onClick={() => {
+            if (!confirmClear) { setConfirmClear(true); setCleared(false); return; }
+            setConfirmClear(false);
+            void invoke("clip_clear").then(() => { setCleared(true); setClearErr(false); }).catch(() => setClearErr(true));
+          }}
+        >
+          <Icon name="trash" size={13} /> {cleared ? "Cleared" : clearErr ? "Clear failed, try again" : confirmClear ? "Click again to clear (pinned stay)" : "Clear history (keep pinned)"}
+        </button>
+        {confirmClear && <button className="btn ghost" onClick={() => setConfirmClear(false)}>Cancel</button>}
+      </div>
       <h2>Smart OCR</h2>
       <p className="lead">Offline text recognition by Windows. Press <kbd>{keys.ocr || "Tray > Smart OCR"}</kbd>, drag a box, and the text is copied.</p>
       <Opt title="OCR language" desc="Add more in Windows Settings > Time & language > Language (install the language pack with OCR).">
@@ -1158,10 +1187,24 @@ function Shortcuts() {
         return;
       }
       setDupMsg("");
-      const shortcuts = { ...SHORTCUT_DEFAULTS, ...s.shortcuts, [action]: combo };
-      patch({ shortcuts });
-      void invoke<[string, string][]>("set_shortcuts", { shortcuts }).then(refresh).catch(() => setDupMsg("Could not register that shortcut. Try a different combination."));
+      const prev = { ...SHORTCUT_DEFAULTS, ...s.shortcuts };
+      const shortcuts = { ...prev, [action]: combo };
       setCapturing(null);
+      // Register first, save only what Windows actually accepted: saving
+      // first left a combo in settings that another app owns, so every
+      // restart silently fell back to a different key.
+      void invoke<[string, string][]>("set_shortcuts", { shortcuts })
+        .then((active) => {
+          const got = active.find(([a]) => a === action)?.[1] ?? "";
+          if (norm(got) === norm(combo)) {
+            patch({ shortcuts });
+            refresh(active);
+          } else {
+            setDupMsg(`${combo} could not be registered (another app probably owns it), so nothing was saved. Pick a different combination.`);
+            void invoke<[string, string][]>("set_shortcuts", { shortcuts: prev }).then(refresh).catch(() => {});
+          }
+        })
+        .catch(() => setDupMsg("Could not register that shortcut. Nothing was saved. Try a different combination."));
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -1169,12 +1212,16 @@ function Shortcuts() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [capturing, patch]);
 
+  const [prevShortcuts, setPrevShortcuts] = useState<Record<string, string> | null>(null);
+  const applyShortcuts = (shortcuts: Record<string, string>, undo: Record<string, string> | null) => {
+    void invoke<[string, string][]>("set_shortcuts", { shortcuts })
+      .then((active) => { patch({ shortcuts }); refresh(active); setPrevShortcuts(undo); })
+      .catch(() => setDupMsg("Could not register those shortcuts. Nothing was saved."));
+  };
   const reset = () => {
-    const shortcuts = { ...SHORTCUT_DEFAULTS };
-    patch({ shortcuts });
-    void invoke<[string, string][]>("set_shortcuts", { shortcuts }).then(refresh).catch(() => setDupMsg("Could not register that shortcut. Try a different combination."));
     setCapturing(null);
     setDupMsg("");
+    applyShortcuts({ ...SHORTCUT_DEFAULTS }, { ...SHORTCUT_DEFAULTS, ...s.shortcuts });
   };
 
   const peekName = s.peekKey === "off" ? "Off (General)" : `Hold ${s.peekKey[0].toUpperCase() + s.peekKey.slice(1)} over the notch`;
@@ -1230,6 +1277,9 @@ function Shortcuts() {
           Reset to defaults
         </button>
         <span className="faint">Defaults use Ctrl+Alt plus a letter (Space for Ask, Shift+M for output mute).</span>
+        {prevShortcuts && (
+          <button className="btn" onClick={() => applyShortcuts(prevShortcuts, null)}>Undo reset</button>
+        )}
       </div>
       <h2>Fixed shortcuts</h2>
       <div className="list">
@@ -1264,7 +1314,11 @@ export function Settings() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const shown = SECTIONS.filter((x) => x.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const q = query.trim().toLowerCase();
+  // Search matches individual settings (keywords), not just section names.
+  const shown = SECTIONS.filter((x) => !q || x.name.toLowerCase().includes(q) || x.kw.includes(q));
+  const kwHit = (x: (typeof SECTIONS)[number]) =>
+    q && !x.name.toLowerCase().includes(q) ? x.kw.split(" ").filter((w) => w.includes(q)).slice(0, 3).join(" ") : "";
   return (
     <div className="settings">
       <header className="set-titlebar" data-tauri-drag-region>
@@ -1300,6 +1354,7 @@ export function Settings() {
               <Icon name={x.icon} size={13} />
             </span>
             {x.name}
+            {kwHit(x) && <span className="faint" style={{ marginLeft: "auto", fontSize: 11 }}>{kwHit(x)}</span>}
           </button>
         ))}
         {shown.length === 0 && <div className="side-empty w-val">No results</div>}

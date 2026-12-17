@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
-import { fmtTime, useNow } from "../lib/hooks";
+import { fmtTime, useNow, usePanelOpen } from "../lib/hooks";
 import { focusAction, focusRemaining, useCalendar, useFocus, useWater, weekItems } from "../lib/data";
 import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
 import { useKv, useSettings, type Place, type Todo, type WidgetId } from "../lib/store";
@@ -75,8 +75,9 @@ function WeatherW() {
   const [w, setW] = useState<Weather | null>(null);
   const [err, setErr] = useState("");
   const [at, setAt] = useState(0);
+  const panelOpen = usePanelOpen();
   useEffect(() => {
-    if (!place) return;
+    if (!place || !panelOpen) return;
     let alive = true;
     const load = () => weather(place, s.tempUnit).then((r) => alive && (setW(r), setErr(""), setAt(Date.now()))).catch((e) => alive && setErr(String(e.message ?? e)));
     load();
@@ -85,7 +86,7 @@ function WeatherW() {
       alive = false;
       clearInterval(t);
     };
-  }, [place, s.tempUnit]);
+  }, [place, s.tempUnit, panelOpen]);
   const kind = w ? weatherKind(w.code) : "sun";
   return (
     <>
@@ -114,12 +115,13 @@ function PrayerW() {
   const [np, setNp] = useState<{ name: string; at: Date; tz: string } | null>(null);
   const [err, setErr] = useState("");
   const minute = Math.floor(now.getTime() / 60_000);
+  const panelOpen = usePanelOpen();
   useEffect(() => {
-    if (!place) return;
+    if (!place || !panelOpen) return;
     nextPrayer(place, s.prayerMethod, s.prayerSchool)
       .then((r) => (setNp({ ...r.next, tz: r.day.tz }), setErr("")))
       .catch((e) => setErr(String(e.message ?? e)));
-  }, [place, s.prayerMethod, s.prayerSchool, np && np.at.getTime() < now.getTime() ? minute : 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [place, s.prayerMethod, s.prayerSchool, np && np.at.getTime() < now.getTime() ? minute : 0, panelOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const left = np ? Math.max(0, np.at.getTime() - now.getTime()) : 0;
   const h = Math.floor(left / 3600_000);
   const m = Math.floor((left % 3600_000) / 60_000);
@@ -258,7 +260,9 @@ type Bat = { hasBattery: boolean; percent: number; charging: boolean; plugged: b
 function BatteryW() {
   const [b, setB] = useState<Bat | null>(null);
   const [stale, setStale] = useState(false);
+  const panelOpen = usePanelOpen();
   useEffect(() => {
+    if (!panelOpen) return;
     const load = () =>
       invoke<Bat>("battery")
         .then((r) => { setB(r); setStale(false); })
@@ -266,7 +270,7 @@ function BatteryW() {
     load();
     const t = setInterval(load, 20_000);
     return () => clearInterval(t);
-  }, []);
+  }, [panelOpen]);
   if (!b)
     return (
       <>

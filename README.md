@@ -42,16 +42,16 @@ account, no license key, no store purchase, no tracking. Your data stays on your
 | --- | --- |
 | **Music** | Now Playing from Windows media controls: Spotify, Apple Music, YouTube, anything in Chrome/Edge/Firefox. Cover, progress (click to seek or drag to scrub, it follows your cursor), play/pause, next/previous. When several apps have music, session chips let you pick which one Paranoia controls; by default it follows whichever is actually playing. |
 | **Synced lyrics** | Line-by-line lyrics from [LRCLIB](https://lrclib.net) with a glowing current line and skeleton bars while they load. Off by default, one button to toggle. While lyrics are on, the collapsed pill keeps showing the current line like a karaoke bar. |
-| **Ask Paranoia** | **Ctrl+Alt+Space**, powered by Google Gemini with your own free key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End a sum with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers, no key needed. |
+| **Ask Paranoia** | **Ctrl+Alt+Space**, powered by Google Gemini with your own free key. Follow-ups, copy, new chat. Press **Ctrl+Tab** and it becomes a translator. End a sum with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers, no key needed. |
 | **Widgets** | Pick 2 of 9 for Home: Weather, Next Prayer, World Clock, Moon, Focus, Battery, Countdown, This Week, Water. |
 | **To-do & calendar** | Month calendar with per-day to-dos, times and reminders. Google Calendar (secret iCal link) and iPhone/iCloud calendars (public link), read-only, no sign-in. |
-| **Focus & water** | Pomodoro timer with a full-screen alarm when a session ends (music pauses, then resumes), plus a simple water tracker. |
-| **Clipboard history** | Unlimited, searchable, pinnable — text and images, **Ctrl+Alt+V**. Copies that password managers mark as private are never recorded. |
+| **Focus & water** | Pomodoro timer with an alarm when a session ends (music pauses, then resumes), plus a simple water tracker. The alarm fills the screen by default; **Settings > Notch & widgets > Fullscreen alarm** switches it to a small window that still rings until you stop it. |
+| **Clipboard history** | Searchable and pinnable, text and images, **Ctrl+Alt+V**. Keeps the newest 500 items; pinned items are never trimmed. Copies that password managers mark as private are never recorded. **Settings > Clipboard & OCR > Keep clipboard history** stops recording new copies; what is saved stays until you clear it. |
 | **Smart OCR** | **Ctrl+Alt+O**, drag a box over anything on screen, the text is read offline by Windows OCR and copied. |
 | **Prayer times** | Worldwide via Aladhan, with the calculation method picked per country (or set manually), Standard or Hanafi Asr. City search or Windows location. |
-| **Notifications & reminders** | Optional: Windows notifications flash in the pill and land in the Calendar list (Windows asks for access first; titles never leave your PC). To-do reminders get a Snooze 10m button right in the pill. |
+| **Notifications & reminders** | Off by default. Turn on **Settings > General > Windows notifications in the notch** and new Windows notifications flash in the pill (Windows asks for access first). Their app, title and body are stored on this PC in the Calendar list, newest 200, next to Paranoia's own reminders. Nothing is sent anywhere. To-do reminders get a Snooze 10m button right in the pill. |
 | **Shelf** | Drag files onto the notch to keep them handy. Open, show in Explorer, or copy to paste elsewhere. Deleted a to-do or a Shelf item by mistake? Undo puts it back in the same spot. |
-| **Overlays** | Volume, brightness, Caps Lock and keyboard-language changes appear in the notch. |
+| **Overlays** | Volume, brightness, Caps Lock and keyboard-language changes appear in the notch. Bluetooth devices (headphones, controllers, mice, keyboards) flash in the pill when they connect, with battery level when Windows reports it. Each overlay has its own toggle in **Settings > General**. |
 | **Three styles** | Classic (attached to the top edge), Floating, and Glass — a Liquid Glass pill with layered translucency, a specular edge and a tint sampled from your album art. Minimize it to a tiny square or circle that reopens on hover. |
 
 The pill hides itself over full-screen games and videos (optional). Hold **Ctrl** with the
@@ -88,7 +88,7 @@ Settings and it stays off.
 2. In Paranoia: **Settings → Ask & Translate**, paste the key, **Save**, then **Test**.
    (Or just paste it into the Ask bar the first time you open it.)
 
-The key is stored only on your PC and sent only to Google. The default model is
+The key is stored only on your PC, in plain JSON with the rest of your settings, and sent only to Google. The default model is
 `gemini-flash-latest`, Google's alias for its current fast free-tier model; you can pick
 another in Settings. If you hit a free-tier limit, Paranoia says so — wait a minute and retry.
 
@@ -101,25 +101,31 @@ another in Settings. If you hit a free-tier limit, Paranoia says so — wait a m
   calendar, turn on **Public Calendar** and copy the share link. Paste it in
   **Settings → Calendar**.
 
-Paranoia only reads the link (every 15 minutes) and never asks you to sign in. Treat the
-link like a password: anyone who has it can read that calendar.
+Paranoia only reads the link (every 15 minutes) and never asks you to sign in. The link
+is stored in plain JSON with your settings. Treat it like a password: anyone who has it
+can read that calendar.
 
 ## Shortcuts
 
 | Keys | Action |
 | --- | --- |
 | Ctrl+Alt+Space | Ask Paranoia (toggle) |
-| Tab (in Ask) | Switch Ask / Translate |
+| Ctrl+Tab (in Ask) | Switch Ask / Translate |
 | Ctrl+Alt+O | Smart OCR |
 | Ctrl+Alt+V | Clipboard history |
 | Ctrl+Alt+D | Open the notch panel |
 | Ctrl+Alt+H | Hide or show the notch |
+| Ctrl+Alt+S | Open the Shelf |
+| Ctrl+Alt+C | Open Calendar |
+| Ctrl+Alt+T | Open To-do |
+| Ctrl+Alt+M | Mute or unmute the microphone |
+| Ctrl+Alt+Shift+M | Mute or unmute the output |
 | Hold Ctrl on the pill | Fade the notch to see and click behind it |
 | Esc | Close Ask, Translate or OCR |
 
-All five global shortcuts can be rebound in **Settings → Shortcuts** (tray labels refresh
-after a restart). If another app already owns a combination, Paranoia falls back to a free
-one and tells you in that same page.
+All ten global shortcuts can be rebound in **Settings → Shortcuts** (tray labels refresh
+after a restart). If another app already owns a combination, Paranoia tells you in that same page and
+keeps your old shortcut. Nothing is saved until Windows accepts the new one.
 
 ## Make it yours
 
@@ -132,21 +138,29 @@ applies live:
 - **Media Player:** cover styles (default, rounded, rotating, bouncy, off — with speed and
   intensity sliders), song-title effects (glow, neon, flicker, glitch, gradient), and
   show/hide toggles for artist, album and source app.
-- **Notch & widgets:** Classic/Floating/Glass, your 2 Home widgets, weather units, world
-  clocks, countdown, focus/water lengths.
-- **Sections:** show or hide the panel tabs (Home, Today, To-do, Tools, Shelf, Clipboard).
+- **Notch & widgets:** Classic/Floating/Glass, notch size from 80% to 150%, which monitor
+  the notch lives on (primary by default; unplug it and the notch falls back to the
+  primary screen, then returns when you plug it back in), your 2 Home widgets, weather
+  units, world clocks, countdown, focus/water lengths.
+- **Sections:** show or hide the panel tabs (Home, Calendar, To-do, Tools, Shelf, Clipboard).
 
 ## Privacy
 
 - No account, sign-in, analytics, telemetry, license server or backend. Nothing to unlock.
-- Local data lives in `%APPDATA%\com.paranoia.desktop\` (settings, to-dos, Gemini key,
-  clipboard history and images). Clipboard history is plain text on disk — clear it in
-  **Settings → Clipboard & OCR** if you copied something sensitive from an app that doesn't
-  mark it private.
+- Local data lives in `%APPDATA%\com.paranoia.desktop\` as plain JSON files: settings
+  (including your Gemini key and your calendar links, which work like passwords), to-dos,
+  stored notification titles and bodies, clipboard history and clipboard images. None of
+  it is encrypted. Anyone who can read your Windows user folder can read it, so treat a
+  backup of that folder like a backup of the key itself. Clear clipboard history in
+  **Settings → Clipboard & OCR** if you copied something sensitive from an app that
+  doesn't mark it private.
 - Network calls go only to the free services you actually use: `lrclib.net`,
   `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `api.aladhan.com`,
-  `open.er-api.com`, `generativelanguage.googleapis.com` (only with your key), and your own
-  calendar links. The allow-list is enforced in `src-tauri/capabilities/default.json`.
+  `open.er-api.com`, `generativelanguage.googleapis.com` (only with your key), your own
+  calendar links, and `api.github.com` for the update check (once a day, and only while
+  **Settings → General → Check for updates automatically** is on; it asks GitHub for the
+  latest release and sends no data about you). The allow-list is enforced per window in
+  `src-tauri/capabilities/`.
 
 ## Light on resources
 
@@ -169,8 +183,11 @@ sit at or near 0% while idle, and stay low while music plays.
 
 Honest list, so there are no surprises:
 
-- **Today notifications** are Paranoia's own (reminders, focus, calendar alerts). Reading
-  other apps' Windows notifications needs a packaged (MSIX) identity this installer doesn't have.
+- **Windows notifications** only mirror while the toggle is on and Windows granted
+  access. If Windows said no, allow it in Windows Settings > Privacy & security >
+  Notifications, then toggle it off and on in Paranoia. Classic Bluetooth devices report
+  their connection state reliably; some BLE devices only show after they have been
+  present for a few seconds.
 - **Glass** doesn't truly blur or refract the desktop behind it — a transparent window
   can't sample the desktop. It fakes the depth with gradients, highlights and album tint.
 - **Overlays** appear in addition to Windows' own volume/brightness flyout, not instead of it.
@@ -209,7 +226,7 @@ downloads Rust crates and the NSIS tool, so it needs internet and takes a few mi
 ```
 assets/icon.svg          app icon source (black glass pill, violet + amber dots)
 src/                     React + TypeScript UI (one bundle, picked per window)
-  notch/                 Notch shell, Home, Today, To-do, Tools, Shelf, Clipboard
+  notch/                 Notch shell, Home, Calendar, To-do, Tools, Shelf, Clipboard
   ask/                   Ask Paranoia + Translate
   settings/              Settings window
   widgets/               the 9 widgets
