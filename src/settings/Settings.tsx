@@ -273,7 +273,7 @@ function Widgets() {
         ))}
       </div>
 
-      <Slider title="Notch size" desc="Scales the pill and panel. Switch pages with the mouse wheel or Left/Right arrows while the panel is open." value={s.notchScale} min={80} max={105} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
+      <Slider title="Notch size" desc="Scales the pill and panel. Switch pages with the mouse wheel or Left/Right arrows while the panel is open." value={s.notchScale} min={80} max={150} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
       <Opt
         title="Monitor"
         desc={

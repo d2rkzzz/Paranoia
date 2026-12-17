@@ -651,12 +651,22 @@ pub fn run() {
                         .and_then(|s| s.get("monitor").and_then(|v| v.as_str().map(String::from)))
                         .unwrap_or_default();
                     st.set_monitor(monitor);
+                    let scale = app
+                        .state::<kv::Kv>()
+                        .get("settings")
+                        .and_then(|s| s.get("notchScale").and_then(|v| v.as_f64()))
+                        .unwrap_or(100.0);
+                    st.set_scale(scale / 100.0);
                 };
             }
             {
                 let state = app.state::<notch::NotchState>();
-                let picked = state.0.lock().map(|st| st.monitor().to_string()).unwrap_or_default();
-                notch::place(&notch, &picked, false);
+                let (picked, scale) = state
+                    .0
+                    .lock()
+                    .map(|st| (st.monitor().to_string(), st.scale()))
+                    .unwrap_or_else(|_| (String::new(), 1.0));
+                notch::place(&notch, &picked, false, scale);
             }
             notch::show_no_activate(&notch);
             // Re-center when the display layout or scaling changes.
@@ -665,12 +675,12 @@ pub fn run() {
             notch.on_window_event(move |e| match e {
                 tauri::WindowEvent::ScaleFactorChanged { .. } => {
                     let state = h2.state::<notch::NotchState>();
-                    let (picked, open) = state
+                    let (picked, open, scale) = state
                         .0
                         .lock()
-                        .map(|st| (st.monitor().to_string(), st.expanded()))
-                        .unwrap_or_default();
-                    notch::place(&n2, &picked, open);
+                        .map(|st| (st.monitor().to_string(), st.expanded(), st.scale()))
+                        .unwrap_or_else(|_| (String::new(), false, 1.0));
+                    notch::place(&n2, &picked, open, scale);
                 }
                 // Shelf drops saved in Rust; the JS onDragDropEvent handler
                 // is the fallback and dedupe makes double delivery harmless.

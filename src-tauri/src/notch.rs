@@ -33,7 +33,25 @@ pub const NOTCH_W_COLLAPSED: f64 = 560.0;
 /// showed up as ~11% CPU / "Very high" power while everything else sat at
 /// 0%. Collapsed it is pill + shadow; open it is panel + shadow.
 pub const NOTCH_H: f64 = 84.0;
-pub const NOTCH_H_OPEN: f64 = 500.0; // 440 panel * 1.05 max scale + 8 top + shadow margin
+pub const NOTCH_H_OPEN: f64 = 500.0; // 440 panel * 1.05 + 8 top + shadow margin
+
+/// Window surface for a notch scale (Settings slider, 0.8..=1.5). At or
+/// below 105% the historic sizes stand, so the GPU composite area does
+/// not grow for anyone who never touches the slider. Past that the
+/// window grows with the island: open fits the 680x440 panel scaled
+/// (1020x660 at 150%) plus the same margins as at 105%; collapsed fits
+/// the widest pill (lyrics 470) and tallest (Bluetooth 56 + top offset).
+/// Frontend winW() in Notch.tsx mirrors the open width.
+pub fn dims(open: bool, scale: f64) -> (f64, f64) {
+    let scale = scale.clamp(0.8, 1.5);
+    if scale <= 1.05 {
+        if open { (NOTCH_W, NOTCH_H_OPEN) } else { (NOTCH_W_COLLAPSED, NOTCH_H) }
+    } else if open {
+        (680.0 * scale + 46.0, 440.0 * scale + 38.0)
+    } else {
+        (470.0 * scale + 90.0, 64.0 * scale + 20.0)
+    }
+}
 
 #[derive(Deserialize, Clone, Copy, Default, Debug)]
 pub struct Rect {
@@ -73,6 +91,8 @@ pub struct Inner {
     /// Monitor the user picked in Settings, by monitor id (see monitor_id).
     /// Empty means the primary monitor.
     monitor: String,
+    /// Notch size scale from Settings (0.8..=1.5); sizes the window.
+    scale: f64,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -126,6 +146,12 @@ impl Inner {
     pub fn expanded(&self) -> bool {
         self.expanded
     }
+    pub fn set_scale(&mut self, v: f64) {
+        self.scale = v.clamp(0.8, 1.5);
+    }
+    pub fn scale(&self) -> f64 {
+        if self.scale > 0.0 { self.scale } else { 1.0 }
+    }
 }
 
 #[derive(Default)]
@@ -171,7 +197,7 @@ fn monitor_id(m: &tauri::Monitor) -> String {
 /// monitor. No-op when the window is already exactly there, so the
 /// frontend can re-assert the pick on a timer (unplug/replug self-heals)
 /// without fighting the open/close resize.
-pub fn place(win: &WebviewWindow, chosen: &str, open: bool) {
+pub fn place(win: &WebviewWindow, chosen: &str, open: bool, scale: f64) {
     let picked = if chosen.is_empty() {
         None
     } else {
@@ -184,8 +210,8 @@ pub fn place(win: &WebviewWindow, chosen: &str, open: bool) {
         .or_else(|| win.current_monitor().ok().flatten());
     if let Some(m) = mon {
         let s = m.scale_factor();
-        let logical_h = if open { NOTCH_H_OPEN } else { NOTCH_H };
-        let w = ((if open { NOTCH_W } else { NOTCH_W_COLLAPSED }) * s).round() as u32;
+        let (logical_w, logical_h) = dims(open, scale);
+        let w = (logical_w * s).round() as u32;
         let h = (logical_h * s).round() as u32;
         let x = m.position().x + (m.size().width as i32 - w as i32) / 2;
         let y = m.position().y;
@@ -238,23 +264,22 @@ pub fn notch_list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
 #[tauri::command]
 pub fn notch_set_monitor(app: AppHandle, state: State<'_, NotchState>, id: String) {
     let Some(win) = app.get_webview_window("notch") else { return };
-    let open = {
+    let (open, scale) = {
         let Ok(mut st) = state.0.lock() else { return };
         st.set_monitor(id.clone());
         if st.dragging {
             return;
         }
-        st.expanded
+        (st.expanded, st.scale())
     };
-    place(&win, &id, open);
+    place(&win, &id, open, scale);
 }
 
 /// Resize the window surface to the mode: grow before the panel animates
 /// in, shrink only after the close animation has finished.
-pub fn set_height(win: &WebviewWindow, open: bool) {
+pub fn set_height(win: &WebviewWindow, open: bool, scale: f64) {
     let s = win.scale_factor().unwrap_or(1.0);
-    let h = if open { NOTCH_H_OPEN } else { NOTCH_H };
-    let w = if open { NOTCH_W } else { NOTCH_W_COLLAPSED };
+    let (w, h) = dims(open, scale);
     // Grow/shrink around the center so the pill never jumps sideways.
     if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
         let new_w = (w * s).round() as i32;
@@ -274,10 +299,10 @@ fn shrink_later(app: &AppHandle) {
         let state = app.state::<NotchState>();
         // !dragging too: a shrink scheduled just before a drag started must
         // not resize the window under the in-flight OLE drag.
-        let still_closed = state.0.lock().map(|st| !st.expanded && !st.dragging).unwrap_or(false);
-        if still_closed {
+        let shrink = state.0.lock().ok().and_then(|st| (!st.expanded && !st.dragging).then(|| st.scale()));
+        if let Some(scale) = shrink {
             if let Some(win) = app.get_webview_window("notch") {
-                set_height(&win, false);
+                set_height(&win, false, scale);
             }
         }
     });
@@ -298,7 +323,7 @@ fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: boo
         st.pinned = false;
     }
     if value {
-        set_height(win, true);
+        set_height(win, true, st.scale());
     }
     let _ = win.set_ignore_cursor_events(!value);
     let _ = app.emit_to("notch", "notch-expanded", value);
@@ -404,9 +429,13 @@ pub fn start_poller(app: AppHandle) {
             };
 
             let button_down = left_button_down();
-            // Pill rect arrives in 760-wide coordinates; collapsed window is
-            // 560 wide, so its local pill x is shifted by half the difference.
-            let pill_shift = (NOTCH_W - NOTCH_W_COLLAPSED) / 2.0;
+            // Pill rect arrives in open-window coordinates; the collapsed
+            // window is narrower, so its local pill x shifts by half the
+            // width difference (both grow past 105% notch scale).
+            let pill_shift = {
+                let scale = app.state::<NotchState>().0.lock().map(|st| st.scale()).unwrap_or(1.0);
+                (dims(true, scale).0 - dims(false, scale).0) / 2.0
+            };
             let (act, next_sleep, want_ignore) = {
                 let state = app.state::<NotchState>();
                 let Ok(mut st) = state.0.lock() else { continue };
@@ -520,7 +549,8 @@ pub fn start_poller(app: AppHandle) {
                 Act::Expand | Act::Collapse => {
                     let open = matches!(act, Act::Expand);
                     if open {
-                        set_height(&win, true);
+                        let scale = app.state::<NotchState>().0.lock().map(|st| st.scale()).unwrap_or(1.0);
+                        set_height(&win, true, scale);
                     }
                     let _ = win.set_ignore_cursor_events(!open);
                     ignore_applied = !open;
@@ -541,10 +571,26 @@ pub fn start_poller(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn notch_set_rects(state: State<'_, NotchState>, pill: Rect, panel: Rect) {
-    if let Ok(mut st) = state.0.lock() {
+pub fn notch_set_rects(app: AppHandle, state: State<'_, NotchState>, pill: Rect, panel: Rect) {
+    // Panel rect width is 680 * notch scale, so the scale rides along
+    // without a second command. On change, resize/recenter the window
+    // (never mid-drag: resizing under an OLE drag cancels the drop).
+    let resize = {
+        let Ok(mut st) = state.0.lock() else { return };
         st.pill = pill;
         st.panel = panel;
+        let scale = (panel.w / 680.0).clamp(0.8, 1.5);
+        if (scale - st.scale()).abs() > 0.001 && !st.dragging {
+            st.set_scale(scale);
+            Some((st.monitor.clone(), st.expanded, scale))
+        } else {
+            None
+        }
+    };
+    if let Some((monitor, open, scale)) = resize {
+        if let Some(win) = app.get_webview_window("notch") {
+            place(&win, &monitor, open, scale);
+        }
     }
 }
 
@@ -667,7 +713,8 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
     } else {
         let fs_hidden = state.0.lock().map(|s| s.hidden_for_fullscreen).unwrap_or(false);
         if !fs_hidden {
-            set_height(&win, false);
+            let scale = state.0.lock().map(|s| s.scale()).unwrap_or(1.0);
+            set_height(&win, false, scale);
             show_no_activate(&win);
         }
     }

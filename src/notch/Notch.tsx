@@ -18,10 +18,10 @@ import { Shelf, type ShelfItem } from "./Shelf";
 import { Clipboard } from "./Clipboard";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 
-// Must match NOTCH_W in src-tauri/src/notch.rs.
-const WIN_W = 760;
+// Open-window width; must match dims() in src-tauri/src/notch.rs.
+const winW = (scale: number) => (scale <= 1.05 ? 760 : 680 * scale + 46);
 const OPEN_W = 680;
-const OPEN_H = 440; // fits Home incl. session chips row; window NOTCH_H_OPEN must exceed 440*1.05+8
+const OPEN_H = 440; // fits Home incl. session chips row; window height grows past 105% scale (dims in notch.rs)
 
 type Tab = "home" | "calendar" | "tasks" | "tools" | "shelf" | "clipboard";
 const TABS: { id: Tab; name: string; icon: string }[] = [
@@ -506,12 +506,12 @@ export function Notch() {
   else if (focusOn) (pw = 220), (ph = 34);
   const w = open ? OPEN_W : pw;
   const h = open ? OPEN_H : ph;
-  const scale = Math.min(s.notchScale, 105) / 100; // 680*1.05=714 fits 760 window with margins
+  const scale = Math.min(s.notchScale, 150) / 100; // window grows with scale past 105% so 680*1.5=1020 never clips
 
   useEffect(() => {
     invoke("notch_set_rects", {
-      pill: { x: (WIN_W - pw * scale) / 2, y: top, w: pw * scale, h: ph * scale },
-      panel: { x: (WIN_W - OPEN_W * scale) / 2, y: top, w: OPEN_W * scale, h: OPEN_H * scale },
+      pill: { x: (winW(scale) - pw * scale) / 2, y: top, w: pw * scale, h: ph * scale },
+      panel: { x: (winW(scale) - OPEN_W * scale) / 2, y: top, w: OPEN_W * scale, h: OPEN_H * scale },
     });
   }, [pw, ph, top, scale]);
 

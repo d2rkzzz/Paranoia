@@ -276,7 +276,7 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void, bo
     reduceGpu: s.reduceGpu === true,
     winNotifications: s.winNotifications === true,
     autoUpdateCheck: s.autoUpdateCheck !== false,
-    notchScale: clampNum(s.notchScale, 80, 105, 100),
+    notchScale: clampNum(s.notchScale, 80, 150, 100),
     followPlayingApp: s.followPlayingApp !== false,
     preferredMediaApp: typeof s.preferredMediaApp === "string" ? s.preferredMediaApp : "",
     monitor: typeof s.monitor === "string" ? s.monitor : "",
