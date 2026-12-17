@@ -1965,3 +1965,49 @@ button.ly:not(.grad-text) { background: none; }
 .alarm.compact .alarm-bell { width: 48px; height: 48px; }
 .alarm.compact .alarm-actions { width: 100%; }
 .alarm.compact .alarm-actions button { height: 52px; font-size: 17px; border-radius: 16px; }
+
+/* Panel content entrance: sections rise, settle from a slight scale and
+   clear from blur in a short stagger, instead of the whole panel fading
+   as one block. Starts at the same 300ms mark as the panel reveal, so
+   the island is near full size and the fixed layout is never seen
+   cropped; the pill still hides instantly and the panel still hides
+   instantly on close (glitch fixes untouched). Transform/filter/opacity
+   only -- no layout shift. Closing resets the sections quickly with no
+   stagger delay, so reversing mid-open retargets cleanly and the next
+   open starts from the same place. @starting-style gives tab switches
+   the same entrance. */
+.panel-head,
+.panel-page > * > *:not(.undo-toast) {
+  opacity: 0;
+  transform: translateY(14px) scale(0.97);
+  filter: blur(6px);
+  transition: opacity 0.12s var(--ease), transform 0.12s var(--ease), filter 0.12s var(--ease);
+}
+.island.open .panel-head,
+.island.open .panel-page > * > *:not(.undo-toast) {
+  opacity: 1;
+  transform: none;
+  filter: none;
+  transition: opacity 0.34s var(--ease), transform 0.38s var(--ease-spring), filter 0.34s var(--ease);
+  transition-delay: 0.3s;
+}
+.island.open .panel-page > * > *:not(.undo-toast):nth-child(2) { transition-delay: 0.34s; }
+.island.open .panel-page > * > *:not(.undo-toast):nth-child(3) { transition-delay: 0.38s; }
+.island.open .panel-page > * > *:not(.undo-toast):nth-child(4) { transition-delay: 0.42s; }
+.island.open .panel-page > * > *:not(.undo-toast):nth-child(5) { transition-delay: 0.46s; }
+.island.open .panel-page > * > *:not(.undo-toast):nth-child(n+6) { transition-delay: 0.5s; }
+@starting-style {
+  .island.open .panel-head,
+  .island.open .panel-page > * > *:not(.undo-toast) {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+    filter: blur(6px);
+  }
+}
+/* The sections carry the entrance now; the page itself no longer fades
+   as one block underneath them. */
+.panel-page { opacity: 1; transform: none; transition: none; }
+html[data-reduce-gpu="1"] .panel-head,
+html[data-reduce-gpu="1"] .panel-page > * > *:not(.undo-toast) {
+  opacity: 1; transform: none; filter: none; transition: none;
+}
