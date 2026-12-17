@@ -18,7 +18,8 @@ use windows::Win32::{
     Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
     UI::WindowsAndMessaging::{
         GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, IsZoomed, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        GetWindowThreadProcessId, IsZoomed, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
+        SWP_NOACTIVATE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     },
 };
 
@@ -169,6 +170,25 @@ fn hwnd_of(win: &WebviewWindow) -> Option<HWND> {
     win.hwnd().ok()
 }
 
+/// Move + resize in ONE SetWindowPos call. Tauri's set_position then
+/// set_size (or the reverse) paints one frame in between with the new
+/// origin but the old size: the island, centered in the window, jumps
+/// sideways by half the width change and back -- the one-frame glitch
+/// at the end of close (shrink_later) and the start of open.
+fn set_bounds(win: &WebviewWindow, x: i32, y: i32, w: u32, h: u32) {
+    if let Some(hwnd) = hwnd_of(win) {
+        let ok = unsafe {
+            SetWindowPos(hwnd, None, x, y, w as i32, h as i32, SWP_NOZORDER | SWP_NOACTIVATE)
+        }
+        .is_ok();
+        if ok {
+            return;
+        }
+    }
+    let _ = win.set_size(PhysicalSize::new(w, h));
+    let _ = win.set_position(PhysicalPosition::new(x, y));
+}
+
 /// Remove the window from Alt+Tab and the taskbar.
 pub fn make_tool_window(win: &WebviewWindow) {
     if let Some(h) = hwnd_of(win) {
@@ -226,8 +246,7 @@ pub fn place(win: &WebviewWindow, chosen: &str, open: bool, scale: f64) {
         let already = win.outer_position().map(|p| p.x == x && p.y == y).unwrap_or(false)
             && win.outer_size().map(|sz| sz.width == w && sz.height == h).unwrap_or(false);
         if !already {
-            let _ = win.set_size(PhysicalSize::new(w, h));
-            let _ = win.set_position(PhysicalPosition::new(x, y));
+            set_bounds(win, x, y, w, h);
         }
     }
 }
@@ -288,16 +307,16 @@ pub fn notch_set_monitor(app: AppHandle, state: State<'_, NotchState>, id: Strin
 pub fn set_height(win: &WebviewWindow, open: bool, scale: f64) {
     let s = win.scale_factor().unwrap_or(1.0);
     let (w, h) = dims(open, scale);
-    // Grow/shrink around the center so the pill never jumps sideways.
+    // Grow/shrink around the center so the pill never jumps sideways,
+    // atomically: one bounds change, no in-between frame.
+    let new_w = (w * s).round() as u32;
+    let new_h = (h * s).round() as u32;
     if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
-        let new_w = (w * s).round() as i32;
-        let x = pos.x + (size.width as i32 - new_w) / 2;
-        let _ = win.set_position(PhysicalPosition::new(x, pos.y));
+        let x = pos.x + (size.width as i32 - new_w as i32) / 2;
+        set_bounds(win, x, pos.y, new_w, new_h);
+    } else {
+        let _ = win.set_size(PhysicalSize::new(new_w, new_h));
     }
-    let _ = win.set_size(PhysicalSize::new(
-        (w * s).round() as u32,
-        (h * s).round() as u32,
-    ));
 }
 
 fn shrink_later(app: &AppHandle) {
