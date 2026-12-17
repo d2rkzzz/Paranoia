@@ -259,7 +259,7 @@ function Widgets() {
         {(["classic", "floating", "glass"] as const).map((st) => (
           <button key={st} className={`style-opt ${s.notchStyle === st ? "on" : ""}`} onClick={() => patch({ notchStyle: st })}>
             <div
-              className={`style-prev ${st === "classic" ? "classic-prev" : ""}`}
+              className="style-prev"
               style={
                 st === "classic"
                   ? { top: 0, borderRadius: "0 0 10px 10px" }
