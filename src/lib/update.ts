@@ -4,7 +4,7 @@
 // page. Fails gracefully while no release exists (404 = no nag).
 import { getJson } from "./net";
 
-export const CURRENT_VERSION = "0.2.0";
+export const CURRENT_VERSION = "0.3.0";
 export const RELEASES_URL = "https://github.com/d2rkzzz/Paranoia/releases";
 
 export type UpdateResult =

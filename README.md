@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.2.0-7c3aed" alt="Version 0.2.0" /></a>
+  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.3.0-7c3aed" alt="Version 0.3.0" /></a>
   <a href="https://www.microsoft.com/windows"><img src="https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011-0078d4" alt="Windows 10 1809+ and Windows 11" /></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24c8db" alt="Built with Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" /></a>
@@ -27,7 +27,7 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-> Grab `Paranoia_0.2.0_x64-setup.exe` from the
+> Grab `Paranoia_0.3.0_x64-setup.exe` from the
 > [latest release](https://github.com/d2rkzzz/Paranoia/releases/latest) and run it.
 > Prefer building it yourself? It takes one command, see below.
 
@@ -42,7 +42,7 @@ account, no license key, no store purchase, no tracking. Your data stays on your
 | --- | --- |
 | **Music** | Now Playing from Windows media controls: Spotify, Apple Music, YouTube, anything in Chrome/Edge/Firefox. Cover, progress (click to seek or drag to scrub, it follows your cursor), play/pause, next/previous. When several apps have music, session chips let you pick which one Paranoia controls; by default it follows whichever is actually playing. |
 | **Synced lyrics** | Line-by-line lyrics from [LRCLIB](https://lrclib.net) with a glowing current line and skeleton bars while they load. Off by default, one button to toggle. While lyrics are on, the collapsed pill keeps showing the current line like a karaoke bar. |
-| **Ask Paranoia** | **Ctrl+Alt+Space**, powered by Google Gemini with your own free key. Follow-ups, copy, new chat. Press **Ctrl+Tab** and it becomes a translator. End a sum with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers, no key needed. |
+| **Ask Paranoia** | **Ctrl+Alt+Space**, powered by Google Gemini with your own free key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End a sum with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers, no key needed. |
 | **Widgets** | Pick 2 of 9 for Home: Weather, Next Prayer, World Clock, Moon, Focus, Battery, Countdown, This Week, Water. |
 | **To-do & calendar** | Month calendar with per-day to-dos, times and reminders. Google Calendar (secret iCal link) and iPhone/iCloud calendars (public link), read-only, no sign-in. |
 | **Focus & water** | Pomodoro timer with an alarm when a session ends (music pauses, then resumes), plus a simple water tracker. The alarm fills the screen by default; **Settings > Notch & widgets > Fullscreen alarm** switches it to a small window that still rings until you stop it. |
@@ -60,19 +60,23 @@ Ask, Translate, Smart OCR, Minimize, Hide, Settings, Start with Windows, About a
 Start with Windows is on by default from the first install; turn it off in the tray or
 Settings and it stays off.
 
-## What's new in 0.2.0
+## What's new in 0.3.0
 
-- Microinteractions across the app: sliding tab indicator, buttons that press in,
-  icons that morph, and animations you can interrupt mid-flight
-- Optional Windows notifications in the pill, plus a Snooze button on to-do reminders
-- Animated undo when you delete a to-do or remove a Shelf item
-- Timeline drag scrubbing that follows your cursor, like the volume bar
-- Skeleton bars while lyrics load
-- Brighter tab icons, and Home no longer clips at the bottom
+- Bluetooth peek: headphones, controllers, mice and keyboards flash in the pill
+  when they connect, with a battery ring when Windows reports the level
+- Monitor picker: choose which screen the notch lives on, it moves back on its own
+  if that screen is unplugged
+- Notch size goes up to 150% now
+- Settings search, and shortcut remapping warns you about conflicts
+- Clipboard privacy: history is capped, private copies from password managers are
+  never recorded, OCR text is not saved to history, and you can turn recording off
+- The fullscreen alarm can be turned off in Settings; it still rings until you stop it
+- Panel sections cascade in when the notch opens, and the one-frame jump at the
+  end of the open/close animation is gone
 
 ## Install
 
-1. Download the installer (see the note at the top) and run `Paranoia_0.2.0_x64-setup.exe`.
+1. Download the installer (see the note at the top) and run `Paranoia_0.3.0_x64-setup.exe`.
    It installs for your user only — no admin rights needed. If WebView2 is missing
    (rare on Windows 10/11), the installer fetches it from Microsoft.
 2. On first start, Settings opens on **Welcome** with three optional setup steps.
@@ -220,7 +224,7 @@ npm run typecheck
 
 `npm run app:build` regenerates the app icons from `assets/icon.svg`, then writes
 `src-tauri/target/release/paranoia.exe` and the installer at
-`src-tauri/target/release/bundle/nsis/Paranoia_0.2.0_x64-setup.exe`. The first build
+`src-tauri/target/release/bundle/nsis/Paranoia_0.3.0_x64-setup.exe`. The first build
 downloads Rust crates and the NSIS tool, so it needs internet and takes a few minutes.
 
 ```
