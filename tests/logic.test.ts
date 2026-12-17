@@ -1,6 +1,8 @@
 // Run: npm run test:logic  (pure logic checks, no Tauri needed)
 import { evaluate } from "../src/lib/math";
-import { parseLrc, lineAt, cleanTitle } from "../src/lib/lyrics";
+import { parseLrc, lineAt, cleanTitle, lyricsKey, lyricsFresh, LYRICS_MISS_TTL } from "../src/lib/lyrics";
+import { sanitizeSettings, DEFAULT_SETTINGS } from "../src/lib/store";
+import { sanitizeFocus, sanitizeWater } from "../src/lib/data";
 import { parseIcs } from "../src/lib/ical";
 import { moon, methodFor, prayerInstant, pickNextPrayer } from "../src/lib/world";
 
@@ -68,6 +70,36 @@ eq("next 5m before Maghrib", pickNextPrayer(tangier, Date.parse("2026-12-13T17:1
 eq("next after Maghrib", pickNextPrayer(tangier, Date.parse("2026-12-13T17:20:00Z"))?.name, "Isha");
 eq("next after Isha none", pickNextPrayer(tangier, Date.parse("2026-12-13T19:00:00Z")), undefined);
 eq("next skips Sunrise", pickNextPrayer(tangier, Date.parse("2026-12-13T06:00:00Z"))?.name, "Dhuhr");
+
+// Settings sanitize: corrupt/hand-edited values never crash or poison numbers.
+const bad = sanitizeSettings({
+  geminiKey: 42, icalUrls: ["https://x/cal.ics", 7, null], place: { name: "T", lat: "35", lon: 0, country: "MA" },
+  clocks: ["Europe/London", "Not/AZone", 5], focusMinutes: NaN, waterGoal: Infinity, notchStyle: "weird",
+  prayerMethod: "x", clipboardHistory: "no", idleRotation: { worldTz: "Bogus/Zone" },
+});
+eq("sanitize geminiKey type", bad.geminiKey, "");
+eq("sanitize icalUrls type only", bad.icalUrls, ["https://x/cal.ics"]);
+eq("sanitize place.lat type", bad.place, null);
+eq("sanitize clocks tz", bad.clocks, ["Europe/London"]);
+eq("sanitize NaN focusMinutes", bad.focusMinutes, DEFAULT_SETTINGS.focusMinutes);
+eq("sanitize Infinity waterGoal", bad.waterGoal, DEFAULT_SETTINGS.waterGoal);
+eq("sanitize enum", bad.notchStyle, DEFAULT_SETTINGS.notchStyle);
+eq("sanitize prayerMethod", bad.prayerMethod, "auto");
+eq("sanitize clipboardHistory type", bad.clipboardHistory, true);
+eq("sanitize worldTz", bad.idleRotation.worldTz, "");
+eq("sanitize defaults intact", sanitizeSettings({}).prayerMethod, "auto");
+eq("sanitize place ok", sanitizeSettings({ place: { name: "Tangier", lat: 35.7, lon: -5.8, country: "MA", tz: "Africa/Casablanca" } }).place?.tz, "Africa/Casablanca");
+eq("sanitize place lat range", sanitizeSettings({ place: { name: "X", lat: 999, lon: 0, country: "" } }).place, null);
+
+// Focus/water NaN guards.
+eq("focus NaN", sanitizeFocus({ mode: "focus", endsAt: NaN, left: null, sessions: NaN, date: 3 }), { mode: "idle", endsAt: null, left: null, sessions: 0, date: "", total: undefined });
+eq("water NaN", sanitizeWater({ date: "2026-12-17", count: NaN }), { date: "2026-12-17", count: 0 });
+
+// Lyrics: album separates cache entries; misses expire, hits do not.
+eq("lyrics key album", lyricsKey("A", "T", "One", 100) !== lyricsKey("A", "T", "Two", 100), true);
+eq("lyrics miss fresh", lyricsFresh({ at: 1000, v: null }, 1000 + LYRICS_MISS_TTL - 1), true);
+eq("lyrics miss expired", lyricsFresh({ at: 1000, v: null }, 1000 + LYRICS_MISS_TTL + 1), false);
+eq("lyrics hit kept", lyricsFresh({ at: 0, v: { synced: [], plain: "x", instrumental: false } }, 10 ** 12), true);
 
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);

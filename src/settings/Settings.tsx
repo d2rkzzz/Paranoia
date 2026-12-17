@@ -1027,8 +1027,11 @@ function Tools() {
     <>
       <h1>Clipboard & OCR</h1>
       <h2>Clipboard history</h2>
-      <p className="lead">Everything you copy (text and images) is kept with no limit, only on this PC. Open it with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>. Pinned items survive Clear.</p>
-      <button className="btn" onClick={() => (invoke("clip_clear"), setCleared(true))}>
+      <p className="lead">Text and images you copy are kept on this PC only, up to the newest 500 items. Pinned items are never trimmed and survive Clear. Open it with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>. Copies marked private by password managers, and OCR text, are never recorded.</p>
+      <Opt title="Keep clipboard history" desc="Off stops recording new copies. What is already saved stays until you clear it.">
+        <Toggle on={s.clipboardHistory} onChange={(v) => patch({ clipboardHistory: v })} />
+      </Opt>
+      <button className="btn" onClick={() => invoke("clip_clear").then(() => setCleared(true)).catch((e) => console.error("clipboard clear failed", e))}>
         <Icon name="trash" size={13} /> {cleared ? "Cleared" : "Clear history (keep pinned)"}
       </button>
       <h2>Smart OCR</h2>

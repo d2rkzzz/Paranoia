@@ -5,29 +5,110 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const cache = new Map<string, unknown>();
+const persisted = new Map<string, unknown>(); // last value known to be on disk
+const rev = new Map<string, number>(); // bumped on every local/remote change
+const queues = new Map<string, Promise<unknown>>(); // writes per key, in call order
+const inflightGet = new Map<string, Promise<unknown>>();
+const pendingWrites = new Map<string, number>();
+const ownWrites = new Set<string>();
+let writeSeq = 0;
 const subs = new Map<string, Set<(v: unknown) => void>>();
 let listening = false;
+
+const bump = (key: string) => rev.set(key, (rev.get(key) ?? 0) + 1);
+const notify = (key: string, v: unknown) => subs.get(key)?.forEach((f) => f(v));
 
 function ensureListener() {
   if (listening) return;
   listening = true;
-  listen<{ key: string; value: unknown }>("kv-changed", (e) => {
-    cache.set(e.payload.key, e.payload.value);
-    subs.get(e.payload.key)?.forEach((f) => f(e.payload.value));
+  listen<{ key: string; value: unknown; origin?: string }>("kv-changed", (e) => {
+    const { key, value, origin } = e.payload;
+    persisted.set(key, value);
+    // Own echo, or a remote write landing while a newer local write is queued:
+    // the optimistic cache is already ahead; applying this would roll it back.
+    // (The queued write persists last; on its failure rollback uses persisted.)
+    if ((origin && ownWrites.has(origin)) || (pendingWrites.get(key) ?? 0) > 0) return;
+    bump(key);
+    cache.set(key, value);
+    notify(key, value);
   });
 }
 
 export async function kvGet<T>(key: string, fallback: T): Promise<T> {
   if (cache.has(key)) return (cache.get(key) ?? fallback) as T;
-  const v = await invoke<unknown>("kv_get", { key });
-  cache.set(key, v);
-  return (v ?? fallback) as T;
+  const pending = inflightGet.get(key);
+  if (pending) return ((await pending) ?? fallback) as T;
+  const rev0 = rev.get(key) ?? 0;
+  const load = (async () => {
+    const v = await invoke<unknown>("kv_get", { key });
+    // A set/broadcast landed while loading: it is newer than this read and
+    // must not be overwritten by it.
+    if ((rev.get(key) ?? 0) !== rev0 || cache.has(key)) return cache.get(key);
+    cache.set(key, v);
+    persisted.set(key, v);
+    return v;
+  })();
+  inflightGet.set(key, load);
+  try {
+    return ((await load) ?? fallback) as T;
+  } finally {
+    if (inflightGet.get(key) === load) inflightGet.delete(key);
+  }
+}
+
+/** Optimistic write, serialized per key. On persist failure the optimistic
+ *  value rolls back to the last persisted one (unless a newer set already
+ *  superseded it) and the error is thrown, never reported as success. */
+function enqueueWrite(key: string, optimistic: unknown, write: (origin: string) => Promise<unknown>): Promise<unknown> {
+  bump(key);
+  cache.set(key, optimistic);
+  notify(key, optimistic);
+  const origin = `${Math.random().toString(36).slice(2)}-${++writeSeq}`;
+  ownWrites.add(origin);
+  pendingWrites.set(key, (pendingWrites.get(key) ?? 0) + 1);
+  const run = async () => {
+    try {
+      const saved = await write(origin);
+      persisted.set(key, saved);
+      if (cache.get(key) === optimistic && saved !== optimistic) {
+        cache.set(key, saved);
+        notify(key, saved);
+      }
+      return saved;
+    } catch (e) {
+      if (cache.get(key) === optimistic) {
+        if (persisted.has(key)) {
+          cache.set(key, persisted.get(key));
+          notify(key, persisted.get(key));
+        } else {
+          cache.delete(key);
+          notify(key, undefined);
+        }
+      }
+      throw e;
+    } finally {
+      ownWrites.delete(origin);
+      pendingWrites.set(key, (pendingWrites.get(key) ?? 1) - 1);
+    }
+  };
+  const q = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(run);
+  queues.set(key, q);
+  return q;
 }
 
 export async function kvSet<T>(key: string, value: T): Promise<void> {
-  cache.set(key, value);
-  subs.get(key)?.forEach((f) => f(value));
-  await invoke("kv_set", { key, value });
+  await enqueueWrite(key, value, async (origin) => {
+    await invoke("kv_set", { key, value, origin });
+    return value;
+  });
+}
+
+/** Merge fields into a stored object in Rust (under its lock), so windows
+ *  patching different fields cannot clobber each other with stale blobs. */
+export async function kvPatch(key: string, patch: Record<string, unknown>): Promise<void> {
+  const base = cache.get(key);
+  const optimistic = { ...(base && typeof base === "object" ? (base as object) : {}), ...patch };
+  await enqueueWrite(key, optimistic, (origin) => invoke<unknown>("kv_patch", { key, patch, origin }));
 }
 
 /** React state backed by the shared store. */
@@ -37,16 +118,20 @@ export function useKv<T>(key: string, fallback: T): [T, (v: T | ((old: T) => T))
   const ref = useRef(value);
   ref.current = value;
   const fallbackRef = useRef(fallback);
+  const dirty = useRef(false); // a local set happened; the initial load must not win
 
   useEffect(() => {
     ensureListener();
     let alive = true;
-    kvGet<T>(key, fallbackRef.current).then((v) => {
-      if (alive) {
-        setValue(v);
-        setReady(true);
-      }
-    });
+    kvGet<T>(key, fallbackRef.current)
+      .then((v) => {
+        if (alive && !dirty.current) setValue(v);
+        if (alive) setReady(true);
+      })
+      .catch((e) => {
+        console.error(`kv load failed for ${key}`, e);
+        if (alive) setReady(true);
+      });
     const f = (v: unknown) => setValue((v ?? fallbackRef.current) as T);
     if (!subs.has(key)) subs.set(key, new Set());
     subs.get(key)!.add(f);
@@ -59,9 +144,11 @@ export function useKv<T>(key: string, fallback: T): [T, (v: T | ((old: T) => T))
   const update = useCallback(
     (v: T | ((old: T) => T)) => {
       const next = typeof v === "function" ? (v as (o: T) => T)(ref.current) : v;
+      dirty.current = true;
       ref.current = next;
       setValue(next);
-      void kvSet(key, next);
+      // Rollback on failure arrives via the subscription; log so it is visible.
+      void kvSet(key, next).catch((e) => console.error(`kv save failed for ${key}`, e));
     },
     [key],
   );
@@ -135,6 +222,7 @@ export type Settings = {
   widgetGradients: boolean;
   reduceGpu: boolean;
   winNotifications: boolean;
+  clipboardHistory: boolean;
   autoUpdateCheck: boolean;
   notchScale: number;
   shortcuts: Record<string, string>;
@@ -196,6 +284,7 @@ export const DEFAULT_SETTINGS: Settings = {
   widgetGradients: true,
   reduceGpu: false,
   winNotifications: false,
+  clipboardHistory: true,
   autoUpdateCheck: true,
   notchScale: 100,
   shortcuts: { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T" },
@@ -235,59 +324,138 @@ function sanitizeIdleRotation(raw: unknown): Settings["idleRotation"] {
   };
 }
 
-export function useSettings(): [Settings, (patch: Partial<Settings>) => void, boolean] {
-  const [s, set, ready] = useKv<Partial<Settings>>("settings", {});
+const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback);
+const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(v as T) ? (v as T) : fallback;
+export const isTimeZone = (v: unknown): v is string => {
+  if (typeof v !== "string" || !v) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: v });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+function sanitizePlace(raw: unknown): Place | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Partial<Place>;
+  if (typeof r.lat !== "number" || !Number.isFinite(r.lat) || r.lat < -90 || r.lat > 90) return null;
+  if (typeof r.lon !== "number" || !Number.isFinite(r.lon) || r.lon < -180 || r.lon > 180) return null;
+  return { name: str(r.name), lat: r.lat, lon: r.lon, country: str(r.country), ...(isTimeZone(r.tz) ? { tz: r.tz } : {}) };
+}
+
+/** Every field type/range-checked: stored settings from older builds (or a
+ *  hand-edited/corrupt file) must never crash a window or poison a number. */
+export function sanitizeSettings(raw: unknown): Settings {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Partial<Settings>;
+  const d = DEFAULT_SETTINGS;
   // Compat: the old "Today" section is now "Calendar"; a stored sections.today
   // carries over when sections.calendar was never written.
-  const storedSections = s.sections as (Partial<Settings["sections"]> & { today?: boolean }) | undefined;
-  const sections = { ...DEFAULT_SETTINGS.sections, ...(storedSections ?? {}) };
-  if (storedSections?.calendar === undefined && typeof storedSections?.today === "boolean") sections.calendar = storedSections.today;
-  delete (sections as { today?: boolean }).today;
-  // Stored settings from older builds (or a hand-edited file) must never
-  // leave the panel with no visible section or a broken widget pair.
+  const storedSections = (s.sections && typeof s.sections === "object" ? s.sections : {}) as Partial<Settings["sections"]> & { today?: unknown };
+  const sections: Settings["sections"] = {
+    home: bool(storedSections.home, d.sections.home),
+    calendar: bool(storedSections.calendar, bool(storedSections.today, d.sections.calendar)),
+    tasks: bool(storedSections.tasks, d.sections.tasks),
+    tools: bool(storedSections.tools, d.sections.tools),
+    shelf: bool(storedSections.shelf, d.sections.shelf),
+    clipboard: bool(storedSections.clipboard, d.sections.clipboard),
+  };
   if (!Object.values(sections).some(Boolean)) sections.home = true;
   const rawWidgets = Array.isArray(s.widgets) ? s.widgets.filter((w) => WIDGET_IDS.includes(w)) : [];
   const widgets: [WidgetId, WidgetId] = [
-    rawWidgets[0] ?? DEFAULT_SETTINGS.widgets[0],
-    rawWidgets.find((w) => w !== rawWidgets[0]) ?? DEFAULT_SETTINGS.widgets.find((w) => w !== rawWidgets[0])!,
+    rawWidgets[0] ?? d.widgets[0],
+    rawWidgets.find((w) => w !== rawWidgets[0]) ?? d.widgets.find((w) => w !== rawWidgets[0])!,
   ];
-  const theme = { ...DEFAULT_SETTINGS.theme, ...(s.theme ?? {}) };
-  theme.mode = ["preset", "solid", "gradient"].includes(theme.mode) ? theme.mode : "preset";
-  theme.solid = hex(theme.solid, DEFAULT_SETTINGS.theme.solid);
-  theme.gradA = hex(theme.gradA, DEFAULT_SETTINGS.theme.gradA);
-  theme.gradB = hex(theme.gradB, DEFAULT_SETTINGS.theme.gradB);
-  const shortcuts = { ...DEFAULT_SETTINGS.shortcuts };
-  for (const [k, v] of Object.entries(s.shortcuts ?? {})) if (typeof v === "string" && v) shortcuts[k] = v;
-  const merged: Settings = {
-    ...DEFAULT_SETTINGS, ...s,
+  const rawTheme = (s.theme && typeof s.theme === "object" ? s.theme : {}) as Partial<Settings["theme"]>;
+  const theme: Settings["theme"] = {
+    mode: oneOf(rawTheme.mode, ["preset", "solid", "gradient"] as const, "preset"),
+    preset: str(rawTheme.preset, d.theme.preset),
+    solid: hex(rawTheme.solid, d.theme.solid),
+    gradA: hex(rawTheme.gradA, d.theme.gradA),
+    gradB: hex(rawTheme.gradB, d.theme.gradB),
+  };
+  const shortcuts = { ...d.shortcuts };
+  if (s.shortcuts && typeof s.shortcuts === "object")
+    for (const [k, v] of Object.entries(s.shortcuts)) if (typeof v === "string" && v) shortcuts[k] = v;
+  const rawOverlays = (s.overlays && typeof s.overlays === "object" ? s.overlays : {}) as Partial<Settings["overlays"]>;
+  const rawCountdown = (s.countdown && typeof s.countdown === "object" ? s.countdown : {}) as Partial<Settings["countdown"]>;
+  const idle = sanitizeIdleRotation(s.idleRotation);
+  return {
+    notchStyle: oneOf(s.notchStyle, ["classic", "floating", "glass"] as const, d.notchStyle),
+    monitor: str(s.monitor),
+    hideFullscreen: bool(s.hideFullscreen, d.hideFullscreen),
     widgets,
-    countdown: { ...DEFAULT_SETTINGS.countdown, ...(s.countdown ?? {}) },
-    overlays: { ...DEFAULT_SETTINGS.overlays, ...(s.overlays ?? {}) },
+    geminiKey: str(s.geminiKey).slice(0, 512),
+    geminiModel: str(s.geminiModel) || d.geminiModel,
+    translateTarget: str(s.translateTarget) || d.translateTarget,
+    // Type only (crash-safety); URL validity stays with the calendar loader.
+    icalUrls: (Array.isArray(s.icalUrls) ? s.icalUrls.filter((u): u is string => typeof u === "string") : []).slice(0, 20),
+    place: sanitizePlace(s.place),
+    useMyLocation: bool(s.useMyLocation, d.useMyLocation),
+    prayerMethod: typeof s.prayerMethod === "number" && Number.isFinite(s.prayerMethod) ? clampNum(s.prayerMethod, 0, 23, 3) : "auto",
+    prayerSchool: s.prayerSchool === 1 ? 1 : 0,
+    tempUnit: oneOf(s.tempUnit, ["celsius", "fahrenheit"] as const, d.tempUnit),
+    clocks: [...new Set((Array.isArray(s.clocks) ? s.clocks : d.clocks).filter(isTimeZone))].slice(0, 12),
+    countdown: { label: str(rawCountdown.label, d.countdown.label), date: str(rawCountdown.date, d.countdown.date) },
+    waterGoal: clampNum(s.waterGoal, 1, 30, d.waterGoal),
+    waterGlassMl: clampNum(s.waterGlassMl, 50, 1000, d.waterGlassMl),
+    focusMinutes: clampNum(s.focusMinutes, 1, 180, d.focusMinutes),
+    breakMinutes: clampNum(s.breakMinutes, 1, 60, d.breakMinutes),
+    focusAlarm: bool(s.focusAlarm, d.focusAlarm),
+    peekKey: oneOf(s.peekKey, ["ctrl", "alt", "shift", "off"] as const, d.peekKey),
+    alarmPauseMusic: bool(s.alarmPauseMusic, d.alarmPauseMusic),
+    overlays: {
+      volume: bool(rawOverlays.volume, d.overlays.volume),
+      brightness: bool(rawOverlays.brightness, d.overlays.brightness),
+      caps: bool(rawOverlays.caps, d.overlays.caps),
+      lang: bool(rawOverlays.lang, d.overlays.lang),
+      bluetooth: bool(rawOverlays.bluetooth, d.overlays.bluetooth),
+    },
+    lyrics: bool(s.lyrics, d.lyrics),
+    lyricsInPill: bool(s.lyricsInPill, d.lyricsInPill),
+    coverStyle: oneOf(s.coverStyle, ["default", "rounded", "spin", "bouncy", "off"] as const, d.coverStyle),
+    titleEffect: oneOf(s.titleEffect, ["default", "glow", "flicker", "neon", "glitch", "gradient", "off"] as const, d.titleEffect),
+    showSourceApp: bool(s.showSourceApp, d.showSourceApp),
+    showArtist: bool(s.showArtist, d.showArtist),
+    showAlbum: bool(s.showAlbum, d.showAlbum),
+    coverSpinSeconds: clampNum(s.coverSpinSeconds, 4, 30, d.coverSpinSeconds),
+    glitchIntensity: clampNum(s.glitchIntensity, 0, 100, d.glitchIntensity),
+    gradientSeconds: clampNum(s.gradientSeconds, 1, 10, d.gradientSeconds),
+    bouncyIntensity: clampNum(s.bouncyIntensity, 0, 100, d.bouncyIntensity),
+    pillTitleGlow: bool(s.pillTitleGlow, d.pillTitleGlow),
+    pillTitleGlowIntensity: clampNum(s.pillTitleGlowIntensity, 0, 100, d.pillTitleGlowIntensity),
+    minimized: bool(s.minimized, d.minimized),
+    followPlayingApp: bool(s.followPlayingApp, d.followPlayingApp),
+    preferredMediaApp: str(s.preferredMediaApp),
     sections,
     theme,
-    shortcuts,
-    coverSpinSeconds: clampNum(s.coverSpinSeconds, 4, 30, DEFAULT_SETTINGS.coverSpinSeconds),
-    glitchIntensity: clampNum(s.glitchIntensity, 0, 100, DEFAULT_SETTINGS.glitchIntensity),
-    gradientSeconds: clampNum(s.gradientSeconds, 1, 10, DEFAULT_SETTINGS.gradientSeconds),
-    bouncyIntensity: clampNum(s.bouncyIntensity, 0, 100, DEFAULT_SETTINGS.bouncyIntensity),
-    pillTitleGlowIntensity: clampNum(s.pillTitleGlowIntensity, 0, 100, DEFAULT_SETTINGS.pillTitleGlowIntensity),
-    minimized: s.minimized === true,
-    widgetGradients: s.widgetGradients !== false,
-    reduceGpu: s.reduceGpu === true,
-    winNotifications: s.winNotifications === true,
-    autoUpdateCheck: s.autoUpdateCheck !== false,
-    notchScale: clampNum(s.notchScale, 80, 150, 100),
-    followPlayingApp: s.followPlayingApp !== false,
-    preferredMediaApp: typeof s.preferredMediaApp === "string" ? s.preferredMediaApp : "",
-    monitor: typeof s.monitor === "string" ? s.monitor : "",
-    idleRotation: sanitizeIdleRotation(s.idleRotation),
+    font: str(s.font) || d.font,
     customFonts: (Array.isArray(s.customFonts) ? s.customFonts : [])
       .filter((f) => f && typeof f.id === "string" && typeof f.name === "string" &&
         typeof f.dataUrl === "string" && f.dataUrl.startsWith("data:font/") && f.dataUrl.length < 4_500_000)
       .slice(0, 6),
+    widgetGradients: bool(s.widgetGradients, d.widgetGradients),
+    reduceGpu: bool(s.reduceGpu, d.reduceGpu),
+    winNotifications: bool(s.winNotifications, d.winNotifications),
+    clipboardHistory: bool(s.clipboardHistory, d.clipboardHistory),
+    autoUpdateCheck: bool(s.autoUpdateCheck, d.autoUpdateCheck),
+    notchScale: clampNum(s.notchScale, 80, 150, 100),
+    shortcuts,
+    ocrLang: str(s.ocrLang) || d.ocrLang,
+    use24h: bool(s.use24h, d.use24h),
+    idleRotation: { ...idle, worldTz: isTimeZone(idle.worldTz) ? idle.worldTz : "" },
   };
+}
+
+export function useSettings(): [Settings, (patch: Partial<Settings>) => void, boolean] {
+  const [s, , ready] = useKv<Partial<Settings>>("settings", {});
+  const merged = sanitizeSettings(s);
   useEffect(() => { applyAppearance(merged); }, [JSON.stringify(merged.theme), merged.font, merged.widgetGradients, merged.reduceGpu, JSON.stringify(merged.customFonts.map((f) => f.id))]); // eslint-disable-line react-hooks/exhaustive-deps
-  const patch = useCallback((p: Partial<Settings>) => set((old) => ({ ...old, ...p })), [set]);
+  const patch = useCallback((p: Partial<Settings>) => {
+    void kvPatch("settings", p as Record<string, unknown>).catch((e) => console.error("settings save failed", e));
+  }, []);
   return [merged, patch, ready];
 }
 

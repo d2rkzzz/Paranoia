@@ -1,4 +1,4 @@
-//! Clipboard history: text and images, unlimited, stored only on this PC.
+//! Clipboard history: text and images, capped, stored only on this PC.
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -6,7 +6,7 @@ use std::{
     hash::{Hash, Hasher},
     path::PathBuf,
     sync::{
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Mutex,
     },
     thread,
@@ -16,6 +16,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 
 const MAX_TEXT: usize = 200_000;
+/// History cap. Pinned items are exempt and never trimmed.
+const MAX_ITEMS: usize = 500;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +43,7 @@ pub struct ClipStore {
     dir: PathBuf,
     items: Mutex<Vec<ClipItem>>,
     own_seq: AtomicU32,
+    suppress_next: AtomicBool,
 }
 
 fn now_ms() -> u64 {
@@ -57,61 +60,115 @@ impl ClipStore {
     pub fn load(app: &AppHandle) -> Self {
         let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("Paranoia")).join("clipboard");
         let _ = fs::create_dir_all(&dir);
-        let items = fs::read_to_string(dir.join("history.json"))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        ClipStore { dir, items: Mutex::new(items), own_seq: AtomicU32::new(0) }
-    }
-
-    fn save(&self, items: &[ClipItem]) {
-        if let Ok(s) = serde_json::to_string(items) {
-            let tmp = self.dir.join("history.json.tmp");
-            if fs::write(&tmp, s).is_ok() {
-                let _ = fs::rename(tmp, self.dir.join("history.json"));
+        let path = dir.join("history.json");
+        let mut items: Vec<ClipItem> = match fs::read_to_string(&path) {
+            Ok(s) => match serde_json::from_str(&s) {
+                Ok(v) => v,
+                Err(_) => {
+                    // Back the corrupt file up before any save overwrites it.
+                    crate::kv::backup_corrupt(&path);
+                    Vec::new()
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(_) => {
+                crate::kv::backup_corrupt(&path);
+                Vec::new()
+            }
+        };
+        let store = ClipStore { dir, items: Mutex::new(Vec::new()), own_seq: AtomicU32::new(0), suppress_next: AtomicBool::new(false) };
+        let trimmed = trim(&mut items);
+        if !trimmed.is_empty() && store.save(&items).is_ok() {
+            for it in trimmed.iter().filter(|x| x.kind == "image") {
+                let _ = fs::remove_file(&it.image);
             }
         }
+        if let Ok(mut slot) = store.items.lock() {
+            *slot = items;
+        }
+        store
+    }
+
+    fn save(&self, items: &[ClipItem]) -> Result<(), String> {
+        let s = serde_json::to_string(items).map_err(|e| e.to_string())?;
+        let tmp = self.dir.join("history.json.tmp");
+        fs::write(&tmp, s).map_err(|e| format!("could not save clipboard history: {e}"))?;
+        fs::rename(tmp, self.dir.join("history.json"))
+            .map_err(|e| format!("could not save clipboard history: {e}"))
     }
 
     fn push(&self, mut item: ClipItem) -> bool {
         let Ok(mut items) = self.items.lock() else { return false };
+        // Mutate a copy; only commit (and delete trimmed image files) once the
+        // save reaches disk, so a failed save changes nothing.
+        let mut next = items.clone();
+        let mut drop_files: Vec<String> = Vec::new();
         // Same content again: move the old entry to the top instead of duplicating it.
-        if let Some(i) = items.iter().position(|x| x.kind == item.kind && x.hash == item.hash) {
-            let mut old = items.remove(i);
+        if let Some(i) = next.iter().position(|x| x.kind == item.kind && x.hash == item.hash) {
+            let mut old = next.remove(i);
             old.ts = item.ts;
             if item.kind == "image" && !item.image.is_empty() && item.image != old.image {
-                let _ = fs::remove_file(&item.image);
+                drop_files.push(item.image.clone());
             }
-            items.insert(0, old);
+            next.insert(0, old);
         } else {
-            item.id = items.iter().map(|x| x.id).max().unwrap_or(0) + 1;
-            items.insert(0, item);
+            item.id = next.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+            next.insert(0, item);
         }
-        self.save(&items);
+        for it in trim(&mut next).iter().filter(|x| x.kind == "image") {
+            drop_files.push(it.image.clone());
+        }
+        if self.save(&next).is_err() {
+            return false;
+        }
+        *items = next;
+        for f in drop_files {
+            let _ = fs::remove_file(f);
+        }
         true
     }
+}
+
+/// Drop oldest unpinned items past the cap; returns what was removed.
+fn trim(items: &mut Vec<ClipItem>) -> Vec<ClipItem> {
+    let mut removed = Vec::new();
+    let mut unpinned = items.iter().filter(|x| !x.pinned).count();
+    let mut i = items.len();
+    while unpinned > MAX_ITEMS && i > 0 {
+        i -= 1;
+        if !items[i].pinned {
+            removed.push(items.remove(i));
+            unpinned -= 1;
+        }
+    }
+    removed
 }
 
 /// Password managers and other apps mark private copies with these standard formats.
 /// Paranoia honors them and does not record such copies.
 fn excluded_by_source() -> bool {
     use clipboard_win::raw;
-    let Ok(_open) = clipboard_win::Clipboard::new_attempts(10) else { return false };
+    // Fail closed: if the privacy markers cannot be checked, do not record.
+    let Ok(_open) = clipboard_win::Clipboard::new_attempts(10) else { return true };
     for name in ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"] {
-        if let Some(f) = raw::register_format(name) {
-            if raw::is_format_avail(f.get()) {
-                return true;
-            }
+        match raw::register_format(name) {
+            Some(f) if raw::is_format_avail(f.get()) => return true,
+            Some(_) => {}
+            None => return true,
         }
     }
     for name in ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
-        if let Some(f) = raw::register_format(name) {
-            if raw::is_format_avail(f.get()) {
+        match raw::register_format(name) {
+            Some(f) if raw::is_format_avail(f.get()) => {
                 let mut buf = [0u8; 4];
-                if raw::get(f.get(), &mut buf).is_ok() && u32::from_le_bytes(buf) == 0 {
-                    return true;
+                match raw::get(f.get(), &mut buf) {
+                    Ok(_) if u32::from_le_bytes(buf) != 0 => {}
+                    // Explicit 0, or unreadable marker: do not record.
+                    _ => return true,
                 }
             }
+            Some(_) => {}
+            None => return true,
         }
     }
     false
@@ -128,12 +185,30 @@ pub fn start(app: AppHandle) {
             }
             last_seq = seq;
             let store = app.state::<ClipStore>();
+            if store.suppress_next.swap(false, Ordering::SeqCst) {
+                continue;
+            }
             if store.own_seq.load(Ordering::SeqCst) == seq {
+                continue;
+            }
+            // Settings off switch: clipboardHistory=false stops recording
+            // (existing history is kept until the user clears it).
+            let recording_off = app
+                .state::<crate::kv::Kv>()
+                .get("settings")
+                .and_then(|s| s.get("clipboardHistory").and_then(|v| v.as_bool()))
+                == Some(false);
+            if recording_off {
                 continue;
             }
             // Give the source app a moment to finish writing all formats.
             thread::sleep(Duration::from_millis(60));
             if excluded_by_source() {
+                continue;
+            }
+            // A newer copy landed while we checked: let the next pass handle
+            // it under its own privacy markers instead of recording it here.
+            if unsafe { GetClipboardSequenceNumber() } != seq {
                 continue;
             }
             let Ok(mut cb) = arboard::Clipboard::new() else { continue };
@@ -189,10 +264,22 @@ fn write_png(path: &PathBuf, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> 
     wr.write_image_data(rgba).map_err(|e| e.to_string())
 }
 
-/// Mark the clipboard change we are about to cause as ours, so it is not re-recorded.
+/// Mark the clipboard change we just caused as ours, so it is not re-recorded.
 pub fn mark_own(app: &AppHandle) {
     let seq = unsafe { GetClipboardSequenceNumber() };
-    app.state::<ClipStore>().own_seq.store(seq, Ordering::SeqCst);
+    let store = app.state::<ClipStore>();
+    store.own_seq.store(seq, Ordering::SeqCst);
+    store.suppress_next.store(false, Ordering::SeqCst);
+}
+
+/// Suppress the next clipboard change before causing it (OCR / private copy):
+/// closes the race where the monitor polls between set_text and mark_own.
+pub fn suppress_next(app: &AppHandle) {
+    app.state::<ClipStore>().suppress_next.store(true, Ordering::SeqCst);
+}
+
+pub fn clear_suppress(app: &AppHandle) {
+    app.state::<ClipStore>().suppress_next.store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -218,68 +305,100 @@ pub fn clip_list(store: State<'_, ClipStore>, query: String, limit: usize) -> (V
 #[tauri::command]
 pub fn clip_copy(app: AppHandle, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
     let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id).cloned()).ok_or("not found")?;
-    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    if item.kind == "text" {
-        cb.set_text(item.text).map_err(|e| e.to_string())?;
-    } else {
-        let dec = png::Decoder::new(std::io::BufReader::new(fs::File::open(&item.image).map_err(|e| e.to_string())?));
-        let mut reader = dec.read_info().map_err(|e| e.to_string())?;
-        let mut buf = vec![0; reader.output_buffer_size()];
-        let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
-        buf.truncate(info.buffer_size());
-        cb.set_image(arboard::ImageData {
-            width: info.width as usize,
-            height: info.height as usize,
-            bytes: std::borrow::Cow::Owned(buf),
-        })
-        .map_err(|e| e.to_string())?;
+    suppress_next(&app);
+    let result = (|| -> Result<(), String> {
+        let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+        if item.kind == "text" {
+            cb.set_text(item.text).map_err(|e| e.to_string())?;
+        } else {
+            let dec = png::Decoder::new(std::io::BufReader::new(fs::File::open(&item.image).map_err(|e| e.to_string())?));
+            let mut reader = dec.read_info().map_err(|e| e.to_string())?;
+            let mut buf = vec![0; reader.output_buffer_size()];
+            let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+            buf.truncate(info.buffer_size());
+            cb.set_image(arboard::ImageData {
+                width: info.width as usize,
+                height: info.height as usize,
+                bytes: std::borrow::Cow::Owned(buf),
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            mark_own(&app);
+            Ok(())
+        }
+        Err(e) => {
+            clear_suppress(&app);
+            Err(e)
+        }
     }
-    mark_own(&app);
+}
+
+#[tauri::command]
+pub fn clip_delete(app: AppHandle, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
+    let mut items = store.items.lock().map_err(|_| "clipboard store unavailable".to_string())?;
+    if let Some(i) = items.iter().position(|x| x.id == id) {
+        let mut next = items.clone();
+        let it = next.remove(i);
+        store.save(&next)?;
+        *items = next;
+        if it.kind == "image" {
+            let _ = fs::remove_file(it.image);
+        }
+    }
+    drop(items);
+    let _ = app.emit("clipboard-changed", ());
     Ok(())
 }
 
 #[tauri::command]
-pub fn clip_delete(app: AppHandle, store: State<'_, ClipStore>, id: u64) {
-    if let Ok(mut items) = store.items.lock() {
-        if let Some(i) = items.iter().position(|x| x.id == id) {
-            let it = items.remove(i);
-            if it.kind == "image" {
-                let _ = fs::remove_file(it.image);
-            }
-            store.save(&items);
-        }
+pub fn clip_pin(app: AppHandle, store: State<'_, ClipStore>, id: u64, pinned: bool) -> Result<(), String> {
+    let mut items = store.items.lock().map_err(|_| "clipboard store unavailable".to_string())?;
+    let mut next = items.clone();
+    if let Some(it) = next.iter_mut().find(|x| x.id == id) {
+        it.pinned = pinned;
     }
+    store.save(&next)?;
+    *items = next;
+    drop(items);
     let _ = app.emit("clipboard-changed", ());
-}
-
-#[tauri::command]
-pub fn clip_pin(app: AppHandle, store: State<'_, ClipStore>, id: u64, pinned: bool) {
-    if let Ok(mut items) = store.items.lock() {
-        if let Some(it) = items.iter_mut().find(|x| x.id == id) {
-            it.pinned = pinned;
-        }
-        store.save(&items);
-    }
-    let _ = app.emit("clipboard-changed", ());
+    Ok(())
 }
 
 /// Clear everything except pinned items.
 #[tauri::command]
-pub fn clip_clear(app: AppHandle, store: State<'_, ClipStore>) {
-    if let Ok(mut items) = store.items.lock() {
-        for it in items.iter().filter(|x| !x.pinned && x.kind == "image") {
-            let _ = fs::remove_file(&it.image);
-        }
-        items.retain(|x| x.pinned);
-        store.save(&items);
+pub fn clip_clear(app: AppHandle, store: State<'_, ClipStore>) -> Result<(), String> {
+    let mut items = store.items.lock().map_err(|_| "clipboard store unavailable".to_string())?;
+    let drop_files: Vec<String> = items
+        .iter()
+        .filter(|x| !x.pinned && x.kind == "image")
+        .map(|x| x.image.clone())
+        .collect();
+    let next: Vec<ClipItem> = items.iter().filter(|x| x.pinned).cloned().collect();
+    store.save(&next)?;
+    *items = next;
+    drop(items);
+    for f in drop_files {
+        let _ = fs::remove_file(f);
     }
     let _ = app.emit("clipboard-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
-pub fn copy_text(text: String) -> Result<(), String> {
+pub fn copy_text(app: AppHandle, text: String, record: Option<bool>) -> Result<(), String> {
     // Text copied from Paranoia itself (answers, translations) is recorded in history
-    // like any other copy.
-    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    cb.set_text(text).map_err(|e| e.to_string())
+    // like any other copy, unless record=false (OCR text is never recorded).
+    if record == Some(false) {
+        suppress_next(&app);
+    }
+    let mut cb = arboard::Clipboard::new().map_err(|e| { clear_suppress(&app); e.to_string() })?;
+    cb.set_text(text).map_err(|e| { clear_suppress(&app); e.to_string() })?;
+    if record == Some(false) {
+        mark_own(&app);
+    }
+    Ok(())
 }

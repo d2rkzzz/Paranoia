@@ -732,7 +732,7 @@ pub fn run() {
                         || al.is_enabled().unwrap_or(false)
                         || al.enable().is_ok();
                     if done {
-                        kv.set("autostartInitialized", serde_json::Value::Bool(true));
+                        let _ = kv.set("autostartInitialized", serde_json::Value::Bool(true));
                     }
                 }
             }
@@ -755,6 +755,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             kv::kv_get,
             kv::kv_set,
+            kv::kv_patch,
             notch::notch_set_rects,
             notch::notch_set_pinned,
             notch::notch_set_dragging,

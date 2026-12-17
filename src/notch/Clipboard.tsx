@@ -39,7 +39,7 @@ export function Clipboard() {
     <div className="col" style={{ height: "100%" }}>
       <div className="row">
         <span className="clip-search grow"><Icon name="search" size={13} /><input className="field" placeholder={`Search ${total} item${total === 1 ? "" : "s"}…`} value={q} onChange={(e) => setQ(e.target.value)} />{q && <button className="side-search-clear" onClick={() => setQ("")} aria-label="Clear search"><Icon name="x" size={11} /></button>}</span>
-        <button className="btn sm ghost" onClick={() => invoke("clip_clear")} title="Clear everything except pinned items">
+        <button className="btn sm ghost" onClick={() => invoke("clip_clear").catch((e) => console.error("clipboard clear failed", e))} title="Clear everything except pinned items">
           Clear
         </button>
       </div>
@@ -65,10 +65,10 @@ export function Clipboard() {
             {copied === it.id ? <span className="chip copy-pop" style={{ color: "var(--ok)" }}><Icon name="check" size={11} /> Copied</span> : <span className="faint" style={{ fontSize: 11 }}>{when(it.ts)}</span>}
             {it.pinned && <span className="clip-pin"><Icon name="pin" size={12} className="grad-icon" /></span>}
             <div className="acts" onClick={(e) => e.stopPropagation()}>
-              <button className={`icon-btn ${it.pinned ? "on" : ""}`} onClick={() => invoke("clip_pin", { id: it.id, pinned: !it.pinned })} title={it.pinned ? "Unpin" : "Pin"}>
+              <button className={`icon-btn ${it.pinned ? "on" : ""}`} onClick={() => invoke("clip_pin", { id: it.id, pinned: !it.pinned }).catch((e) => console.error("clipboard pin failed", e))} title={it.pinned ? "Unpin" : "Pin"}>
                 <Icon name="pin" size={13} />
               </button>
-              <button className="icon-btn" onClick={() => invoke("clip_delete", { id: it.id })} title="Delete">
+              <button className="icon-btn" onClick={() => invoke("clip_delete", { id: it.id }).catch((e) => console.error("clipboard delete failed", e))} title="Delete">
                 <Icon name="trash" size={13} />
               </button>
             </div>

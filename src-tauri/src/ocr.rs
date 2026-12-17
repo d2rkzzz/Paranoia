@@ -230,7 +230,14 @@ pub async fn ocr_recognize(app: AppHandle, x: f64, y: f64, w: f64, h: f64, lang:
     }
     if !text.trim().is_empty() {
         if let Ok(mut cb) = arboard::Clipboard::new() {
-            let _ = cb.set_text(text.clone());
+            // OCR text (often read off private screens) is never recorded
+            // in clipboard history.
+            crate::clip::suppress_next(&app);
+            if cb.set_text(text.clone()).is_ok() {
+                crate::clip::mark_own(&app);
+            } else {
+                crate::clip::clear_suppress(&app);
+            }
         }
     }
     let _ = app.emit("ocr-result", text.clone());

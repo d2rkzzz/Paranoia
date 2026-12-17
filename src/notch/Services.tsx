@@ -3,7 +3,7 @@
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FOCUS0, focusAction, useCalendar, useFocus, type Focus } from "../lib/data";
+import { FOCUS0, focusAction, useCalendar, useFocus, type Focus, sanitizeFocus } from "../lib/data";
 import { fmtTime } from "../lib/hooks";
 import { kvGet, kvSet, pushNote, useSettings, type Todo } from "../lib/store";
 import { checkForUpdate } from "../lib/update";
@@ -87,7 +87,7 @@ export function Services() {
         // Ring only for a session that just ended, not one that ran out while Paranoia was closed.
         if (s.focusAlarm && Date.now() - (focus.endsAt ?? 0) < 2 * 60_000) {
           await pushNote("Focus session done", body, "focus");
-          const sessions = (await kvGet<Focus>("focus", FOCUS0)).sessions;
+          const sessions = sanitizeFocus(await kvGet<Focus>("focus", FOCUS0)).sessions;
           await invoke("alarm_ring", {
             info: { kind: "focus", title: "Focus session done", body: `${body} Session ${sessions} today.` },
             pauseMusic: s.alarmPauseMusic,

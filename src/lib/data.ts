@@ -94,12 +94,42 @@ export function weekItems(events: CalEvent[], todos: Todo[], from = startOfWeek(
 export type Focus = { mode: "idle" | "focus" | "break"; endsAt: number | null; left: number | null; sessions: number; date: string; total?: number };
 export const FOCUS0: Focus = { mode: "idle", endsAt: null, left: null, sessions: 0, date: "" };
 
-export function useFocus() {
-  return useKv<Focus>("focus", FOCUS0);
+const finiteOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** Stored focus/water can hold NaN or wrong types (older builds, hand edits);
+ *  never let that reach timers or counters. */
+export function sanitizeFocus(raw: unknown): Focus {
+  const f = (raw && typeof raw === "object" ? raw : {}) as Partial<Focus>;
+  const mode = f.mode === "focus" || f.mode === "break" ? f.mode : "idle";
+  const endsAt = finiteOrNull(f.endsAt);
+  const left = finiteOrNull(f.left);
+  return {
+    mode: mode !== "idle" && endsAt === null && left === null ? "idle" : mode,
+    endsAt,
+    left: left === null ? null : Math.max(0, left),
+    sessions: typeof f.sessions === "number" && Number.isFinite(f.sessions) ? Math.max(0, Math.floor(f.sessions)) : 0,
+    date: typeof f.date === "string" ? f.date : "",
+    total: finiteOrNull(f.total) ?? undefined,
+  };
+}
+
+export function sanitizeWater(raw: unknown): Water {
+  const w = (raw && typeof raw === "object" ? raw : {}) as Partial<Water>;
+  return {
+    date: typeof w.date === "string" ? w.date : "",
+    count: typeof w.count === "number" && Number.isFinite(w.count) ? Math.max(0, Math.floor(w.count)) : 0,
+  };
+}
+
+export function useFocus(): [Focus, (v: Focus | ((old: Focus) => Focus)) => void, boolean] {
+  const [f, set, ready] = useKv<Focus>("focus", FOCUS0);
+  return [sanitizeFocus(f), set, ready];
 }
 
 export async function focusAction(action: "start" | "pause" | "resume" | "reset" | "skip" | "break" | "extend", focusMin: number, breakMin: number) {
-  const f = await kvGet<Focus>("focus", FOCUS0);
+  const f = sanitizeFocus(await kvGet<Focus>("focus", FOCUS0));
+  focusMin = Number.isFinite(focusMin) && focusMin > 0 ? focusMin : 25;
+  breakMin = Number.isFinite(breakMin) && breakMin > 0 ? breakMin : 5;
   const today = ymd(new Date());
   const sessions = f.date === today ? f.sessions : 0;
   let next: Focus = f;
@@ -120,7 +150,8 @@ export async function focusAction(action: "start" | "pause" | "resume" | "reset"
   await kvSet("focus", next);
 }
 
-export function focusRemaining(f: Focus, now = Date.now()) {
+export function focusRemaining(raw: Focus, now = Date.now()) {
+  const f = sanitizeFocus(raw);
   if (f.left !== null) return f.left;
   if (f.endsAt) return Math.max(0, f.endsAt - now);
   return 0;
@@ -131,8 +162,13 @@ export function focusRemaining(f: Focus, now = Date.now()) {
 export type Water = { date: string; count: number };
 
 export function useWater(): [number, (delta: number) => void] {
-  const [w, setW] = useKv<Water>("water", { date: "", count: 0 });
+  const [raw, setW] = useKv<Water>("water", { date: "", count: 0 });
+  const w = sanitizeWater(raw);
   const today = ymd(new Date());
   const count = w.date === today ? w.count : 0;
-  return [count, (delta: number) => setW((old) => ({ date: today, count: Math.max(0, (old.date === today ? old.count : 0) + delta) }))];
+  return [count, (delta: number) => setW((oldRaw) => {
+    const old = sanitizeWater(oldRaw);
+    const d = Number.isFinite(delta) ? delta : 0;
+    return { date: today, count: Math.max(0, (old.date === today ? old.count : 0) + d) };
+  })];
 }

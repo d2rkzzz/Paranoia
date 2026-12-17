@@ -19,6 +19,7 @@ async function generate(key: string, model: string, body: unknown, signal?: Abor
     headers: { "Content-Type": "application/json", "x-goog-api-key": key.trim() },
     body: JSON.stringify(body),
     signal,
+    timeoutMs: 90_000,
   });
   let data: GenResponse = {};
   try {

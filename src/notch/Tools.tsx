@@ -91,7 +91,7 @@ export function Tools() {
         {ocr && (
           <>
             <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 4, background: "#0e0e14", padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
-            <button className="btn sm" onClick={() => { void invoke("copy_text", { text: ocr }); setCopied(true); setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied)} className="w-val">{copied ? "Copied" : "Copy again"}</span></button>
+            <button className="btn sm" onClick={() => { void invoke("copy_text", { text: ocr, record: false }); setCopied(true); setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied)} className="w-val">{copied ? "Copied" : "Copy again"}</span></button>
           </>
         )}
       </div>

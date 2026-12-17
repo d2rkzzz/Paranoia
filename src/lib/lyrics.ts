@@ -13,7 +13,14 @@ type LrcRecord = {
   syncedLyrics?: string | null;
 };
 
-const mem = new Map<string, Lyrics>();
+const mem = new Map<string, { at: number; v: Lyrics }>();
+const inflight = new Map<string, Promise<Lyrics>>();
+/** A miss (offline / not found) is retried after this, not cached forever. */
+export const LYRICS_MISS_TTL = 10 * 60_000;
+export const lyricsKey = (artist: string, title: string, album: string, duration: number) =>
+  `${artist.toLowerCase()}|${title.toLowerCase()}|${album.trim().toLowerCase()}|${Math.round(duration)}`;
+export const lyricsFresh = (hit: { at: number; v: Lyrics } | undefined, now = Date.now()) =>
+  !!hit && (hit.v !== null || now - hit.at < LYRICS_MISS_TTL);
 const UA = { "Lrclib-Client": "Paranoia 0.2.0" };
 
 export function parseLrc(lrc: string): LyricLine[] {
@@ -54,37 +61,49 @@ export function cleanTitle(title: string, artist: string) {
   return { title: t, artist: a };
 }
 
-export async function fetchLyrics(title: string, artist: string, album: string, duration: number): Promise<Lyrics> {
+export function fetchLyrics(title: string, artist: string, album: string, duration: number): Promise<Lyrics> {
   const c = cleanTitle(title, artist);
-  const key = `${c.artist}|${c.title}|${Math.round(duration)}`;
-  if (mem.has(key)) return mem.get(key)!;
-  let result: Lyrics = null;
-  try {
-    const p = new URLSearchParams({ track_name: c.title, artist_name: c.artist });
-    if (album) p.set("album_name", album);
-    if (duration > 0) p.set("duration", String(Math.round(duration)));
-    const r = await getJson<LrcRecord>(`https://lrclib.net/api/get?${p}`, { headers: UA });
-    result = toLyrics(r);
-  } catch {
-    /* not an exact match: fall back to search */
-  }
-  if (!result || (!result.synced.length && !result.plain)) {
+  const key = lyricsKey(c.artist, c.title, album, duration);
+  const hit = mem.get(key);
+  if (lyricsFresh(hit)) return Promise.resolve(hit!.v);
+  const pending = inflight.get(key);
+  if (pending) return pending;
+  const load = (async (): Promise<Lyrics> => {
+    let result: Lyrics = null;
     try {
-      const p = new URLSearchParams({ track_name: c.title });
-      if (c.artist) p.set("artist_name", c.artist);
-      const list = await getJson<LrcRecord[]>(`https://lrclib.net/api/search?${p}`, { headers: UA });
-      const scored = list
-        .filter((x) => x.syncedLyrics || x.plainLyrics)
-        .map((x) => ({ x, d: duration > 0 && x.duration ? Math.abs(x.duration - duration) : 0 }))
-        .filter((s) => duration <= 0 || s.d < 8)
-        .sort((a, b) => Number(!!b.x.syncedLyrics) - Number(!!a.x.syncedLyrics) || a.d - b.d);
-      if (scored[0]) result = toLyrics(scored[0].x);
+      const p = new URLSearchParams({ track_name: c.title, artist_name: c.artist });
+      if (album) p.set("album_name", album);
+      if (duration > 0) p.set("duration", String(Math.round(duration)));
+      const r = await getJson<LrcRecord>(`https://lrclib.net/api/get?${p}`, { headers: UA });
+      result = toLyrics(r);
     } catch {
-      /* offline or not found */
+      /* not an exact match: fall back to search */
     }
-  }
-  mem.set(key, result);
-  return result;
+    if (!result || (!result.synced.length && !result.plain)) {
+      try {
+        const p = new URLSearchParams({ track_name: c.title });
+        if (c.artist) p.set("artist_name", c.artist);
+        const list = await getJson<LrcRecord[]>(`https://lrclib.net/api/search?${p}`, { headers: UA });
+        const scored = list
+          .filter((x) => x.syncedLyrics || x.plainLyrics)
+          .map((x) => ({ x, d: duration > 0 && x.duration ? Math.abs(x.duration - duration) : 0 }))
+          .filter((s) => duration <= 0 || s.d < 8)
+          .sort((a, b) => Number(!!b.x.syncedLyrics) - Number(!!a.x.syncedLyrics) || a.d - b.d);
+        if (scored[0]) result = toLyrics(scored[0].x);
+        else if (result && !result.instrumental) result = null; // empty record = a miss, TTL applies
+      } catch {
+        if (result && !result.instrumental) result = null;
+      }
+    }
+    if (mem.size >= 100) mem.delete(mem.keys().next().value!);
+    mem.set(key, { at: Date.now(), v: result });
+    return result;
+  })();
+  inflight.set(key, load);
+  void load.finally(() => {
+    if (inflight.get(key) === load) inflight.delete(key);
+  });
+  return load;
 }
 
 export function lineAt(lines: LyricLine[], pos: number) {
