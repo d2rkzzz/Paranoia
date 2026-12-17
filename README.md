@@ -176,7 +176,9 @@ Honest list, so there are no surprises:
 - **Overlays** appear in addition to Windows' own volume/brightness flyout, not instead of it.
 - **Brightness** only works on screens that report it through WMI (laptops/tablets).
 - **Shelf** can't drag files back out to other apps; use Copy and paste.
-- **The notch** sits on the primary monitor.
+- **The notch** sits on one monitor: pick it in Settings > Notch & widgets > Monitor
+  (primary by default). Unplug that monitor and it falls back to the primary screen,
+  then returns when you plug it back in.
 - **Calendar recurrence** covers the common RRULE forms; rare ones (like "second Tuesday
   of the month") show only the first occurrence.
 - **My location** needs Windows Location turned on for desktop apps; otherwise pick a city.

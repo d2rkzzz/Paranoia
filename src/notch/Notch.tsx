@@ -509,6 +509,15 @@ export function Notch() {
   useEffect(() => {
     invoke("notch_set_peek_key", { key: s.peekKey });
   }, [s.peekKey]);
+  // Monitor pick: move now, then re-assert every 5s. Rust no-ops when the
+  // notch is already in place, and falls back to the primary monitor while
+  // the picked one is unplugged (and moves back when it returns).
+  useEffect(() => {
+    const send = () => void invoke("notch_set_monitor", { id: s.monitor }).catch(() => {});
+    send();
+    const t = setInterval(send, 5000);
+    return () => clearInterval(t);
+  }, [s.monitor]);
 
   return (
     <div className="notch-root">

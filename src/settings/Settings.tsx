@@ -233,9 +233,14 @@ function General() {
   );
 }
 
+type MonitorInfo = { id: string; width: number; height: number; primary: boolean };
+
 function Widgets() {
   const [s, patch] = useSettings();
   const [pending, setPending] = useState<WidgetId[]>([]);
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const loadMonitors = () => void invoke<MonitorInfo[]>("notch_list_monitors").then(setMonitors).catch(() => {});
+  useEffect(loadMonitors, []);
   const zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
   const [tz, setTz] = useState("");
   const pick = (id: WidgetId) => {
@@ -269,6 +274,32 @@ function Widgets() {
       </div>
 
       <Slider title="Notch size" desc="Scales the pill and panel. Switch pages with the mouse wheel or Left/Right arrows while the panel is open." value={s.notchScale} min={80} max={105} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
+      <Opt
+        title="Monitor"
+        desc={
+          monitors.length > 1
+            ? "Which screen the notch lives on. If that monitor is unplugged, the notch falls back to the primary screen and returns when you plug it back in."
+            : "Only one monitor detected. Plug in another screen and it will show up here."
+        }
+      >
+        <select
+          className="field"
+          style={{ width: 240 }}
+          value={s.monitor}
+          onFocus={loadMonitors}
+          onChange={(e) => patch({ monitor: e.target.value })}
+        >
+          <option value="">Primary monitor (automatic)</option>
+          {monitors.map((m, i) => (
+            <option key={m.id} value={m.id}>
+              {`Display ${i + 1} · ${m.width} x ${m.height}${m.primary ? " · Primary" : ""}`}
+            </option>
+          ))}
+          {s.monitor && !monitors.some((m) => m.id === s.monitor) && (
+            <option value={s.monitor}>Saved monitor (not connected)</option>
+          )}
+        </select>
+      </Opt>
       <h2>Idle rotation</h2>
       <Opt
         title="Rotate the collapsed pill"

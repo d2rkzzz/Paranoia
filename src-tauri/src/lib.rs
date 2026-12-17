@@ -627,9 +627,7 @@ pub fn run() {
                 .inner_size(notch::NOTCH_W_COLLAPSED, notch::NOTCH_H)
                 .build()?;
             notch::make_tool_window(&notch);
-            notch::place(&notch);
             let _ = notch.set_ignore_cursor_events(true);
-            notch::show_no_activate(&notch);
             {
                 let state = app.state::<notch::NotchState>();
                 let hide_fs = app
@@ -645,13 +643,35 @@ pub fn run() {
                         .and_then(|s| s.get("peekKey").and_then(|v| v.as_str().map(String::from)))
                         .unwrap_or_default();
                     st.set_peek_key(notch::PeekKey::parse(&peek));
+                    // Monitor pick from Settings ("" = primary). place()
+                    // falls back to primary if it is not connected.
+                    let monitor = app
+                        .state::<kv::Kv>()
+                        .get("settings")
+                        .and_then(|s| s.get("monitor").and_then(|v| v.as_str().map(String::from)))
+                        .unwrap_or_default();
+                    st.set_monitor(monitor);
                 };
             }
+            {
+                let state = app.state::<notch::NotchState>();
+                let picked = state.0.lock().map(|st| st.monitor().to_string()).unwrap_or_default();
+                notch::place(&notch, &picked, false);
+            }
+            notch::show_no_activate(&notch);
             // Re-center when the display layout or scaling changes.
             let n2 = notch.clone();
             let h2 = handle.clone();
             notch.on_window_event(move |e| match e {
-                tauri::WindowEvent::ScaleFactorChanged { .. } => notch::place(&n2),
+                tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                    let state = h2.state::<notch::NotchState>();
+                    let (picked, open) = state
+                        .0
+                        .lock()
+                        .map(|st| (st.monitor().to_string(), st.expanded()))
+                        .unwrap_or_default();
+                    notch::place(&n2, &picked, open);
+                }
                 // Shelf drops saved in Rust; the JS onDragDropEvent handler
                 // is the fallback and dedupe makes double delivery harmless.
                 tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Enter { .. })
@@ -731,6 +751,8 @@ pub fn run() {
             notch::notch_set_hide_fullscreen,
             notch::notch_collapse,
             notch::notch_set_peek_key,
+            notch::notch_list_monitors,
+            notch::notch_set_monitor,
             media::media_get,
             media::media_control,
             media::media_select,

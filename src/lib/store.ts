@@ -89,6 +89,8 @@ export const IDLE_ITEMS: IdleItemId[] = ["time", "prayer", "focus", "weather", "
 
 export type Settings = {
   notchStyle: "classic" | "floating" | "glass";
+  /** Monitor id the notch lives on (see notch_list_monitors). "" = primary. */
+  monitor: string;
   hideFullscreen: boolean;
   widgets: [WidgetId, WidgetId];
   geminiKey: string;
@@ -149,6 +151,7 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   notchStyle: "classic",
+  monitor: "",
   hideFullscreen: true,
   widgets: ["weather", "prayer"],
   geminiKey: "",
@@ -276,6 +279,7 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void, bo
     notchScale: clampNum(s.notchScale, 80, 105, 100),
     followPlayingApp: s.followPlayingApp !== false,
     preferredMediaApp: typeof s.preferredMediaApp === "string" ? s.preferredMediaApp : "",
+    monitor: typeof s.monitor === "string" ? s.monitor : "",
     idleRotation: sanitizeIdleRotation(s.idleRotation),
     customFonts: (Array.isArray(s.customFonts) ? s.customFonts : [])
       .filter((f) => f && typeof f.id === "string" && typeof f.name === "string" &&

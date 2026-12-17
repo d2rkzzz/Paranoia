@@ -1,8 +1,10 @@
 //! The notch window: a transparent, always-on-top window at the top center of the
-//! primary monitor. It stays click-through while collapsed; a cursor poller expands it
-//! when the pointer reaches the pill and collapses it when the pointer leaves the panel.
+//! monitor the user picked in Settings (primary by default, and as the fallback
+//! when the picked monitor is unplugged). It stays click-through while collapsed;
+//! a cursor poller expands it when the pointer reaches the pill and collapses it
+//! when the pointer leaves the panel.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::Mutex,
     thread,
@@ -13,7 +15,7 @@ use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
     UI::HiDpi::GetDpiForWindow,
     UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LBUTTON, VK_MENU, VK_SHIFT},
-    Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY},
+    Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
     UI::WindowsAndMessaging::{
         GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
         GetWindowThreadProcessId, IsZoomed, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
@@ -68,6 +70,9 @@ pub struct Inner {
     peeking: bool,
     /// Hidden by the user (hotkey or tray) until they show it again.
     user_hidden: bool,
+    /// Monitor the user picked in Settings, by monitor id (see monitor_id).
+    /// Empty means the primary monitor.
+    monitor: String,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -112,6 +117,15 @@ impl Inner {
     pub fn set_peek_key(&mut self, k: PeekKey) {
         self.peek_key = k;
     }
+    pub fn set_monitor(&mut self, id: String) {
+        self.monitor = id;
+    }
+    pub fn monitor(&self) -> &str {
+        &self.monitor
+    }
+    pub fn expanded(&self) -> bool {
+        self.expanded
+    }
 }
 
 #[derive(Default)]
@@ -142,23 +156,97 @@ fn hide(win: &WebviewWindow) {
     let _ = win.hide();
 }
 
-/// Put the notch window at the top center of the primary monitor.
-pub fn place(win: &WebviewWindow) {
-    let mon = win.primary_monitor().ok().flatten().or_else(|| win.current_monitor().ok().flatten());
+/// Stable id for a monitor: its device name (e.g. `\\.\DISPLAY2`) when
+/// Windows reports one, else its position, which at least survives a
+/// restart with the same layout. Stored in settings as the user's pick.
+fn monitor_id(m: &tauri::Monitor) -> String {
+    match m.name() {
+        Some(n) if !n.is_empty() => n.to_string(),
+        _ => format!("{}x{}", m.position().x, m.position().y),
+    }
+}
+
+/// Put the notch window at the top center of the picked monitor. An empty
+/// pick, or a pick that is no longer connected, falls back to the primary
+/// monitor. No-op when the window is already exactly there, so the
+/// frontend can re-assert the pick on a timer (unplug/replug self-heals)
+/// without fighting the open/close resize.
+pub fn place(win: &WebviewWindow, chosen: &str, open: bool) {
+    let picked = if chosen.is_empty() {
+        None
+    } else {
+        win.available_monitors()
+            .ok()
+            .and_then(|ms| ms.into_iter().find(|m| monitor_id(m) == chosen))
+    };
+    let mon = picked
+        .or_else(|| win.primary_monitor().ok().flatten())
+        .or_else(|| win.current_monitor().ok().flatten());
     if let Some(m) = mon {
         let s = m.scale_factor();
-        // Keep the current mode's size (place() also runs on DPI change,
-        // possibly while the panel is open).
-        let cur = win.inner_size().map(|sz| sz.height as f64 / s).unwrap_or(NOTCH_H);
-        let open = cur > 200.0;
         let logical_h = if open { NOTCH_H_OPEN } else { NOTCH_H };
         let w = ((if open { NOTCH_W } else { NOTCH_W_COLLAPSED }) * s).round() as u32;
         let h = (logical_h * s).round() as u32;
         let x = m.position().x + (m.size().width as i32 - w as i32) / 2;
         let y = m.position().y;
-        let _ = win.set_size(PhysicalSize::new(w, h));
-        let _ = win.set_position(PhysicalPosition::new(x, y));
+        let already = win.outer_position().map(|p| p.x == x && p.y == y).unwrap_or(false)
+            && win.outer_size().map(|sz| sz.width == w && sz.height == h).unwrap_or(false);
+        if !already {
+            let _ = win.set_size(PhysicalSize::new(w, h));
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+        }
     }
+}
+
+#[derive(Serialize)]
+pub struct MonitorInfo {
+    id: String,
+    /// Logical size, for the Settings label ("1920 x 1080").
+    width: u32,
+    height: u32,
+    primary: bool,
+}
+
+/// Monitors the user can pick from in Settings, primary first.
+#[tauri::command]
+pub fn notch_list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+    let Some(win) = app.get_webview_window("notch") else { return Vec::new() };
+    let primary_id = win.primary_monitor().ok().flatten().map(|m| monitor_id(&m));
+    let mut list: Vec<MonitorInfo> = win
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let s = m.scale_factor();
+            MonitorInfo {
+                primary: primary_id.as_deref() == Some(monitor_id(m).as_str()),
+                id: monitor_id(m),
+                width: (m.size().width as f64 / s).round() as u32,
+                height: (m.size().height as f64 / s).round() as u32,
+            }
+        })
+        .collect();
+    list.sort_by_key(|m| !m.primary);
+    list
+}
+
+/// Remember the picked monitor ("" = primary) and move the notch there.
+/// The frontend re-sends this every few seconds, so a monitor unplugged
+/// (falls back to primary) or plugged back in (notch returns) is picked
+/// up without a restart. Never moves mid-drag: resizing under an OLE
+/// drag cancels drop delivery (see Inner::dragging).
+#[tauri::command]
+pub fn notch_set_monitor(app: AppHandle, state: State<'_, NotchState>, id: String) {
+    let Some(win) = app.get_webview_window("notch") else { return };
+    let open = {
+        let Ok(mut st) = state.0.lock() else { return };
+        st.set_monitor(id.clone());
+        if st.dragging {
+            return;
+        }
+        st.expanded
+    };
+    place(&win, &id, open);
 }
 
 /// Resize the window surface to the mode: grow before the panel animates
@@ -219,8 +307,10 @@ fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: boo
     }
 }
 
-/// True when the foreground window covers the whole primary monitor (games, videos, slides).
-fn foreground_is_fullscreen() -> bool {
+/// True when the foreground window covers the whole monitor the notch is
+/// on (games, videos, slides). A fullscreen game on another monitor must
+/// not hide the notch.
+fn foreground_is_fullscreen(notch_hwnd: HWND) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.0.is_null() {
@@ -243,7 +333,7 @@ fn foreground_is_fullscreen() -> bool {
             return false;
         }
         let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-        if mon != MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY) {
+        if mon != MonitorFromWindow(notch_hwnd, MONITOR_DEFAULTTONEAREST) {
             return false;
         }
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -308,7 +398,7 @@ pub fn start_poller(app: AppHandle) {
             let fs_due = last_fs_check.elapsed() > Duration::from_millis(1000);
             let fs = if fs_due {
                 last_fs_check = Instant::now();
-                Some(foreground_is_fullscreen())
+                Some(foreground_is_fullscreen(hwnd))
             } else {
                 None
             };
