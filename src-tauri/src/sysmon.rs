@@ -94,15 +94,15 @@ fn endpoint_for(flow: windows::Win32::Media::Audio::EDataFlow) -> Option<IAudioE
     }
 }
 
-/// Endpoint on the calling (command) thread. Sync Tauri commands run on the
-/// main thread, which WebView2 has usually already COM-initialized as STA, so
-/// CoInitializeEx(MULTITHREADED) may fail with RPC_E_CHANGED_MODE; that is
-/// ignored, CoCreateInstance works in either apartment.
-///
-/// Cached per thread for a few seconds: a volume-slider drag fires dozens of
-/// calls, and enumerator + device + Activate per call is three COM round
-/// trips each. The short TTL still picks up a changed default device, and
-/// any failed call drops the cache at once.
+// Endpoint on the calling (command) thread. Sync Tauri commands run on the
+// main thread, which WebView2 has usually already COM-initialized as STA, so
+// CoInitializeEx(MULTITHREADED) may fail with RPC_E_CHANGED_MODE; that is
+// ignored, CoCreateInstance works in either apartment.
+//
+// Cached per thread for a few seconds: a volume-slider drag fires dozens of
+// calls, and enumerator + device + Activate per call is three COM round
+// trips each. The short TTL still picks up a changed default device, and
+// any failed call drops the cache at once.
 thread_local! {
     static EP_CACHE: RefCell<[Option<(Instant, IAudioEndpointVolume)>; 2]> =
         const { RefCell::new([None, None]) };

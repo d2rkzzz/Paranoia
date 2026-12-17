@@ -288,18 +288,18 @@ pub async fn clip_list(
     store: State<'_, ClipStore>,
     query: String,
     limit: usize,
-) -> (Vec<ClipItem>, usize) {
+) -> Result<(Vec<ClipItem>, usize), String> {
     if window.label() != "notch" {
-        return (Vec::new(), 0);
+        return Ok((Vec::new(), 0));
     }
     // Clone under the lock, then search/sort off the main thread: history
     // can hold 500 items with long texts, and this runs per keystroke.
     let items = store.items.lock().map(|i| i.clone()).unwrap_or_default();
     let limit = limit.clamp(1, 500);
     let query: String = query.chars().take(200).collect();
-    tauri::async_runtime::spawn_blocking(move || clip_list_blocking(items, query, limit))
+    Ok(tauri::async_runtime::spawn_blocking(move || clip_list_blocking(items, query, limit))
         .await
-        .unwrap_or_default()
+        .unwrap_or_default())
 }
 
 fn clip_list_blocking(items: Vec<ClipItem>, query: String, limit: usize) -> (Vec<ClipItem>, usize) {
