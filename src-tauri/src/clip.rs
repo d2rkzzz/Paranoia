@@ -283,8 +283,26 @@ pub fn clear_suppress(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn clip_list(store: State<'_, ClipStore>, query: String, limit: usize) -> (Vec<ClipItem>, usize) {
+pub async fn clip_list(
+    window: tauri::WebviewWindow,
+    store: State<'_, ClipStore>,
+    query: String,
+    limit: usize,
+) -> (Vec<ClipItem>, usize) {
+    if window.label() != "notch" {
+        return (Vec::new(), 0);
+    }
+    // Clone under the lock, then search/sort off the main thread: history
+    // can hold 500 items with long texts, and this runs per keystroke.
     let items = store.items.lock().map(|i| i.clone()).unwrap_or_default();
+    let limit = limit.clamp(1, 500);
+    let query: String = query.chars().take(200).collect();
+    tauri::async_runtime::spawn_blocking(move || clip_list_blocking(items, query, limit))
+        .await
+        .unwrap_or_default()
+}
+
+fn clip_list_blocking(items: Vec<ClipItem>, query: String, limit: usize) -> (Vec<ClipItem>, usize) {
     let total = items.len();
     let q = query.to_lowercase();
     let mut out: Vec<ClipItem> = items
@@ -292,7 +310,7 @@ pub fn clip_list(store: State<'_, ClipStore>, query: String, limit: usize) -> (V
         .filter(|x| q.is_empty() || (x.kind == "text" && x.text.to_lowercase().contains(&q)))
         .collect();
     out.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.ts.cmp(&a.ts)));
-    out.truncate(limit.max(1));
+    out.truncate(limit);
     // Keep payloads small: long texts are trimmed in the list view.
     for x in out.iter_mut() {
         if x.text.len() > 2000 {
@@ -303,7 +321,10 @@ pub fn clip_list(store: State<'_, ClipStore>, query: String, limit: usize) -> (V
 }
 
 #[tauri::command]
-pub fn clip_copy(app: AppHandle, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
+pub fn clip_copy(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
     let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id).cloned()).ok_or("not found")?;
     suppress_next(&app);
     let result = (|| -> Result<(), String> {
@@ -338,7 +359,10 @@ pub fn clip_copy(app: AppHandle, store: State<'_, ClipStore>, id: u64) -> Result
 }
 
 #[tauri::command]
-pub fn clip_delete(app: AppHandle, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
+pub fn clip_delete(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
     let mut items = store.items.lock().map_err(|_| "clipboard store unavailable".to_string())?;
     if let Some(i) = items.iter().position(|x| x.id == id) {
         let mut next = items.clone();
@@ -355,7 +379,10 @@ pub fn clip_delete(app: AppHandle, store: State<'_, ClipStore>, id: u64) -> Resu
 }
 
 #[tauri::command]
-pub fn clip_pin(app: AppHandle, store: State<'_, ClipStore>, id: u64, pinned: bool) -> Result<(), String> {
+pub fn clip_pin(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64, pinned: bool) -> Result<(), String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
     let mut items = store.items.lock().map_err(|_| "clipboard store unavailable".to_string())?;
     let mut next = items.clone();
     if let Some(it) = next.iter_mut().find(|x| x.id == id) {
@@ -370,7 +397,10 @@ pub fn clip_pin(app: AppHandle, store: State<'_, ClipStore>, id: u64, pinned: bo
 
 /// Clear everything except pinned items.
 #[tauri::command]
-pub fn clip_clear(app: AppHandle, store: State<'_, ClipStore>) -> Result<(), String> {
+pub fn clip_clear(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>) -> Result<(), String> {
+    if window.label() != "settings" && window.label() != "notch" {
+        return Err("not allowed".into());
+    }
     let mut items = store.items.lock().map_err(|_| "clipboard store unavailable".to_string())?;
     let drop_files: Vec<String> = items
         .iter()

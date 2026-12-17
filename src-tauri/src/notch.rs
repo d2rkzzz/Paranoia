@@ -157,6 +157,14 @@ impl Inner {
 #[derive(Default)]
 pub struct NotchState(pub Mutex<Inner>);
 
+/// True while the pill cannot be seen (user-hidden or fullscreen-hidden):
+/// overlay pollers gate on this so they do no work nobody can see.
+pub fn is_hidden(app: &AppHandle) -> bool {
+    app.try_state::<NotchState>()
+        .and_then(|st| st.0.lock().ok().map(|s| s.user_hidden || s.hidden_for_fullscreen))
+        .unwrap_or(false)
+}
+
 fn hwnd_of(win: &WebviewWindow) -> Option<HWND> {
     win.hwnd().ok()
 }

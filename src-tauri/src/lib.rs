@@ -85,11 +85,6 @@ fn ask_hide(app: AppHandle) {
     }
 }
 
-#[tauri::command]
-fn panel_open(app: AppHandle, tab: String) {
-    notch::open_panel(&app, &tab);
-}
-
 /// Which global hotkeys are active: (action, keys). Keys is empty when every choice was taken.
 #[derive(Default)]
 pub struct Hotkeys(pub std::sync::Mutex<Vec<(String, String)>>);
@@ -407,8 +402,13 @@ fn register_shortcuts(
 #[tauri::command]
 fn set_shortcuts(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     shortcuts: std::collections::HashMap<String, String>,
 ) -> Vec<(String, String)> {
+    // Only Settings rebinds global shortcuts.
+    if window.label() != "settings" {
+        return Vec::new();
+    }
     register_shortcuts(&app, &shortcuts)
 }
 
@@ -420,9 +420,9 @@ fn key_for(app: &AppHandle, action: &str) -> Option<String> {
 
 
 /// Tray icon: the transparent pill logo only (no squircle tile, unlike the
-/// app/installer icon). Drawn as a 64x64 RGBA bitmap mirroring
-/// assets/tray-icon.svg so no binary asset has to ship; the pill fills the
-/// width and the dots are oversized so both stay readable at 16px.
+/// app/installer icon). Drawn as a 64x64 RGBA bitmap in code so no binary
+/// asset has to ship; the pill fills the width and the dots are oversized
+/// so both stay readable at 16px.
 fn tray_icon() -> tauri::image::Image<'static> {
     const S: usize = 64;
     let mut rgba = vec![0u8; S * S * 4];
@@ -606,6 +606,9 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             app.manage(kv::Kv::load(&handle));
+            if let Some(s) = app.state::<kv::Kv>().get("settings") {
+                sysmon::set_overlay_gates(&s);
+            }
             app.manage(clip::ClipStore::load(&handle));
 
             // The notch: transparent, click-through until the pointer reaches the pill.
@@ -800,7 +803,6 @@ pub fn run() {
             hotkeys,
             set_shortcuts,
             ask_hide,
-            panel_open,
             alarm::alarm_ring,
             alarm::alarm_info,
             alarm::alarm_silence,

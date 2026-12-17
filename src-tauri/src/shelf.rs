@@ -80,7 +80,10 @@ pub fn on_drop(app: &AppHandle, paths: Vec<std::path::PathBuf>) {
 /// Guaranteed path onto the Shelf: native file picker (all files, .lnk
 /// included). Non-blocking callback; picked paths save through add_paths.
 #[tauri::command]
-pub fn shelf_add_files(app: AppHandle) {
+pub fn shelf_add_files(app: AppHandle, window: tauri::WebviewWindow) {
+    if window.label() != "notch" {
+        return;
+    }
     use tauri_plugin_dialog::DialogExt;
     let handle = app.clone();
     app.dialog()
@@ -108,20 +111,32 @@ pub struct ShelfMeta {
 }
 
 #[tauri::command]
-pub fn shelf_meta(paths: Vec<String>) -> Vec<ShelfMeta> {
-    paths
-        .into_iter()
-        .map(|path| {
-            let md = std::fs::metadata(&path).ok();
-            ShelfMeta {
-                exists: md.is_some(),
-                is_dir: md.as_ref().map(|m| m.is_dir()).unwrap_or(false),
-                size: md.as_ref().filter(|m| m.is_file()).map(|m| m.len()),
-                icon: md.as_ref().and_then(|_| icon_data_url(&path)),
-                path,
-            }
-        })
-        .collect()
+pub async fn shelf_meta(window: tauri::WebviewWindow, paths: Vec<String>) -> Vec<ShelfMeta> {
+    if window.label() != "notch" {
+        return Vec::new();
+    }
+    // Bounded, off the main thread: metadata + icon extraction per path is
+    // disk work, and a UNC path can hang on a dead network share, so UNC
+    // paths report as missing instead of being probed.
+    let paths: Vec<String> = paths.into_iter().take(500).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .map(|path| {
+                let unc = path.starts_with("\\\\") || path.starts_with("//");
+                let md = if unc { None } else { std::fs::metadata(&path).ok() };
+                ShelfMeta {
+                    exists: md.is_some(),
+                    is_dir: md.as_ref().map(|m| m.is_dir()).unwrap_or(false),
+                    size: md.as_ref().filter(|m| m.is_file()).map(|m| m.len()),
+                    icon: md.as_ref().and_then(|_| icon_data_url(&path)),
+                    path,
+                }
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// The icon Explorer shows for this path, via SHGetFileInfoW (large icon),

@@ -4,7 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::RefCell,
     collections::HashMap,
+    sync::atomic::{AtomicU8, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -53,6 +55,33 @@ fn emit(app: &AppHandle, kind: &str, value: f64, on: bool, label: String) {
     let _ = app.emit_to("notch", "overlay", Overlay { kind: kind.into(), value, on, label });
 }
 
+/// Overlay toggles from settings, as a bitmask the pollers read without
+/// cloning the whole settings blob (custom fonts make it megabytes).
+/// kv writes call set_overlay_gates; defaults match DEFAULT_SETTINGS.
+pub const GATE_VOLUME: u8 = 1;
+pub const GATE_BRIGHTNESS: u8 = 2;
+pub const GATE_CAPS: u8 = 4;
+pub const GATE_LANG: u8 = 8;
+pub const GATE_BLUETOOTH: u8 = 16;
+static GATES: AtomicU8 = AtomicU8::new(31);
+
+pub fn set_overlay_gates(settings: &serde_json::Value) {
+    let ov = settings.get("overlays");
+    let on = |k: &str| ov.and_then(|o| o.get(k)).and_then(|v| v.as_bool()).unwrap_or(true);
+    let mut g = 0;
+    if on("volume") { g |= GATE_VOLUME; }
+    if on("brightness") { g |= GATE_BRIGHTNESS; }
+    if on("caps") { g |= GATE_CAPS; }
+    if on("lang") { g |= GATE_LANG; }
+    if on("bluetooth") { g |= GATE_BLUETOOTH; }
+    GATES.store(g, Ordering::Relaxed);
+}
+
+/// A poller runs only while its toggle is on and the pill can be seen.
+fn gate_on(app: &AppHandle, gate: u8) -> bool {
+    GATES.load(Ordering::Relaxed) & gate != 0 && !crate::notch::is_hidden(app)
+}
+
 fn endpoint() -> Option<IAudioEndpointVolume> {
     endpoint_for(eRender)
 }
@@ -68,13 +97,42 @@ fn endpoint_for(flow: windows::Win32::Media::Audio::EDataFlow) -> Option<IAudioE
 /// Endpoint on the calling (command) thread. Sync Tauri commands run on the
 /// main thread, which WebView2 has usually already COM-initialized as STA, so
 /// CoInitializeEx(MULTITHREADED) may fail with RPC_E_CHANGED_MODE; that is
-/// ignored, CoCreateInstance works in either apartment. A fresh endpoint per
-/// call also means a changed default output device is picked up at once.
-fn command_endpoint() -> Option<IAudioEndpointVolume> {
+/// ignored, CoCreateInstance works in either apartment.
+///
+/// Cached per thread for a few seconds: a volume-slider drag fires dozens of
+/// calls, and enumerator + device + Activate per call is three COM round
+/// trips each. The short TTL still picks up a changed default device, and
+/// any failed call drops the cache at once.
+thread_local! {
+    static EP_CACHE: RefCell<[Option<(Instant, IAudioEndpointVolume)>; 2]> =
+        const { RefCell::new([None, None]) };
+}
+
+fn command_endpoint_for(flow: windows::Win32::Media::Audio::EDataFlow) -> Option<IAudioEndpointVolume> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    endpoint()
+    let slot = if flow.0 == eCapture.0 { 1 } else { 0 };
+    EP_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some((at, ep)) = &c[slot] {
+            if at.elapsed() < Duration::from_secs(3) {
+                return Some(ep.clone());
+            }
+        }
+        let ep = endpoint_for(flow)?;
+        c[slot] = Some((Instant::now(), ep.clone()));
+        Some(ep)
+    })
+}
+
+fn command_endpoint() -> Option<IAudioEndpointVolume> {
+    command_endpoint_for(eRender)
+}
+
+fn drop_cached_endpoint(flow: windows::Win32::Media::Audio::EDataFlow) {
+    let slot = if flow.0 == eCapture.0 { 1 } else { 0 };
+    EP_CACHE.with(|c| c.borrow_mut()[slot] = None);
 }
 
 /// Current system volume as (scalar 0.0-1.0, muted), same shape the
@@ -91,14 +149,18 @@ pub fn volume_get() -> (f32, bool) {
 #[tauri::command]
 pub fn volume_set(value: f64) {
     if let Some(ep) = command_endpoint() {
-        let _ = unsafe { ep.SetMasterVolumeLevelScalar(value.clamp(0.0, 1.0) as f32, std::ptr::null()) };
+        if unsafe { ep.SetMasterVolumeLevelScalar(value.clamp(0.0, 1.0) as f32, std::ptr::null()) }.is_err() {
+            drop_cached_endpoint(eRender);
+        }
     }
 }
 
 #[tauri::command]
 pub fn volume_set_mute(muted: bool) {
     if let Some(ep) = command_endpoint() {
-        let _ = unsafe { ep.SetMute(muted, std::ptr::null()) };
+        if unsafe { ep.SetMute(muted, std::ptr::null()) }.is_err() {
+            drop_cached_endpoint(eRender);
+        }
     }
 }
 
@@ -106,20 +168,16 @@ pub fn volume_set_mute(muted: bool) {
 /// and the toggle then simply does nothing.
 #[tauri::command]
 pub fn mic_get() -> bool {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
-    let Some(ep) = endpoint_for(eCapture) else { return false };
+    let Some(ep) = command_endpoint_for(eCapture) else { return false };
     unsafe { ep.GetMute() }.map(|b| b.as_bool()).unwrap_or(false)
 }
 
 #[tauri::command]
 pub fn mic_set_mute(muted: bool) {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
-    if let Some(ep) = endpoint_for(eCapture) {
-        let _ = unsafe { ep.SetMute(muted, std::ptr::null()) };
+    if let Some(ep) = command_endpoint_for(eCapture) {
+        if unsafe { ep.SetMute(muted, std::ptr::null()) }.is_err() {
+            drop_cached_endpoint(eCapture);
+        }
     }
 }
 
@@ -461,17 +519,34 @@ pub fn start(app: AppHandle) {
         // before it is announced.
         let mut stable_hkl: Option<isize> = None;
         let mut pending_hkl: Option<(isize, u8)> = None;
+        let mut was_on = [false; 3]; // volume, caps, lang
         loop {
             thread::sleep(Duration::from_millis(150));
+            let on = [
+                gate_on(&a, GATE_VOLUME),
+                gate_on(&a, GATE_CAPS),
+                gate_on(&a, GATE_LANG),
+            ];
+            if on == [false; 3] {
+                was_on = on;
+                continue;
+            }
+            // A check that just turned back on re-baselines instead of
+            // flashing for a change that happened while it was off/hidden.
+            if on[0] && !was_on[0] { last_vol = None; }
+            if on[1] && !was_on[1] { last_caps = None; }
+            if on[2] && !was_on[2] { stable_hkl = None; pending_hkl = None; }
+            was_on = on;
 
             // Re-acquire the endpoint rarely when healthy (device switches are
             // also caught by GetMasterVolumeLevelScalar failing -> ep = None).
-            if ep_at.elapsed() > Duration::from_secs(if ep.is_some() { 15 } else { 4 }) {
+            if on[0] && ep_at.elapsed() > Duration::from_secs(if ep.is_some() { 15 } else { 4 }) {
                 // The default output device can change (headphones plugged in).
                 ep = endpoint();
                 ep_at = Instant::now();
             }
-            if let Some(e) = &ep {
+            if on[0] {
+              if let Some(e) = &ep {
                 let v = unsafe { e.GetMasterVolumeLevelScalar() };
                 let m = unsafe { e.GetMute() }.map(|b| b.as_bool());
                 if let (Ok(v), Ok(m)) = (v, m) {
@@ -484,17 +559,20 @@ pub fn start(app: AppHandle) {
                 } else {
                     ep = None;
                 }
+              }
             }
 
-            let caps = unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 == 1;
-            if let Some(lc) = last_caps {
-                if lc != caps {
-                    emit(&a, "caps", 0.0, caps, String::new());
+            if on[1] {
+                let caps = unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 == 1;
+                if let Some(lc) = last_caps {
+                    if lc != caps {
+                        emit(&a, "caps", 0.0, caps, String::new());
+                    }
                 }
+                last_caps = Some(caps);
             }
-            last_caps = Some(caps);
 
-            unsafe {
+            if on[2] { unsafe {
                 // The layout belongs to the thread with keyboard focus, which
                 // is not always the thread that created the foreground window
                 // (Chrome/Electron/UWP), so ask for the focus window first.
@@ -534,7 +612,7 @@ pub fn start(app: AppHandle) {
                         }
                     }
                 }
-            }
+            } }
         }
     });
 
@@ -560,8 +638,22 @@ pub fn start(app: AppHandle) {
         // Last peek per device name: nodes can arrive staggered under
         // different keys, and a flapping connection must not spam peeks.
         let mut last_shown: HashMap<String, Instant> = HashMap::new();
+        let mut was_on = false;
         loop {
             thread::sleep(Duration::from_secs(2));
+            if !gate_on(&bt_app, GATE_BLUETOOTH) {
+                was_on = false;
+                continue;
+            }
+            if !was_on {
+                // Back on: re-baseline so devices that connected while the
+                // toggle was off (or the pill hidden) do not peek as fresh.
+                was_on = true;
+                baseline_polls = 0;
+                known.clear();
+                pending.clear();
+                awaiting_battery.clear();
+            }
             let devices = bt_devices();
             let present: std::collections::HashSet<String> =
                 devices.iter().map(|(k, _, _, _, _)| k.clone()).collect();
@@ -649,6 +741,10 @@ pub fn start(app: AppHandle) {
         let mut failures = 0;
         loop {
             thread::sleep(Duration::from_millis(1200));
+            if !gate_on(&app, GATE_BRIGHTNESS) {
+                last = None; // re-baseline on return, no stale flash
+                continue;
+            }
             match conn.raw_query::<WmiMonitorBrightness>("SELECT CurrentBrightness FROM WmiMonitorBrightness") {
                 Ok(v) if !v.is_empty() => {
                     failures = 0;

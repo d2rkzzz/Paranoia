@@ -40,7 +40,10 @@ pub fn battery() -> Battery {
 
 /// "My location" through Windows Location services. Nothing leaves the PC here.
 #[tauri::command]
-pub async fn geolocate() -> Result<(f64, f64), String> {
+pub async fn geolocate(window: tauri::WebviewWindow) -> Result<(f64, f64), String> {
+    if window.label() != "notch" && window.label() != "settings" {
+        return Err("not allowed".into());
+    }
     tauri::async_runtime::spawn_blocking(|| {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -58,13 +61,43 @@ pub async fn geolocate() -> Result<(f64, f64), String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Executables and scripts never launch from the Shelf: a dropped file is
+/// for opening documents, and a stray double-click must not run code.
+/// Shortcuts (.lnk) still work, they are how apps get shelved on purpose.
+/// UNC paths are refused too: opening one can hang on a dead share and
+/// leak credentials to a server the user did not name.
+fn open_refused(path: &str) -> Option<&'static str> {
+    if path.starts_with("\\\\") || path.starts_with("//") {
+        return Some("Network paths cannot be opened from the Shelf. Use Show in Explorer instead.");
+    }
+    let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let ext = base.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    if matches!(
+        ext.as_str(),
+        "exe" | "com" | "bat" | "cmd" | "ps1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "wsh"
+            | "scr" | "msi" | "msp" | "jar" | "hta" | "cpl" | "inf" | "reg" | "scf"
+    ) {
+        return Some("Programs and scripts do not launch from the Shelf. Shelve a shortcut (.lnk) instead.");
+    }
+    None
+}
+
 #[tauri::command]
-pub fn open_path(path: String) -> Result<(), String> {
+pub fn open_path(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
+    if let Some(why) = open_refused(&path) {
+        return Err(why.into());
+    }
     tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn reveal_path(path: String) -> Result<(), String> {
+pub fn reveal_path(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
@@ -78,7 +111,13 @@ pub fn open_url(url: String) -> Result<(), String> {
 
 /// Put files from the Shelf on the clipboard so they can be pasted in Explorer.
 #[tauri::command]
-pub fn copy_files(app: AppHandle, paths: Vec<String>) -> Result<(), String> {
+pub fn copy_files(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
+    if paths.len() > 500 || paths.iter().any(|p| p.starts_with("\\\\") || p.starts_with("//")) {
+        return Err("Those files cannot be copied from the Shelf.".into());
+    }
     let _clip = clipboard_win::Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
     clipboard_win::raw::empty().map_err(|e| e.to_string())?;
     clipboard_win::raw::set_file_list(&paths).map_err(|e| e.to_string())?;

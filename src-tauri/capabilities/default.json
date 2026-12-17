@@ -1,8 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for all Paranoia windows",
-  "windows": ["notch", "ask", "settings", "ocr", "alarm", "about"],
+  "description": "Notch window: media, widgets, calendar, notifications, shelf",
+  "windows": [
+    "notch"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-show",
@@ -12,20 +14,34 @@
     "core:window:allow-start-dragging",
     "core:window:allow-close",
     "notification:default",
-    "autostart:default",
     "dialog:default",
     {
       "identifier": "http:default",
       "allow": [
-        { "url": "https://lrclib.net/*" },
-        { "url": "https://api.github.com/*" },
-        { "url": "https://api.open-meteo.com/*" },
-        { "url": "https://geocoding-api.open-meteo.com/*" },
-        { "url": "https://api.aladhan.com/*" },
-        { "url": "https://open.er-api.com/*" },
-        { "url": "https://generativelanguage.googleapis.com/*" },
-        { "url": "https://calendar.google.com/*" },
-        { "url": "https://*.icloud.com/*" }
+        {
+          "url": "https://lrclib.net/*"
+        },
+        {
+          "url": "https://api.github.com/*"
+        },
+        {
+          "url": "https://api.open-meteo.com/*"
+        },
+        {
+          "url": "https://geocoding-api.open-meteo.com/*"
+        },
+        {
+          "url": "https://api.aladhan.com/*"
+        },
+        {
+          "url": "https://open.er-api.com/*"
+        },
+        {
+          "url": "https://calendar.google.com/*"
+        },
+        {
+          "url": "https://*.icloud.com/*"
+        }
       ]
     }
   ]

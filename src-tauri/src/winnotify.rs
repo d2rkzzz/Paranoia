@@ -36,7 +36,18 @@ fn status_name(s: UserNotificationListenerAccessStatus) -> &'static str {
 /// Current access status; with `request`, asks Windows to prompt the user
 /// (the prompt only appears when access was never decided).
 #[tauri::command]
-pub fn win_notifications_status(request: bool) -> String {
+pub async fn win_notifications_status(window: tauri::WebviewWindow, request: bool) -> String {
+    // Only Settings asks for access; the WinRT prompt can block, so it runs
+    // off the main thread.
+    if window.label() != "settings" {
+        return "error".into();
+    }
+    tauri::async_runtime::spawn_blocking(move || status_blocking(request))
+        .await
+        .unwrap_or_else(|_| "error".into())
+}
+
+fn status_blocking(request: bool) -> String {
     let Ok(listener) = UserNotificationListener::Current() else { return "error".into() };
     if request {
         if let Ok(op) = listener.RequestAccessAsync() {
@@ -55,7 +66,18 @@ pub fn win_notifications_status(request: bool) -> String {
 /// Toasts currently in the Windows notification center, newest last as
 /// Windows returns them. Empty unless access is allowed.
 #[tauri::command]
-pub fn win_notifications_recent() -> WinNotes {
+pub async fn win_notifications_recent(window: tauri::WebviewWindow) -> WinNotes {
+    // Only the notch mirrors notifications. Reading the notification center
+    // joins WinRT async ops, so keep it off the main thread.
+    if window.label() != "notch" {
+        return WinNotes { status: "error".into(), items: vec![] };
+    }
+    tauri::async_runtime::spawn_blocking(recent_blocking)
+        .await
+        .unwrap_or_else(|_| WinNotes { status: "error".into(), items: vec![] })
+}
+
+fn recent_blocking() -> WinNotes {
     let empty = |status: &str| WinNotes { status: status.into(), items: vec![] };
     let Ok(listener) = UserNotificationListener::Current() else { return empty("error") };
     // Asking every poll is safe: once decided, Windows returns the stored

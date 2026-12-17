@@ -59,7 +59,7 @@ pub enum Cmd {
 }
 
 pub struct MediaCtl {
-    pub tx: Mutex<Option<mpsc::Sender<Cmd>>>,
+    pub tx: Mutex<Option<mpsc::SyncSender<Cmd>>>,
     pub last: Mutex<MediaState>,
     pub cover: Mutex<Option<String>>,
     /// App id the user picked in the session switcher ("" = none).
@@ -173,7 +173,10 @@ fn read_cover(s: &Session) -> Option<String> {
 }
 
 pub fn start(app: AppHandle) {
-    let (tx, rx) = mpsc::channel::<Cmd>();
+    // Bounded: a seek drag or a mashed Next key must not queue minutes of
+    // stale commands behind the 500ms poll. Full queue drops the newest
+    // seek (the next drag event supersedes it anyway).
+    let (tx, rx) = mpsc::sync_channel::<Cmd>(32);
     if let Ok(mut t) = app.state::<MediaCtl>().tx.lock() {
         *t = Some(tx);
     }
@@ -201,8 +204,32 @@ pub fn start(app: AppHandle) {
         loop {
             // Commands wake us instantly; the poll itself adapts to activity:
             // playing 500ms, paused/nothing 1s (idle audit, still snappy when music starts).
-            let cmd = rx.recv_timeout(Duration::from_millis(poll_ms)).ok();
-            if let Some(c) = &cmd {
+            let first = rx.recv_timeout(Duration::from_millis(poll_ms)).ok();
+            // Drain whatever queued behind it and drop stale commands:
+            // only the last Seek/Select/SetFollow in the batch still means
+            // anything. Play/pause/next/prev keep their order and count.
+            let mut cmds: Vec<Cmd> = Vec::new();
+            if let Some(c) = first {
+                cmds.push(c);
+                while let Ok(c) = rx.try_recv() {
+                    cmds.push(c);
+                }
+                let last_seek = cmds.iter().rposition(|c| matches!(c, Cmd::Seek(_)));
+                let last_select = cmds.iter().rposition(|c| matches!(c, Cmd::Select(_)));
+                let last_follow = cmds.iter().rposition(|c| matches!(c, Cmd::SetFollow(_)));
+                let mut i = 0;
+                cmds.retain(|c| {
+                    let keep = match c {
+                        Cmd::Seek(_) => Some(i) == last_seek,
+                        Cmd::Select(_) => Some(i) == last_select,
+                        Cmd::SetFollow(_) => Some(i) == last_follow,
+                        _ => true,
+                    };
+                    i += 1;
+                    keep
+                });
+            }
+            for c in &cmds {
                 match c {
                     Cmd::Select(id) => {
                         if let Ok(mut s) = app.state::<MediaCtl>().selected.lock() { *s = id.clone(); }
@@ -258,21 +285,29 @@ pub fn start(app: AppHandle) {
                 .map(|(_, s)| s);
 
             // Controls always target the shown session, even mashing Next:
-            // the session is re-resolved by app id on every command above.
-            if let (Some(cmd), Some(s)) = (cmd, session) {
-                let _ = match cmd {
-                    Cmd::Toggle => s.TryTogglePlayPauseAsync().and_then(|o| o.join()),
-                    Cmd::Play => s.TryPlayAsync().and_then(|o| o.join()),
-                    Cmd::Pause => s.TryPauseAsync().and_then(|o| o.join()),
-                    Cmd::Next => s.TrySkipNextAsync().and_then(|o| o.join()),
-                    Cmd::Prev => s.TrySkipPreviousAsync().and_then(|o| o.join()),
-                    Cmd::Seek(sec) => {
-                        let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
-                        s.TryChangePlaybackPositionAsync(start + (sec * 1e7) as i64).and_then(|o| o.join())
-                    }
-                    Cmd::Select(_) | Cmd::SetFollow(_) => Ok(true),
-                };
-                thread::sleep(Duration::from_millis(150));
+            // the session is re-resolved by app id on every poll above.
+            // The whole drained batch runs against it, then one settle
+            // sleep, instead of a full re-enumeration per command.
+            if let Some(s) = session {
+                let mut acted = false;
+                for cmd in cmds {
+                    let _ = match cmd {
+                        Cmd::Toggle => { acted = true; s.TryTogglePlayPauseAsync().and_then(|o| o.join()) }
+                        Cmd::Play => { acted = true; s.TryPlayAsync().and_then(|o| o.join()) }
+                        Cmd::Pause => { acted = true; s.TryPauseAsync().and_then(|o| o.join()) }
+                        Cmd::Next => { acted = true; s.TrySkipNextAsync().and_then(|o| o.join()) }
+                        Cmd::Prev => { acted = true; s.TrySkipPreviousAsync().and_then(|o| o.join()) }
+                        Cmd::Seek(sec) => {
+                            acted = true;
+                            let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
+                            s.TryChangePlaybackPositionAsync(start + (sec * 1e7) as i64).and_then(|o| o.join())
+                        }
+                        Cmd::Select(_) | Cmd::SetFollow(_) => Ok(true),
+                    };
+                }
+                if acted {
+                    thread::sleep(Duration::from_millis(150));
+                }
             }
             let mut state = session.and_then(|s| read_state(s).ok()).unwrap_or_default();
             // Session list for the switcher UI (only meaningful with >1 app).
@@ -366,7 +401,7 @@ pub fn media_control(ctl: State<'_, MediaCtl>, action: String, value: Option<f64
     };
     if let Ok(tx) = ctl.tx.lock() {
         if let Some(tx) = tx.as_ref() {
-            let _ = tx.send(cmd);
+            let _ = tx.try_send(cmd);
         }
     }
 }
@@ -375,7 +410,7 @@ pub fn media_control(ctl: State<'_, MediaCtl>, action: String, value: Option<f64
 pub fn media_select(ctl: State<'_, MediaCtl>, id: String) {
     if let Ok(mut s) = ctl.selected.lock() { *s = id.clone(); }
     if let Ok(tx) = ctl.tx.lock() {
-        if let Some(tx) = tx.as_ref() { let _ = tx.send(Cmd::Select(id)); }
+        if let Some(tx) = tx.as_ref() { let _ = tx.try_send(Cmd::Select(id)); }
     }
 }
 
@@ -383,6 +418,6 @@ pub fn media_select(ctl: State<'_, MediaCtl>, id: String) {
 pub fn media_set_follow(ctl: State<'_, MediaCtl>, follow: bool) {
     if let Ok(mut f) = ctl.follow.lock() { *f = follow; }
     if let Ok(tx) = ctl.tx.lock() {
-        if let Some(tx) = tx.as_ref() { let _ = tx.send(Cmd::SetFollow(follow)); }
+        if let Some(tx) = tx.as_ref() { let _ = tx.try_send(Cmd::SetFollow(follow)); }
     }
 }

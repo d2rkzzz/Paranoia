@@ -1,9 +1,12 @@
 //! Tiny local key/value store. One JSON file in the app data folder.
-//! Every change is broadcast to all windows so the notch, Ask and Settings stay in sync.
+//! Changes are broadcast to all windows so the notch, Ask and Settings stay
+//! in sync, except secrets: the Gemini key only ever goes to Ask and
+//! Settings, calendar links only to the notch and Settings. Other windows
+//! (OCR, Alarm, About) get those fields blanked.
 
 use serde_json::{Map, Value};
 use std::{fs, path::PathBuf, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 pub struct Kv {
     path: PathBuf,
@@ -70,7 +73,7 @@ impl Kv {
             return; // do not broadcast a value that was not saved
         }
         // Emit while holding the lock so broadcast order matches persist order.
-        let _ = app.emit("kv-changed", Change { key: key.to_string(), value, origin: None });
+        emit_change(app, key, &value, None);
     }
 
     fn persist(&self, map: &Map<String, Value>) -> Result<(), String> {
@@ -101,9 +104,39 @@ struct Change {
     origin: Option<String>,
 }
 
+/// Blank the settings fields a window has no business holding.
+fn redacted(key: &str, value: &Value, label: &str) -> Value {
+    if key != "settings" {
+        return value.clone();
+    }
+    let mut v = value.clone();
+    if let Some(obj) = v.as_object_mut() {
+        if label != "ask" && label != "settings" {
+            obj.insert("geminiKey".into(), Value::String(String::new()));
+        }
+        if label != "notch" && label != "settings" {
+            obj.insert("icalUrls".into(), Value::Array(Vec::new()));
+        }
+    }
+    v
+}
+
+fn emit_change(app: &AppHandle, key: &str, value: &Value, origin: Option<String>) {
+    if key == "settings" {
+        crate::sysmon::set_overlay_gates(value);
+    }
+    for (label, _) in app.webview_windows() {
+        let _ = app.emit_to(
+            label.as_str(),
+            "kv-changed",
+            Change { key: key.to_string(), value: redacted(key, value, &label), origin: origin.clone() },
+        );
+    }
+}
+
 #[tauri::command]
-pub fn kv_get(kv: State<'_, Kv>, key: String) -> Value {
-    kv.get(&key).unwrap_or(Value::Null)
+pub fn kv_get(window: WebviewWindow, kv: State<'_, Kv>, key: String) -> Value {
+    redacted(&key, &kv.get(&key).unwrap_or(Value::Null), window.label())
 }
 
 #[tauri::command]
@@ -118,7 +151,7 @@ pub fn kv_set(app: AppHandle, kv: State<'_, Kv>, key: String, value: Value, orig
         restore(&mut map, &key, prev);
         return Err(e);
     }
-    let _ = app.emit("kv-changed", Change { key, value, origin });
+    emit_change(&app, &key, &value, origin);
     Ok(())
 }
 
@@ -126,7 +159,7 @@ pub fn kv_set(app: AppHandle, kv: State<'_, Kv>, key: String, value: Value, orig
 /// patching different settings fields cannot clobber each other with a stale
 /// whole-blob write. Returns the merged object as stored.
 #[tauri::command]
-pub fn kv_patch(app: AppHandle, kv: State<'_, Kv>, key: String, patch: Value, origin: Option<String>) -> Result<Value, String> {
+pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: String, patch: Value, origin: Option<String>) -> Result<Value, String> {
     let patch = patch.as_object().ok_or("patch must be an object")?.clone();
     let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
     let prev = map.get(&key).cloned();
@@ -144,6 +177,6 @@ pub fn kv_patch(app: AppHandle, kv: State<'_, Kv>, key: String, patch: Value, or
         restore(&mut map, &key, prev);
         return Err(e);
     }
-    let _ = app.emit("kv-changed", Change { key, value: merged.clone(), origin });
-    Ok(merged)
+    emit_change(&app, &key, &merged, origin);
+    Ok(redacted(&key, &merged, window.label()))
 }
