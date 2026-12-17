@@ -744,14 +744,41 @@ button:active { transform: none; }
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   user-select: none; -webkit-user-select: none;
 }
+/* Close: full 46x38 hit area, but the red is an inset pill that fades and
+   settles in instead of a hard full-bleed rectangle snapping on. Only the
+   icon rotates, never the button box. */
 .set-close {
+  position: relative;
   width: 46px; height: 38px; flex: none;
   display: grid; place-items: center;
   color: #c7c7cc; border-radius: 0;
-  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+  transition: color 0.2s var(--ease);
 }
-.set-close:hover { background: #e81123; color: #fff; }
-.set-close:active { background: #c50f1f; color: #fff; }
+.set-close::before {
+  content: ""; position: absolute; inset: 5px 6px; border-radius: 9px;
+  background: linear-gradient(180deg, #e5484d, #d13438);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px rgba(209, 52, 56, 0.35);
+  opacity: 0; transform: scale(0.8);
+  transition: opacity 0.2s var(--ease), transform 0.28s var(--ease-spring);
+}
+.set-close svg {
+  position: relative;
+  transition: transform 0.32s var(--ease-spring);
+}
+.set-close:hover { color: #fff; }
+.set-close:hover::before { opacity: 1; transform: scale(1); }
+.set-close:hover svg { transform: rotate(90deg) scale(1.08); }
+.set-close:active::before {
+  opacity: 1; transform: scale(0.92);
+  background: linear-gradient(180deg, #c93a3e, #b02a30);
+  transition-duration: 0.09s;
+}
+.set-close:active svg { transform: rotate(90deg) scale(0.92); transition-duration: 0.09s; }
+.set-close:focus-visible { outline: none; }
+.set-close:focus-visible::before { opacity: 1; transform: scale(1); }
+.set-close:focus-visible { color: #fff; }
+/* Exempt from the global button press-scale: pill + icon already press. */
+button.set-close:active:not(:disabled) { transform: none; }
 .side {
   background: linear-gradient(180deg, #2a2a2c 0%, #242426 45%, #202022 100%);
   border-right: 1px solid rgba(255, 255, 255, 0.09);
@@ -1837,8 +1864,6 @@ html[data-reduce-gpu="1"] .todo-row.todo-new, html[data-reduce-gpu="1"] .todo-em
 .segmented .wopt.on { animation: cal-sel 0.3s var(--ease-pop); }
 .settings .btn svg { transition: transform 0.28s var(--ease-pop); }
 .settings .btn:hover svg { transform: scale(1.15); }
-.set-close { transition: background 0.2s var(--ease), color 0.2s var(--ease), transform 0.25s var(--ease-pop); }
-.set-close:hover { transform: rotate(90deg) scale(1.1); }
 
 /* Lyrics: active line glows/scales, neighbours fade, seek feedback. */
 .ly-synced { animation: ly-shift 0.42s var(--ease-spring); }
