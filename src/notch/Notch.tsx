@@ -543,7 +543,7 @@ export function Notch() {
         className={`island s-${s.notchStyle} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""} ${resizing ? "resizing" : ""}`}
         onTransitionStart={(e) => (e.propertyName === "width" || e.propertyName === "height") && setResizing(true)}
         onTransitionEnd={(e) => (e.propertyName === "width" || e.propertyName === "height") && setResizing(false)}
-        style={{ width: w, height: h, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
+        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
       >
         <div className="pill">
           {mini ? (

@@ -673,11 +673,11 @@ button.about-row:hover { background: rgba(255,255,255,0.04); }
 .island {
   transition: width 0.45s var(--ease-spring), height 0.45s var(--ease-spring),
     border-radius 0.4s var(--ease-spring), top 0.35s var(--ease-spring),
-    opacity 0.22s var(--ease);
+    opacity 0.22s var(--ease), transform 0.3s var(--ease-spring);
   contain: layout style;
 }
 .island.resizing { will-change: width, height; }
-.island.mini:hover { transform: translateX(-50%) scale(1.08); }
+.island.mini:hover { transform: translateX(-50%) scale(calc(var(--notch-scale, 1) * 1.08)); }
 .pill { transition: opacity 0.16s var(--ease); }
 .panel { transform: translateY(8px) scale(0.99); transition: opacity 0.24s var(--ease), transform 0.38s var(--ease-spring); }
 .island.open .panel { transition-delay: 0.06s; }
@@ -1268,13 +1268,32 @@ html[data-reduce-gpu="1"] .idle-pupil,
 html[data-reduce-gpu="1"] .idle-bg { animation: none; }
 
 /* Expand/collapse: fixed-size layers, no stretch/overlap flash frame.
-   Pill keeps its height at the top and fades fast; panel keeps its full
-   680x400 layout centered and fades in after, instead of both layers
-   reflowing with the resizing island. */
-.pill { inset: auto; top: 0; left: 0; right: 0; height: 100%; }
-.island.open .pill { transition: opacity 0.08s var(--ease), visibility 0s 0.09s; visibility: hidden; }
-.panel { inset: auto; top: 0; left: calc(50% - 340px); width: 680px; height: 440px; visibility: hidden; transition: opacity 0.18s var(--ease), transform 0.32s var(--ease), visibility 0s 0.2s; }
-.island.open .panel { visibility: visible; transition: opacity 0.2s var(--ease) 0.08s, transform 0.34s var(--ease-spring) 0.04s, visibility 0s; }
+   The pill layer is locked to the exact pill size (--pill-w/h from
+   Notch.tsx) and centered at the top, so it can never spread across the
+   resizing island: height:100%/full-width made the cover and bars fly to
+   the panel's corners on close while the island was still shrinking --
+   the one-frame stretched ghost. Its own width/height transition matches
+   the island's, so pill-size changes (media, lyrics, overlays) stay in
+   sync. On close the pill fades back in late, once the island is nearly
+   pill-sized again; on open it leaves immediately. The panel keeps its
+   full 680x440 layout and grows from the top center on the same spring
+   and duration as the island, fading in with the resize instead of
+   after it; exit is faster than entrance. All transitions, so reversing
+   mid-flight retargets from the current frame. */
+.pill {
+  inset: auto; top: 0; left: 50%; transform: translateX(-50%);
+  width: var(--pill-w, 186px); height: var(--pill-h, 32px);
+  transition: width 0.45s var(--ease-spring), height 0.45s var(--ease-spring),
+    opacity 0.16s var(--ease) 0.16s;
+}
+.island.open .pill { transition: width 0.45s var(--ease-spring), height 0.45s var(--ease-spring), opacity 0.08s var(--ease), visibility 0s 0.09s; visibility: hidden; }
+.panel {
+  inset: auto; top: 0; left: calc(50% - 340px); width: 680px; height: 440px;
+  visibility: hidden; transform-origin: top center;
+  transform: translateY(10px) scale(0.97);
+  transition: opacity 0.14s var(--ease), transform 0.3s var(--ease), visibility 0s 0.15s;
+}
+.island.open .panel { visibility: visible; transform: none; transition: opacity 0.26s var(--ease) 0.05s, transform 0.45s var(--ease-spring), visibility 0s; }
 
 /* ------------------------------------------------ microinteractions */
 /* Reel-inspired, same look: press, sliding tab, icon morph, interruptible
