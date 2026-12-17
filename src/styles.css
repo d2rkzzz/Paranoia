@@ -1937,11 +1937,14 @@ html[data-reduce-gpu="1"] .ov-bt-ring-fill { animation: none; }
   font: inherit; color: inherit; text-align: left;
 }
 
-/* Lyric seek lines are buttons now; keep the lyric look. */
+/* Lyric seek lines are buttons now; keep the lyric look.
+   :not(.grad-text): background:none would erase the current line's
+   gradient-clip text, leaving transparent text on nothing. */
 button.ly {
-  background: none; border: 0; padding: 0; margin: 0; width: 100%;
+  border: 0; padding: 0; margin: 0; width: 100%;
   font: inherit; text-align: center; cursor: pointer;
 }
+button.ly:not(.grad-text) { background: none; }
 .track:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent); outline-offset: 3px; border-radius: 4px; }
 
 /* Error boundary fallback: visible, with a way back. */
