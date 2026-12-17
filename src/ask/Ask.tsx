@@ -256,25 +256,10 @@ export function Ask() {
     if (e.key === "Escape") {
       e.preventDefault();
       hide();
-    } else if (e.key === "Tab" && e.ctrlKey) {
+    } else if (e.key === "Tab") {
+      // Tab switches Ask/Translate (Dark's restore; Tab also lands here).
       e.preventDefault();
       setMode(mode === "ask" ? "translate" : "ask");
-    } else if (e.key === "Tab") {
-      // Focus trap: Tab cycles the card's controls instead of escaping
-      // into the (invisible) rest of the window.
-      const card = cardRef.current;
-      if (!card) return;
-      const els = [...card.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-      )].filter((el) => el.offsetParent !== null || el === document.activeElement);
-      if (!els.length) return;
-      e.preventDefault();
-      const i = els.indexOf(document.activeElement as HTMLElement);
-      const next = e.shiftKey
-        ? els[(i <= 0 ? els.length : i) - 1]
-        : els[(i + 1) % els.length];
-      next.focus();
-      if (next instanceof HTMLTextAreaElement || next instanceof HTMLInputElement) next.select();
     } else if (mode === "ask" && e.ctrlKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
       newChat();
@@ -319,7 +304,7 @@ export function Ask() {
               </select>
             </div>
           )}
-          <div className="mode" title="Switch with Ctrl+Tab" ref={modeRef} role="tablist" aria-label="Ask or Translate">
+          <div className="mode" title="Switch with Tab" ref={modeRef} role="tablist" aria-label="Ask or Translate">
             <span className="mode-ind" style={{ transform: `translateX(${ind.x}px)`, width: ind.w, opacity: ind.on ? 1 : 0 }} />
             <button role="tab" aria-selected={mode === "ask"} className={mode === "ask" ? "on" : ""} onClick={() => setMode("ask")}>Ask</button>
             <button role="tab" aria-selected={mode === "translate"} className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>Translate</button>
@@ -433,7 +418,7 @@ export function Ask() {
             <>
               <span><kbd>Enter</kbd> {qr ? "copy result" : "send"}</span>
               <span><kbd>Shift+Enter</kbd> new line</span>
-              <span><kbd>Ctrl+Tab</kbd> translate</span>
+              <span><kbd>Tab</kbd> translate</span>
               <span className="grow" />
               {lastAnswer && (
                 <button className="btn sm ghost" onClick={() => copy(lastAnswer, "answer")}>
@@ -450,7 +435,7 @@ export function Ask() {
             <>
               <span><kbd>Enter</kbd> translate</span>
               <span><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd> undo / redo</span>
-              <span><kbd>Ctrl+Tab</kbd> ask</span>
+              <span><kbd>Tab</kbd> ask</span>
               <span className="grow" />
               {out && (
                 <button className="btn sm ghost" onClick={() => copy(out, "tr")}>

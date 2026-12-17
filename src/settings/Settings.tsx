@@ -141,7 +141,7 @@ function Welcome({ go }: { go: (s: string) => void }) {
       </div>
       <h2>Try it</h2>
       <ul className="steps">
-        <li><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> Ask Paranoia. Press <kbd>Ctrl+Tab</kbd> there to translate.</li>
+        <li><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> Ask Paranoia. Press <kbd>Tab</kbd> there to translate.</li>
         <li>Type <b>240*1.11=</b> or <b>100usd to idr =</b> in Ask for instant answers.</li>
         <li><kbd>{keys.ocr || "Tray > Smart OCR"}</kbd> copy text from anything on screen (offline OCR).</li>
         <li><kbd>{keys.clipboard || "Tray > Clipboard"}</kbd> clipboard history. Drag files onto the notch to keep them on the Shelf.</li>
@@ -984,11 +984,23 @@ function Prayer() {
     return () => clearTimeout(t);
   }, [q]);
 
+  // Primitive deps only: sanitizeSettings returns a fresh place object every
+  // render, so [s.place] re-ran this effect -> setDay -> render -> loop,
+  // freezing the section. Same pattern as Services/Widgets.
+  const placeKey = s.place ? `${s.place.lat},${s.place.lon},${s.place.country},${s.place.tz ?? ""}` : "";
   useEffect(() => {
-    const p = s.useMyLocation ? JSON.parse(localStorage.getItem("c:myloc") ?? "null")?.v ?? null : s.place;
-    if (!p) return setDay(null);
-    prayerToday(p, s.prayerMethod, s.prayerSchool).then(setDay).catch((e) => setErr(String(e.message ?? e)));
-  }, [s.place, s.useMyLocation, s.prayerMethod, s.prayerSchool]);
+    let p = s.place;
+    if (s.useMyLocation) {
+      try { p = JSON.parse(localStorage.getItem("c:myloc") ?? "null")?.v ?? null; } catch { p = null; }
+    }
+    if (!p || typeof p.lat !== "number" || typeof p.lon !== "number") return setDay(null);
+    let live = true;
+    prayerToday(p, s.prayerMethod, s.prayerSchool)
+      .then((d) => live && setDay(d))
+      .catch((e) => live && setErr(String(e.message ?? e)));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeKey, s.useMyLocation, s.prayerMethod, s.prayerSchool]);
 
   const useMine = async (on: boolean) => {
     if (!on) return patch({ useMyLocation: false });
@@ -1226,7 +1238,7 @@ function Shortcuts() {
 
   const peekName = s.peekKey === "off" ? "Off (General)" : `Hold ${s.peekKey[0].toUpperCase() + s.peekKey.slice(1)} over the notch`;
   const rows: [string, string][] = [
-    ["Ctrl + Tab (in Ask)", "Switch between Ask and Translate"],
+    ["Tab (in Ask)", "Switch between Ask and Translate"],
     ["Tab (in Ask)", "Move between controls"],
     ["Enter / Shift + Enter", "Send or translate / new line"],
     ["Ctrl + N (in Ask)", "New chat"],
