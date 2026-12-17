@@ -1,5 +1,5 @@
 //! Watches volume, brightness, Caps Lock, the keyboard language and Bluetooth
-//! audio connections, and tells the notch to show a short overlay when one
+//! device connections, and tells the notch to show a short overlay when one
 //! of them changes.
 
 use serde::{Deserialize, Serialize};
@@ -171,70 +171,191 @@ fn dev_prop(set: HDEVINFO, data: &SP_DEVINFO_DATA, key: &DEVPROPKEY) -> Option<(
     Some((ty.0, buf))
 }
 
-/// Present Bluetooth audio devices as (display name, battery percent).
-/// A connected headset shows up as present BTHENUM service nodes: A2DP
-/// ({0000110B-...}, music) and Hands-Free ({0000111E-...}, calls + battery).
-/// Disconnected paired devices are not present, so a name appearing here is
-/// a fresh connection. shortcut: classic Bluetooth only, LE Audio devices
-/// enumerate elsewhere and are missed until one shows up to test against.
-fn bt_audio_devices() -> Vec<(String, Option<u8>)> {
-    let mut out: Vec<(String, Option<u8>)> = Vec::new();
-    unsafe {
-        let Ok(set) = SetupDiGetClassDevsW(
-            None,
-            w!("BTHENUM"),
-            None,
-            DIGCF_ALLCLASSES | DIGCF_PRESENT,
-        ) else {
-            return out;
-        };
-        for i in 0..256 {
-            let mut data = SP_DEVINFO_DATA {
-                cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
-                ..Default::default()
-            };
-            if SetupDiEnumDeviceInfo(set, i, &mut data).is_err() {
-                break;
-            }
-            let mut id = [0u16; 256];
-            if SetupDiGetDeviceInstanceIdW(set, &data, Some(&mut id), None).is_err() {
-                continue;
-            }
-            let id = String::from_utf16_lossy(&id).to_uppercase();
-            if !id.contains("0000110B") && !id.contains("0000111E") {
-                continue; // Not an audio service (mouse, keyboard, ...).
-            }
-            let Some((ty, buf)) = dev_prop(set, &data, &DEVPKEY_Device_FriendlyName) else {
-                continue;
-            };
-            if ty != DEVPROP_TYPE_STRING.0 {
-                continue;
-            }
-            let wide: Vec<u16> = buf
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .take_while(|&c| c != 0)
-                .collect();
-            let name = String::from_utf16_lossy(&wide);
-            let name = name
-                .strip_suffix(" Hands-Free AG")
-                .or_else(|| name.strip_suffix(" Hands-Free"))
-                .unwrap_or(&name)
-                .trim()
-                .to_string();
-            if name.is_empty() {
-                continue;
-            }
-            let battery = dev_prop(set, &data, &DEVPKEY_BLUETOOTH_BATTERY)
-                .filter(|(ty, buf)| *ty == DEVPROP_TYPE_BYTE.0 && !buf.is_empty() && buf[0] <= 100)
-                .map(|(_, buf)| buf[0]);
-            // A2DP and Hands-Free are one device: merge, keep any battery.
-            match out.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&name)) {
-                Some((_, b)) => *b = b.or(battery),
-                None => out.push((name, battery)),
-            }
+/// Clean a Bluetooth node name: service nodes append their profile
+/// ("AirPods Hands-Free AG", "WH-1000XM5 Avrcp Transport", ...).
+fn bt_clean_name(name: &str) -> String {
+    let mut n = name.trim();
+    for suf in [
+        " Hands-Free AG", " Hands-Free", " Avrcp Transport", " Stereo",
+        " A2DP", " Audio", " HID", " LE",
+    ] {
+        if let Some(stripped) = n.strip_suffix(suf) {
+            n = stripped.trim();
         }
-        let _ = SetupDiDestroyDeviceInfoList(set);
+    }
+    n.to_string()
+}
+
+/// Placeholder names Windows gives nodes whose real device name lives on a
+/// sibling node. A group with only these names is not a real device peek.
+fn bt_generic_name(lower: &str) -> bool {
+    lower.is_empty()
+        || matches!(
+            lower,
+            "bluetooth device"
+                | "bluetooth le device"
+                | "bluetooth hid device"
+                | "bluetooth audio device"
+                | "bluetooth peripheral device"
+                | "bluetooth low energy device"
+                | "generic bluetooth adapter"
+        )
+        || lower.contains("enumerator")
+        || lower.contains("adapter")
+        || lower.contains("radio")
+        || lower == "hid-compliant device"
+        || lower == "hid-compliant mouse"
+        || lower == "hid-compliant keyboard"
+        || lower == "hid-compliant game controller"
+}
+
+/// Device kind for the peek icon, from the name first (mouse/keyboard/
+/// controller all share the HID profile), then the service UUID in the
+/// instance id. Rank lets a specific kind win over a generic sibling node.
+fn bt_kind(id: &str, lower: &str) -> (&'static str, u8) {
+    let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+    if has(&["controller", "gamepad", "xbox", "dualsense", "dualshock", "8bitdo", "joy-con"]) {
+        ("gamepad", 3)
+    } else if has(&["mouse", "mx master", "mx anywhere", "trackball"]) {
+        ("mouse", 3)
+    } else if has(&["keyboard", "keychron", "mx keys", "k380", "k480"]) {
+        ("keyboard", 3)
+    } else if has(&[
+        "airpods", "buds", "headphone", "headset", "earbud", "earphone",
+        "quietcomfort", "soundcore", "beats", "wh-1000", "wf-1000",
+    ]) || ["0000110B", "0000110A", "00001108", "0000111E", "0000111F"]
+        .iter()
+        .any(|u| id.contains(u))
+    {
+        ("headset", 2)
+    } else {
+        ("bluetooth", 0)
+    }
+}
+
+/// Bluetooth address (12 hex digits) from an instance id, used to merge a
+/// device's many service nodes into one. GUIDs in braces are skipped so a
+/// service UUID segment is never mistaken for the address.
+fn bt_address(id: &str) -> Option<String> {
+    let mut rest = id;
+    let mut cleaned = String::new();
+    while let Some(open) = rest.find('{') {
+        cleaned.push_str(&rest[..open]);
+        match rest[open..].find('}') {
+            Some(close) => rest = &rest[open + close + 1..],
+            None => break,
+        }
+    }
+    cleaned.push_str(rest);
+    cleaned
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .find(|run| run.len() == 12 && run.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(|run| run.to_string())
+}
+
+/// Present Bluetooth devices as (key, display name, kind, battery percent).
+/// Every connected device shows up as present PnP nodes: classic devices
+/// under BTHENUM (a DEV_ node plus one node per profile: audio, HID, ...),
+/// BLE devices under BTHLE / BTHLEDEVICE. Disconnected paired devices are
+/// not present, so a device appearing here is a fresh connection. Nodes are
+/// merged by Bluetooth address, keeping the best name, the most specific
+/// kind and any battery Windows reports.
+fn bt_devices() -> Vec<(String, String, &'static str, Option<u8>)> {
+    // key -> (name, name score, kind, kind rank, battery)
+    let mut groups: HashMap<String, (String, u8, &'static str, u8, Option<u8>)> = HashMap::new();
+    for enumerator in [w!("BTHENUM"), w!("BTHLE"), w!("BTHLEDEVICE")] {
+        unsafe {
+            let Ok(set) = SetupDiGetClassDevsW(
+                None,
+                enumerator,
+                None,
+                DIGCF_ALLCLASSES | DIGCF_PRESENT,
+            ) else {
+                continue;
+            };
+            for i in 0..512 {
+                let mut data = SP_DEVINFO_DATA {
+                    cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+                    ..Default::default()
+                };
+                if SetupDiEnumDeviceInfo(set, i, &mut data).is_err() {
+                    break;
+                }
+                let mut id = [0u16; 256];
+                if SetupDiGetDeviceInstanceIdW(set, &data, Some(&mut id), None).is_err() {
+                    continue;
+                }
+                let id = String::from_utf16_lossy(&id)
+                    .trim_end_matches('\0')
+                    .to_uppercase();
+                let raw_name = dev_prop(set, &data, &DEVPKEY_Device_FriendlyName)
+                    .filter(|(ty, _)| *ty == DEVPROP_TYPE_STRING.0)
+                    .map(|(_, buf)| {
+                        let wide: Vec<u16> = buf
+                            .chunks_exact(2)
+                            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                            .take_while(|&c| c != 0)
+                            .collect();
+                        String::from_utf16_lossy(&wide)
+                    })
+                    .unwrap_or_default();
+                let name = bt_clean_name(&raw_name);
+                let lower = name.to_lowercase();
+                if lower.contains("enumerator") || lower.contains("microsoft bluetooth") {
+                    continue; // The radio / LE enumerator itself, not a device.
+                }
+                let key = bt_address(&id).unwrap_or_else(|| lower.clone());
+                if key.is_empty() {
+                    continue;
+                }
+                // The DEV_ node carries the real name; service nodes may
+                // repeat it or carry a placeholder.
+                let score = if bt_generic_name(&lower) {
+                    1
+                } else if id.contains("\\DEV_") {
+                    3
+                } else {
+                    2
+                };
+                let (kind, rank) = bt_kind(&id, &lower);
+                let battery = dev_prop(set, &data, &DEVPKEY_BLUETOOTH_BATTERY)
+                    .filter(|(ty, buf)| {
+                        *ty == DEVPROP_TYPE_BYTE.0 && !buf.is_empty() && buf[0] <= 100
+                    })
+                    .map(|(_, buf)| buf[0]);
+                let entry = groups
+                    .entry(key)
+                    .or_insert_with(|| (String::new(), 0, "bluetooth", 0, None));
+                if score > entry.1 {
+                    entry.0 = name;
+                    entry.1 = score;
+                }
+                if rank > entry.3 {
+                    entry.2 = kind;
+                    entry.3 = rank;
+                }
+                entry.4 = entry.4.or(battery);
+            }
+            let _ = SetupDiDestroyDeviceInfoList(set);
+        }
+    }
+    // A node whose id carried no address grouped by name instead; fold it
+    // into the addressed group of the same device so it peeks only once.
+    let mut out: Vec<(String, String, &'static str, Option<u8>)> = Vec::new();
+    for (key, (name, score, kind, _, battery)) in groups {
+        // Only placeholder names seen: not a device worth peeking.
+        if score <= 1 || name.is_empty() {
+            continue;
+        }
+        match out.iter_mut().find(|(_, n, _, _)| n.eq_ignore_ascii_case(&name)) {
+            Some((_, _, k, b)) => {
+                if *k == "bluetooth" {
+                    *k = kind;
+                }
+                *b = b.or(battery);
+            }
+            None => out.push((key, name, kind, battery)),
+        }
     }
     out
 }
@@ -332,28 +453,29 @@ pub fn start(app: AppHandle) {
         }
     });
 
-    // Bluetooth audio (TWS/headphones): poll present audio service nodes.
-    // First poll is the baseline, so already-connected buds stay quiet on
-    // launch; a name appearing after that is a fresh connection.
+    // Bluetooth devices (headphones, controllers, mice, keyboards, ...):
+    // poll present device nodes. First poll is the baseline, so devices
+    // already connected stay quiet on launch; one appearing after that is
+    // a fresh connection.
     let bt_app = app.clone();
     thread::spawn(move || {
         let mut known: Option<HashMap<String, Option<u8>>> = None;
         // Shown without battery: re-show once if battery lands within 10s
-        // (the Hands-Free node often appears a beat after A2DP).
+        // (the battery node often appears a beat after the device).
         let mut awaiting_battery: HashMap<String, Instant> = HashMap::new();
         loop {
             thread::sleep(Duration::from_secs(2));
-            let devices = bt_audio_devices();
-            let now: HashMap<String, Option<u8>> = devices
-                .iter()
-                .map(|(n, b)| (n.to_lowercase(), *b))
-                .collect();
+            let devices = bt_devices();
+            let now: HashMap<String, Option<u8>> =
+                devices.iter().map(|(k, _, _, b)| (k.clone(), *b)).collect();
             let Some(prev) = known.replace(now.clone()) else { continue };
-            for (name, battery) in devices {
-                let key = name.to_lowercase();
+            for (key, name, kind, battery) in devices {
+                // Label carries the icon kind after a unit separator,
+                // same trick as the language overlay.
+                let label = format!("{name}\u{1}{kind}");
                 if !prev.contains_key(&key) {
                     // value: battery percent, or -1 when Windows has none.
-                    emit(&bt_app, "bluetooth", battery.map_or(-1.0, |b| b as f64), true, name);
+                    emit(&bt_app, "bluetooth", battery.map_or(-1.0, |b| b as f64), true, label);
                     if battery.is_none() {
                         awaiting_battery.insert(key, Instant::now());
                     }
@@ -362,7 +484,7 @@ pub fn start(app: AppHandle) {
                         awaiting_battery.remove(&key);
                     } else if let Some(b) = battery {
                         awaiting_battery.remove(&key);
-                        emit(&bt_app, "bluetooth", b as f64, true, name);
+                        emit(&bt_app, "bluetooth", b as f64, true, label);
                     }
                 }
             }

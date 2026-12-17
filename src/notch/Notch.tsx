@@ -48,15 +48,17 @@ function OverlayView({ ov }: { ov: Ov }) {
     );
   }
   if (ov.kind === "bluetooth") {
+    const [name, kind] = ov.label.split("\u0001");
+    const icon = ["headset", "gamepad", "mouse", "keyboard"].includes(kind) ? kind : "bluetooth";
     return (
       <div className="ov ov-bt" key={ov.at}>
         <span className="ov-bt-icon">
-          <Icon name="headset" size={18} />
+          <Icon name={icon} size={18} />
         </span>
         <span className="ov-bt-text">
-          <span className="ov-bt-title ellipsis">{ov.label} Connected</span>
+          <span className="ov-bt-title ellipsis">{name} Connected</span>
           <span className="ov-bt-sub">
-            {ov.value >= 0 ? `Battery ${Math.round(ov.value)}% · Bluetooth Audio` : "Bluetooth Audio"}
+            {ov.value >= 0 ? `Battery ${Math.round(ov.value)}% · Bluetooth` : "Bluetooth"}
           </span>
         </span>
         <Icon name="bluetooth" size={15} className="grad-icon" />
