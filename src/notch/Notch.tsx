@@ -490,11 +490,15 @@ export function Notch() {
   const scale = Math.min(s.notchScale, 105) / 100; // 680*1.05=714 fits 760 window with margins
 
   useEffect(() => {
+    // Classic fillet ears paint outside the island box; widen the hover
+    // rects to cover them so the black curve is never click-through.
+    const earPill = s.notchStyle === "classic" ? (mini ? 10 : 16) * scale : 0;
+    const earPanel = s.notchStyle === "classic" ? 22 * scale : 0;
     invoke("notch_set_rects", {
-      pill: { x: (WIN_W - pw * scale) / 2, y: top, w: pw * scale, h: ph * scale },
-      panel: { x: (WIN_W - OPEN_W * scale) / 2, y: top, w: OPEN_W * scale, h: OPEN_H * scale },
+      pill: { x: (WIN_W - pw * scale) / 2 - earPill, y: top, w: pw * scale + earPill * 2, h: ph * scale },
+      panel: { x: (WIN_W - OPEN_W * scale) / 2 - earPanel, y: top, w: OPEN_W * scale + earPanel * 2, h: OPEN_H * scale },
     });
-  }, [pw, ph, top, scale]);
+  }, [pw, ph, top, scale, mini, s.notchStyle]);
 
   useEffect(() => {
     invoke("notch_set_hide_fullscreen", { value: s.hideFullscreen });
