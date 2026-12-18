@@ -17,6 +17,66 @@ export const LANGUAGES = [
 ];
 const MAX_TR = 800;
 
+/** Neon thinking sweep (Dark-approved retry): one orange segment travels
+ *  the card's outer border left -> bottom -> right, never the top edge,
+ *  3s loop (sweep 0-2250ms, centre-bottom at 1000ms, fade out by 2250ms,
+ *  dim base only 2250-3000ms). Geometry is measured from the real card
+ *  (no viewBox stretching): the path is the card's rounded rect minus
+ *  its top straight, drawn in an SVG padded 16px outside the card so
+ *  the glow is not clipped by the card's overflow:hidden or the window
+ *  (ask-root padding is 22/26/30). Glow is masked to outside the border
+ *  (+2px) so it spills outward, not over the controls. The segment
+ *  gradient is faked with centred dash layers, longest/darkest first. */
+function Neon({ w, h }: { w: number; h: number }) {
+  const pad = 16;
+  const r = 20; // .ask-card border-radius
+  const d = `M ${pad + r} ${pad} A ${r} ${r} 0 0 0 ${pad} ${pad + r} L ${pad} ${pad + h - r} A ${r} ${r} 0 0 0 ${pad + r} ${pad + h} L ${pad + w - r} ${pad + h} A ${r} ${r} 0 0 0 ${pad + w} ${pad + h - r} L ${pad + w} ${pad + r} A ${r} ${r} 0 0 0 ${pad + w - r} ${pad}`;
+  // Path length in px (straights + four quarter arcs); segment is 27% of
+  // the card width, expressed in pathLength=100 units for the dash.
+  const total = w + 2 * h - 6 * r + 2 * Math.PI * r;
+  const seg = ((0.27 * w) / total) * 100;
+  // Segment centre, in path units: fully in at the left, centre-bottom
+  // is always 50 ((h + w/2) / (w + 2h)), fully in at the right.
+  const c0 = seg / 2;
+  const layers = [
+    { f: 1, cls: "neon-glow", glow: true },
+    { f: 1, cls: "neon-c1", glow: false },
+    { f: 0.72, cls: "neon-c2", glow: false },
+    { f: 0.44, cls: "neon-c3", glow: false },
+  ];
+  return (
+    <svg className="neon" width={w + 2 * pad} height={h + 2 * pad} viewBox={`0 0 ${w + 2 * pad} ${h + 2 * pad}`} aria-hidden="true">
+      <defs>
+        <filter id="neon-blur" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+        <mask id="neon-out" maskUnits="userSpaceOnUse" x="0" y="0" width={w + 2 * pad} height={h + 2 * pad}>
+          <rect x="0" y="0" width={w + 2 * pad} height={h + 2 * pad} fill="#fff" />
+          <rect x={pad + 2} y={pad + 2} width={w - 4} height={h - 4} rx={r - 2} fill="#000" />
+        </mask>
+      </defs>
+      <path className="neon-base" d={d} />
+      <g className="neon-seg">
+        {layers.map((l) => {
+          const len = seg * l.f;
+          return (
+            <path
+              key={l.cls}
+              className={`${l.cls} neon-run`}
+              d={d}
+              pathLength={100}
+              strokeDasharray={`${len} 200`}
+              filter={l.glow ? "url(#neon-blur)" : undefined}
+              mask={l.glow ? "url(#neon-out)" : undefined}
+              style={{ "--o0": len / 2 - c0, "--o1": len / 2 - 50, "--o2": len / 2 - (100 - c0) } as React.CSSProperties}
+            />
+          );
+        })}
+      </g>
+    </svg>
+  );
+}
+
 export function KeySetup({ onSaved }: { onSaved?: () => void }) {
   const [, patch] = useSettings();
   const [key, setKey] = useState("");
@@ -137,11 +197,15 @@ export function Ask() {
   }, []);
 
   // Size the window to the card so nothing invisible blocks clicks.
+  // Card size also feeds the neon sweep's measured border path.
+  const [cardSize, setCardSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = cardRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      getCurrentWindow().setSize(new LogicalSize(760, Math.ceil(el.getBoundingClientRect().height) + 52));
+      const rect = el.getBoundingClientRect();
+      getCurrentWindow().setSize(new LogicalSize(760, Math.ceil(rect.height) + 52));
+      setCardSize((p) => (Math.abs(p.w - rect.width) < 1 && Math.abs(p.h - rect.height) < 1 ? p : { w: rect.width, h: rect.height }));
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -271,6 +335,7 @@ export function Ask() {
 
   return (
     <div className="ask-root" onMouseDown={(e) => e.target === e.currentTarget && hide()} onKeyDown={onKey}>
+     <div className="ask-wrap">
       <div className={`ask-card${closing ? " closing" : ""}`} ref={cardRef}>
         <div className="ask-top">
           <span className={`ask-ico ${mode === "ask" ? "is-a" : "is-b"}`} aria-hidden>
@@ -458,6 +523,8 @@ export function Ask() {
           <span><kbd>Esc</kbd> close</span>
         </div>
       </div>
+      {(busy || trBusy) && !closing && cardSize.h > 0 && <Neon w={cardSize.w} h={cardSize.h} />}
+     </div>
     </div>
   );
 }

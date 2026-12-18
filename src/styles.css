@@ -2092,3 +2092,34 @@ html[data-reduce-gpu="1"] .drop-menu,
 html[data-reduce-gpu="1"] .drop-chev,
 html[data-reduce-gpu="1"] .title-swap { transition: none; }
 html[data-reduce-gpu="1"] .error { animation: none; }
+
+/* Neon thinking sweep (Ask/Translate busy only, no toggle): orange segment
+   travels the card border left -> bottom -> right, no top edge, 3s loop.
+   SVG sits outside the card (inset -16px, inside ask-root's 22/26/30
+   padding) so overflow:hidden and the window never clip the glow.
+   Dash offsets come from measured geometry in Ask.tsx (--o0/--o1/--o2 =
+   segment at left / centre-bottom / right). */
+.ask-wrap { position: relative; width: 100%; }
+.neon { position: absolute; left: -16px; top: -16px; pointer-events: none; overflow: visible; z-index: 2; }
+.neon path { fill: none; stroke-linecap: round; }
+.neon-base { stroke: rgba(255, 140, 66, 0.18); stroke-width: 1; }
+.neon-glow { stroke: #ff8c42; stroke-width: 13; opacity: 0.6; }
+.neon-c1 { stroke: #c84b11; stroke-width: 2; opacity: 0.9; }
+.neon-c2 { stroke: #ff8c42; stroke-width: 2; }
+.neon-c3 { stroke: #ffd2a6; stroke-width: 1.6; }
+.neon-seg { animation: neon-fade 3s linear infinite; }
+.neon-run { animation: neon-sweep 3s linear infinite; }
+@keyframes neon-sweep {
+  0% { stroke-dashoffset: var(--o0); }
+  33.333% { stroke-dashoffset: var(--o1); }
+  75% { stroke-dashoffset: var(--o2); }
+  75.01%, 100% { stroke-dashoffset: var(--o0); }
+}
+@keyframes neon-fade {
+  0%, 66.666% { opacity: 1; }
+  75%, 100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .neon-seg { display: none; }
+}
+html[data-reduce-gpu="1"] .neon-seg { display: none; }
