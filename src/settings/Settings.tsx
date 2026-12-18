@@ -12,7 +12,7 @@ import { fmtTime, useEvent, useHotkeys } from "../lib/hooks";
 import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, uid, useKv, useSettings, type IdleItemId, type IdleTransition, type Place, type Settings as S, type WidgetId } from "../lib/store";
 import { METHODS, methodFor, myLocation, prayerToday, searchPlaces, type PrayerDay } from "../lib/world";
 import { WIDGETS } from "../widgets/Widgets";
-import { checkForUpdate, CURRENT_VERSION, type UpdateResult } from "../lib/update";
+import { checkForUpdate, CURRENT_VERSION, installUpdate, type UpdateResult } from "../lib/update";
 import iconUrl from "../../assets/icon.svg";
 import { About } from "../about/About";
 
@@ -166,8 +166,14 @@ function General() {
   const { keys } = useHotkeys();
   const ov = (k: keyof S["overlays"], v: boolean) => patch({ overlays: { ...s.overlays, [k]: v } });
   const [upd, setUpd] = useState<UpdateResult | "checking" | null>(null);
+  const [updPct, setUpdPct] = useState<number | null | "installing" | "failed">(null);
+  const installUpd = async () => {
+    setUpdPct("installing");
+    try { await installUpdate((p) => setUpdPct(p ?? "installing")); }
+    catch { setUpdPct("failed"); }
+  };
   const [winNoteDenied, setWinNoteDenied] = useState(false);
-  const checkUpd = async () => { setUpd("checking"); setUpd(await checkForUpdate()); };
+  const checkUpd = async () => { setUpdPct(null); setUpd("checking"); setUpd(await checkForUpdate()); };
   return (
     <>
       <h1>General</h1>
@@ -224,23 +230,29 @@ function General() {
       <Opt title="24-hour clock">        <Toggle on={s.use24h} onChange={(v) => patch({ use24h: v })} />
       </Opt>
       <h2>Updates</h2>
-      <Opt title="Check for updates automatically" desc={`Paranoia ${CURRENT_VERSION}. Checks GitHub once a day and notifies you in the notch and Windows when a newer release is out. Nothing installs by itself.`}>
+      <Opt title="Check for updates automatically" desc={`Paranoia ${CURRENT_VERSION}. Checks GitHub once a day and notifies you in the notch and Windows when a newer release is out. Nothing installs by itself; Update now installs it and restarts Paranoia.`}>
         <Toggle on={s.autoUpdateCheck} onChange={(v) => patch({ autoUpdateCheck: v })} />
       </Opt>
       <Opt
         title="Check now"
         desc={
           upd === "checking" ? "Checking…" :
+          updPct === "installing" ? "Downloading update…" :
+          typeof updPct === "number" ? `Downloading update… ${updPct}%` :
+          updPct === "failed" ? "In-app update failed. Download it manually instead." :
           upd?.state === "update" ? `Version ${upd.version} is available.` :
           upd?.state === "current" ? "You are on the latest version." :
           upd?.state === "none" ? "No release published yet." :
           upd?.state === "error" ? "Could not check (offline?)." : "Manual check against GitHub Releases."
         }
       >
-        {upd && upd !== "checking" && upd.state === "update" && (
+        {upd && upd !== "checking" && upd.state === "update" && updPct === "failed" && (
           <button className="btn" onClick={() => void invoke("open_url", { url: upd.url })}>Download</button>
         )}
-        <button className="btn" onClick={() => void checkUpd()} disabled={upd === "checking"}>Check for updates</button>
+        {upd && upd !== "checking" && upd.state === "update" && updPct !== "failed" && (
+          <button className="btn" onClick={() => void installUpd()} disabled={updPct !== null}>Update now</button>
+        )}
+        <button className="btn" onClick={() => void checkUpd()} disabled={upd === "checking" || updPct === "installing" || typeof updPct === "number"}>Check for updates</button>
       </Opt>
       <h2>Overlays in the notch</h2>
       <Opt title="Volume"><Toggle on={s.overlays.volume} onChange={(v) => ov("volume", v)} /></Opt>

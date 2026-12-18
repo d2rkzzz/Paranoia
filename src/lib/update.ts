@@ -1,7 +1,9 @@
-// Update check against GitHub Releases. Check-and-notify only: installing
-// in place needs Tauri updater signing keys (private key must never be
-// committed), so until that is set up the user downloads from the release
-// page. Fails gracefully while no release exists (404 = no nag).
+// Update check against GitHub Releases (notify), plus in-app install via
+// the Tauri updater plugin. Install only works once the signing public key
+// is in tauri.conf.json and releases ship latest.json + .sig; until then
+// installUpdate throws and Settings falls back to the manual download.
+// The private signing key must never be committed. Fails gracefully while
+// no release exists (404 = no nag).
 import { getJson } from "./net";
 
 export const CURRENT_VERSION = "0.3.0";
@@ -34,4 +36,27 @@ export async function checkForUpdate(): Promise<UpdateResult> {
     // 404 = no release published yet; stay quiet.
     return { state: String(e).includes("404") ? "none" : "error" };
   }
+}
+
+/** Download + install the pending update, then restart. Throws if the
+ *  updater is not configured yet or no update is actually pending. */
+export async function installUpdate(onProgress: (pct: number | null) => void): Promise<void> {
+  const { check } = await import("@tauri-apps/plugin-updater");
+  const update = await check();
+  if (!update) throw new Error("no pending update");
+  let total = 0;
+  let done = 0;
+  await update.downloadAndInstall((e) => {
+    if (e.event === "Started") {
+      total = e.data.contentLength ?? 0;
+      onProgress(total ? 0 : null);
+    } else if (e.event === "Progress") {
+      done += e.data.chunkLength;
+      onProgress(total ? Math.min(100, Math.round((done / total) * 100)) : null);
+    } else if (e.event === "Finished") {
+      onProgress(100);
+    }
+  });
+  const { relaunch } = await import("@tauri-apps/plugin-process");
+  await relaunch();
 }
