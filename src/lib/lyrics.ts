@@ -21,7 +21,7 @@ export const lyricsKey = (artist: string, title: string, album: string, duration
   `${artist.toLowerCase()}|${title.toLowerCase()}|${album.trim().toLowerCase()}|${Math.round(duration)}`;
 export const lyricsFresh = (hit: { at: number; v: Lyrics } | undefined, now = Date.now()) =>
   !!hit && (hit.v !== null || now - hit.at < LYRICS_MISS_TTL);
-const UA = { "Lrclib-Client": "Paranoia 0.3.0" };
+const UA = { "Lrclib-Client": "Paranoia 0.3.1" };
 
 export function parseLrc(lrc: string): LyricLine[] {
   const out: LyricLine[] = [];

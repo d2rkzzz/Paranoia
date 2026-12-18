@@ -28,7 +28,7 @@ export function About() {
       <div className="about-hero">
         <div className="about-icon-wrap"><img src={iconUrl} alt="" /></div>
         <h1>Paranoia</h1>
-        <div className="faint">Version 0.3.0</div>
+        <div className="faint">Version 0.3.1</div>
         <p className="about-tag">A living notch for Windows</p>
         <div className="about-chips">
           {["Music", "Lyrics", "Ask", "Focus", "Shelf", "Clipboard", "OCR", "Prayer"].map((c) => (
@@ -44,7 +44,7 @@ export function About() {
 
       <h2>Info</h2>
       <div className="list">
-        <Row label="What's new in 0.3.0" value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
+        <Row label="What's new in 0.3.1" value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
             Bluetooth devices now flash in the pill when they connect, with a
@@ -83,7 +83,7 @@ export function AboutDialog() {
     <div className="about-native">
       <div className="about-native-head">
         <span className="about-native-info" aria-hidden>i</span>
-        <strong>Paranoia 0.3.0</strong>
+        <strong>Paranoia 0.3.1</strong>
       </div>
       <p>A living notch for Windows. Music, lyrics, focus timer, water reminder, to-do and file shelf.</p>
       <p>Made by d2rkzzz.</p>

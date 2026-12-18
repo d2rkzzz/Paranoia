@@ -1357,7 +1357,7 @@ export function Settings() {
           <img src={iconUrl} alt="" />
           <div>
             <div>Paranoia</div>
-            <div className="brand-sub">Version 0.3.0</div>
+            <div className="brand-sub">Version 0.3.1</div>
           </div>
         </div>
         <label className="side-search">

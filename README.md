@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.3.0-7c3aed" alt="Version 0.3.0" /></a>
+  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.3.1-7c3aed" alt="Version 0.3.1" /></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24c8db" alt="Built with Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" /></a>
   <a href="https://ko-fi.com/d2rkzzz"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=kofi&logoColor=white" alt="Buy me a coffee on Ko-fi" /></a>
@@ -100,7 +100,7 @@ key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End 
 with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers,
 no key needed.
 
-## What's new in 0.3.0
+## What's new in 0.3.1
 
 - Bluetooth peek: headphones, controllers, mice and keyboards flash in the pill when
   they connect, with a battery ring when Windows reports the level
@@ -116,7 +116,7 @@ no key needed.
 
 ## Install
 
-1. Download `Paranoia_0.3.0_x64-setup.exe` from the
+1. Download `Paranoia_0.3.1_x64-setup.exe` from the
    [latest release](https://github.com/d2rkzzz/Paranoia/releases/latest) and run it.
    It installs for your user only, no admin rights needed. If WebView2 is missing
    (rare on Windows 10/11), the installer fetches it from Microsoft.
@@ -268,7 +268,7 @@ npm run typecheck
 
 `npm run app:build` regenerates the app icons from `assets/icon.svg`, then writes
 `src-tauri/target/release/paranoia.exe` and the installer at
-`src-tauri/target/release/bundle/nsis/Paranoia_0.3.0_x64-setup.exe`. The first build
+`src-tauri/target/release/bundle/nsis/Paranoia_0.3.1_x64-setup.exe`. The first build
 downloads Rust crates and the NSIS tool, so it needs internet and takes a few minutes.
 
 ```
