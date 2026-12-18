@@ -545,18 +545,9 @@ export function Notch() {
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
-        className={`island s-${s.notchStyle} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""} ${s.neonOutline ? `neon neon-${s.neonMode}` : ""}`}
-        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, "--neon-color": s.neonColor, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
+        className={`island s-${s.notchStyle} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
+        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
       >
-        {s.neonOutline && (
-          <svg className="neon-ring" aria-hidden="true">
-            <rect className="n-glow" pathLength={100} />
-            <rect className="n-tail" pathLength={100} />
-            <rect className="n-mid" pathLength={100} />
-            <rect className="n-core" pathLength={100} />
-            <rect className="n-head" pathLength={100} />
-          </svg>
-        )}
         <div className="pill" aria-hidden={open}>
           <div className="pill-row">
           {mini ? (
