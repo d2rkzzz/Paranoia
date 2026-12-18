@@ -18,7 +18,6 @@
   <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.3.0-7c3aed" alt="Version 0.3.0" /></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24c8db" alt="Built with Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" /></a>
-  <a href="#privacy"><img src="https://img.shields.io/badge/free-no%20account%2C%20no%20tracking-f59e0b" alt="Free, no account, no tracking" /></a>
   <a href="https://ko-fi.com/d2rkzzz"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=kofi&logoColor=white" alt="Buy me a coffee on Ko-fi" /></a>
 </p>
 
@@ -28,9 +27,7 @@
 
 Move your pointer to the top center of the screen and the pill opens. Move away and it
 shrinks back to a clock, your album cover and a pair of beatwaves. Press
-**Ctrl+Shift+Space** anywhere to ask a question or translate something. Everything is
-free and unlocked: no account, no license key, no store purchase, no tracking. Your
-data stays on your PC.
+**Ctrl+Shift+Space** anywhere to ask a question or translate something.
 
 ## What it does
 
@@ -222,8 +219,8 @@ equalizer bars animate on the compositor, and loop animations freeze wherever th
 be seen. The glass pill deliberately uses layered gradients instead of `backdrop-filter`
 blur. Over a transparent window that blur could never sample the desktop, it only made
 the WebView2 GPU process repaint every frame (about 12% CPU and "Very high" power usage).
-The notch window also shrinks to pill size when collapsed instead of holding a 760x600
-transparent surface open, loop animations (beatwaves, spinning cover, title effects) step
+The notch window also shrinks in height when collapsed instead of holding the full
+panel surface open, loop animations (beatwaves, spinning cover, title effects) step
 at a reduced frame rate, and nothing animates where it can't be seen. The Ask window is
 created on first use, not kept alive hidden from startup. If your GPU still complains,
 **Settings → General → Reduce GPU usage** freezes the looping animations and simplifies
