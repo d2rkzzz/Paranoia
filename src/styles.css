@@ -806,7 +806,9 @@ button.set-close:active:not(:disabled) { transform: none; }
   transition: background 0.15s var(--ease), color 0.15s var(--ease);
 }
 .nav:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
-.nav.on { background: color-mix(in srgb, var(--accent) 78%, #1c1c1e); color: #fff; }
+/* Selected section: accent tint on dark, not a solid accent fill — light
+   accents (Ocean/Gold/Mono) made white text unreadable at 78%. */
+.nav.on { background: color-mix(in srgb, var(--accent) 30%, #1c1c1e); color: #fff; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .nav-ico {
   width: 21px; height: 21px; border-radius: 5px; flex: none;
   display: grid; place-items: center; color: #fff;
