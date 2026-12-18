@@ -22,7 +22,7 @@ const SECTIONS = [
   { id: "general", name: "General", icon: "gear", color: "linear-gradient(180deg,#98989d,#636366)", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock keyboard language bluetooth" },
   { id: "widgets", name: "Notch & widgets", icon: "home", color: "linear-gradient(180deg,#409cff,#0a64d8)", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", color: "linear-gradient(180deg,#ff6482,#e8324f)", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
-  { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)", kw: "theme preset solid gradient accent colour color surprise widget gradients font custom font" },
+  { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)", kw: "theme preset solid gradient accent colour color surprise widget gradients neon outline rgb glow font custom font" },
   { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)", kw: "show hide tabs home calendar to-do tools shelf clipboard sections" },
   { id: "ask", name: "Ask & Translate", icon: "translate", color: "linear-gradient(180deg,#7d7aff,#4a3aff)", kw: "gemini api key model translate language math currency" },
   { id: "calendar", name: "Calendar", icon: "today", color: "linear-gradient(180deg,#ff6961,#d92b20)", kw: "google ical icloud iphone calendar link connect" },
@@ -735,6 +735,27 @@ function Appearance() {
       <Opt title="Widget gradients" desc="Warm-to-cool gradient on the Home widget squares. Off returns the flat look.">
         <Toggle on={s.widgetGradients} onChange={(v) => patch({ widgetGradients: v })} />
       </Opt>
+      <h2>Neon outline</h2>
+      <Opt title="Neon outline" desc="A light travels around the pill and panel edge.">
+        <Toggle on={s.neonOutline} onChange={(v) => patch({ neonOutline: v })} />
+      </Opt>
+      {s.neonOutline && (
+        <>
+          <div className="segmented" style={{ marginTop: 8 }}>
+            {([["gradient", "Gradient"], ["solid", "Solid"], ["rgb", "RGB"]] as const).map(([id, name]) => (
+              <button key={id} className={`wopt ${s.neonMode === id ? "on" : ""}`} aria-pressed={s.neonMode === id} onClick={() => patch({ neonMode: id })}>
+                <span>{name}</span>
+              </button>
+            ))}
+          </div>
+          {s.neonMode === "solid" && (
+            <Opt title="Outline colour">
+              <input type="color" value={s.neonColor} onChange={(e) => patch({ neonColor: e.target.value })} style={colorStyle} aria-label="Outline colour" />
+              <span className="faint tnum">{s.neonColor}</span>
+            </Opt>
+          )}
+        </>
+      )}
       <h2>Font</h2>
       <div className="wgrid">
         {FONTS.map((f) => (

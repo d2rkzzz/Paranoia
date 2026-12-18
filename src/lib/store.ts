@@ -222,6 +222,9 @@ export type Settings = {
   font: string;
   customFonts: { id: string; name: string; dataUrl: string }[];
   widgetGradients: boolean;
+  neonOutline: boolean;
+  neonMode: "gradient" | "solid" | "rgb";
+  neonColor: string;
   reduceGpu: boolean;
   winNotifications: boolean;
   clipboardHistory: boolean;
@@ -285,6 +288,9 @@ export const DEFAULT_SETTINGS: Settings = {
   font: "segoe",
   customFonts: [],
   widgetGradients: true,
+  neonOutline: false,
+  neonMode: "gradient",
+  neonColor: "#ff9f0a",
   reduceGpu: false,
   winNotifications: false,
   clipboardHistory: true,
@@ -441,6 +447,9 @@ export function sanitizeSettings(raw: unknown): Settings {
         typeof f.dataUrl === "string" && f.dataUrl.startsWith("data:font/") && f.dataUrl.length < 4_500_000)
       .slice(0, 6),
     widgetGradients: bool(s.widgetGradients, d.widgetGradients),
+    neonOutline: bool(s.neonOutline, d.neonOutline),
+    neonMode: oneOf(s.neonMode, ["gradient", "solid", "rgb"] as const, d.neonMode),
+    neonColor: hex(s.neonColor, d.neonColor),
     reduceGpu: bool(s.reduceGpu, d.reduceGpu),
     winNotifications: bool(s.winNotifications, d.winNotifications),
     clipboardHistory: bool(s.clipboardHistory, d.clipboardHistory),
