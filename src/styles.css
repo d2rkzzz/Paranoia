@@ -2012,56 +2012,47 @@ html[data-reduce-gpu="1"] .panel-page > * > *:not(.undo-toast) {
   opacity: 1; transform: none; filter: none; transition: none;
 }
 
-/* Neon outline (opt-in, Settings > Appearance): one short bright arc
-   (~80deg, white-hot centre, fading tails) passes around the island edge;
-   the rest of the border stays dark, no full ring. Conic-gradient rotated
-   through a registered custom property; no layout, no extra DOM beyond
-   the ring. The island's overflow clips any outer glow, so the halo is a
-   second, thicker masked band of the same arc just inside the edge. */
-@property --neon-a { syntax: "<angle>"; initial-value: 0deg; inherits: true; }
+/* Neon meteor (opt-in, Settings > Appearance): a short bright head with a
+   fading tail travels the island PERIMETER. SVG rect stroke + pathLength
+   dash segments, never a conic wedge: on a wide pill a conic arc smears
+   into a long filled band along the top edge. 2px edge line only; the
+   glow is the same short segment blurred, so it follows the head and
+   never fills the inside. Rest of the border stays dark. */
 .neon-ring {
-  position: absolute; inset: 0; border-radius: inherit;
-  pointer-events: none; z-index: 5;
-  animation: neon-spin 3s linear infinite;
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 5; overflow: visible;
 }
-.neon-ring::before, .neon-ring::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit;
-  background: var(--neon-arc);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
+.neon-ring rect {
+  x: 1px; y: 1px; width: calc(100% - 2px); height: calc(100% - 2px);
+  fill: none; stroke-linecap: round;
+  animation: neon-travel 3.2s linear infinite;
+  transition: rx 0.45s var(--ease), ry 0.45s var(--ease);
 }
-/* Bright core on the edge, soft halo band inside it. */
-.neon-ring::before { padding: 2px; }
-.neon-ring::after { padding: 8px; opacity: 0.32; }
-@keyframes neon-spin { to { --neon-a: 360deg; } }
-.island.neon-gradient {
-  --neon-arc: conic-gradient(from var(--neon-a),
-    transparent 0deg,
-    color-mix(in srgb, var(--accent) 0%, transparent) 4deg,
-    color-mix(in srgb, var(--accent) 18%, transparent) 34deg,
-    color-mix(in srgb, var(--accent) 55%, transparent) 58deg,
-    var(--accent) 74deg, var(--accent2) 82deg, #fff 88deg,
-    transparent 92deg, transparent 360deg);
+.island.s-floating .neon-ring rect, .island.s-glass .neon-ring rect { rx: 19px; ry: 19px; }
+.island.s-floating.open .neon-ring rect, .island.s-glass.open .neon-ring rect { rx: 25px; ry: 25px; }
+.island.s-classic .neon-ring rect { rx: 15px; ry: 15px; }
+.island.s-classic.open .neon-ring rect { rx: 25px; ry: 25px; }
+.island.mini .neon-ring rect { rx: 999px; ry: 999px; }
+/* Segment lengths are % of perimeter (pathLength=100): long faint tail
+   behind, white-hot head at the front. Same dashoffset clock on every
+   layer keeps them locked together. */
+.neon-ring .n-glow { --n-off: -8; stroke: var(--neon-1); stroke-width: 5px; opacity: 0.35; filter: blur(3px); stroke-dasharray: 7 93; }
+.neon-ring .n-tail { stroke: var(--neon-1); stroke-width: 2px; opacity: 0.22; stroke-dasharray: 15 85; }
+.neon-ring .n-mid  { stroke: var(--neon-1); stroke-width: 2px; opacity: 0.55; stroke-dasharray: 9 91; }
+.neon-ring .n-core { --n-off: -10.5; stroke: var(--neon-2); stroke-width: 2px; opacity: 0.95; stroke-dasharray: 4.5 95.5; }
+.neon-ring .n-head { --n-off: -13.6; stroke: #fff; stroke-width: 2px; stroke-dasharray: 1.4 98.6; }
+@keyframes neon-travel { from { stroke-dashoffset: var(--n-off, 0); } to { stroke-dashoffset: calc(var(--n-off, 0) - 100); } }
+.island.neon-gradient { --neon-1: var(--accent); --neon-2: var(--accent2); }
+.island.neon-solid { --neon-1: var(--neon-color); --neon-2: var(--neon-color); }
+.island.neon-rgb { --neon-1: #ff9f0a; --neon-2: #ffd60a; }
+.island.neon-rgb .neon-ring rect { animation-duration: 4s; }
+.island.neon-rgb .n-glow, .island.neon-rgb .n-tail,
+.island.neon-rgb .n-mid, .island.neon-rgb .n-core {
+  animation: neon-travel 4s linear infinite, neon-hue 4s linear infinite;
 }
-.island.neon-solid {
-  --neon-arc: conic-gradient(from var(--neon-a),
-    transparent 0deg,
-    color-mix(in srgb, var(--neon-color) 0%, transparent) 4deg,
-    color-mix(in srgb, var(--neon-color) 18%, transparent) 34deg,
-    color-mix(in srgb, var(--neon-color) 55%, transparent) 58deg,
-    var(--neon-color) 76deg, #fff 88deg,
-    transparent 92deg, transparent 360deg);
-}
-.island.neon-rgb .neon-ring { animation-duration: 4s; }
-.island.neon-rgb {
-  --neon-arc: conic-gradient(from var(--neon-a),
-    transparent 0deg, rgba(255, 59, 48, 0) 4deg,
-    rgba(255, 59, 48, 0.25) 30deg, rgba(255, 159, 10, 0.6) 54deg,
-    #ffd60a 72deg, #fff 88deg,
-    transparent 92deg, transparent 360deg);
-}
+@keyframes neon-hue { to { filter: hue-rotate(360deg); } }
+.island.neon-rgb .n-glow { animation: neon-travel 4s linear infinite, neon-hue-blur 4s linear infinite; }
+@keyframes neon-hue-blur { from { filter: blur(3px) hue-rotate(0deg); } to { filter: blur(3px) hue-rotate(360deg); } }
 /* Off under Reduce GPU / reduced motion: no loop, no ring. */
 html[data-reduce-gpu="1"] .neon-ring { display: none; }
 @media (prefers-reduced-motion: reduce) { .neon-ring { display: none; } }
