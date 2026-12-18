@@ -102,17 +102,14 @@ no key needed.
 
 ## What's new in 0.3.1
 
-- Bluetooth peek: headphones, controllers, mice and keyboards flash in the pill when
-  they connect, with a battery ring when Windows reports the level
-- Monitor picker: choose which screen the notch lives on, it moves back on its own if
-  that screen is unplugged
-- Notch size goes up to 150% now
-- Settings search, and shortcut remapping warns you about conflicts
-- Clipboard privacy: history is capped, private copies from password managers are never
-  recorded, OCR text is not saved to history, and you can turn recording off
-- The fullscreen alarm can be turned off in Settings; it still rings until you stop it
-- Panel sections cascade in when the notch opens, and the one-frame jump at the end of
-  the open/close animation is gone
+- Auto-update: when a new version drops, Paranoia offers Download & restart or
+  Later, installs it and restarts on its own. You can also check in Settings.
+  Coming from 0.3.0 or older, install this one by hand once. After that, updates
+  come through Paranoia.
+- Small transitions everywhere: to-do checkboxes draw their tick, Settings
+  dropdowns morph open, song titles swap with a small rise, undo toasts leave
+  faster than they arrive, and errors shake, like a duplicate shortcut.
+- Fixed: the selected section in Settings was unreadable on light accent colors.
 
 ## Install
 
@@ -122,6 +119,9 @@ no key needed.
    (rare on Windows 10/11), the installer fetches it from Microsoft.
 2. On first start, Settings opens on **Welcome** with three optional setup steps.
 3. That's it. Paranoia lives in the tray and the pill is at the top of your screen.
+
+Updates after this install themselves: Paranoia checks once a day and asks
+before downloading anything. Turn it off in Settings if you would rather not.
 
 > **SmartScreen warning?** The installer isn't code-signed yet, so Windows may show
 > "Windows protected your PC" the first time. That's expected for an unsigned build and
