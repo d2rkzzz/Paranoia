@@ -300,6 +300,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
 
 /* ------------------------------------------------------------------ ask */
 .ask-root { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: 22px 26px 30px; }
+.ask-wrap { position: relative; width: 100%; }
 .ask-card {
   width: 100%; background: #100f16; border: 1px solid var(--line2); border-radius: 20px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55); overflow: hidden; display: flex; flex-direction: column;
@@ -2093,14 +2094,21 @@ html[data-reduce-gpu="1"] .drop-chev,
 html[data-reduce-gpu="1"] .title-swap { transition: none; }
 html[data-reduce-gpu="1"] .error { animation: none; }
 
-/* Neon thinking sweep (Ask/Translate busy only, no toggle): orange segment
-   travels the card border left -> bottom -> right, no top edge, 3s loop.
-   SVG sits outside the card (inset -16px, inside ask-root's 22/26/30
-   padding) so overflow:hidden and the window never clip the glow.
-   Dash offsets come from measured geometry in Ask.tsx (--o0/--o1/--o2 =
+/* Neon perimeter sweep on the collapsed pill (time / lyrics only):
+   orange segment travels the border left -> bottom -> right, no top
+   edge, 3s loop. The wrapper is a sibling of the island (which clips
+   with overflow:hidden) copying its geometry and .45s size clock;
+   the SVG stretches with it so the path tracks pill morphs. Dash
+   offsets come from measured geometry in Notch.tsx (--o0/--o1/--o2 =
    segment at left / centre-bottom / right). */
-.ask-wrap { position: relative; width: 100%; }
-.neon { position: absolute; left: -16px; top: -16px; pointer-events: none; overflow: visible; z-index: 2; }
+.neon-pill {
+  position: absolute; left: 50%; z-index: 2; pointer-events: none;
+  transform: translateX(-50%) scale(var(--notch-scale, 1)); transform-origin: top center;
+  transition: width 0.45s var(--ease), height 0.45s var(--ease), top 0.45s var(--ease), transform 0.45s var(--ease);
+  animation: neon-in 0.14s var(--ease) 0.3s both;
+}
+@keyframes neon-in { from { opacity: 0; } to { opacity: 1; } }
+.neon { position: absolute; left: -16px; top: -16px; width: calc(100% + 32px); height: calc(100% + 32px); pointer-events: none; overflow: visible; }
 .neon path { fill: none; stroke-linecap: round; }
 .neon-base { stroke: rgba(255, 140, 66, 0.18); stroke-width: 1; }
 .neon-glow { stroke: #ff8c42; stroke-width: 13; opacity: 0.6; }
@@ -2121,5 +2129,6 @@ html[data-reduce-gpu="1"] .error { animation: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .neon-seg { display: none; }
+  .neon-pill { animation: none; }
 }
 html[data-reduce-gpu="1"] .neon-seg { display: none; }

@@ -260,6 +260,78 @@ function useIdleData(s: Settings, active: boolean): IdleData {
   return data;
 }
 
+/** Neon perimeter sweep (Gemini spec, Dark-approved retry): one orange
+ *  segment (~27% of pill width) travels the pill's outer border
+ *  left -> bottom -> right, never the top edge, 3s loop (sweep
+ *  0-2250ms, centre-bottom at 1000ms, fade out by 2250ms, dim 1px
+ *  base only 2250-3000ms). Shown while the collapsed pill shows the
+ *  time or a lyric line. It is a SIBLING of the island, not a child:
+ *  the island clips with overflow:hidden, which is what killed the
+ *  earlier inside-the-pill attempts. The wrapper copies the island's
+ *  geometry and .45s size transition, and the SVG stretches with it
+ *  (preserveAspectRatio="none"), so the path stays glued to the real
+ *  border through pill width morphs and settles exact. Glow is masked
+ *  to outside the border (+2px) so it spills outward, not over the
+ *  text. Mount fade is delayed .3s like the pill's return on close,
+ *  so it never floats over the still-shrinking panel. */
+function NeonPill({ w, h, style, top, scale }: { w: number; h: number; style: Settings["notchStyle"]; top: number; scale: number }) {
+  const pad = 16;
+  const classic = style === "classic";
+  const r = classic ? 22 : Math.min(20, h / 2);
+  const d = classic
+    ? `M ${pad} ${pad} L ${pad} ${pad + h - r} A ${r} ${r} 0 0 0 ${pad + r} ${pad + h} L ${pad + w - r} ${pad + h} A ${r} ${r} 0 0 0 ${pad + w} ${pad + h - r} L ${pad + w} ${pad}`
+    : `M ${pad + r} ${pad} A ${r} ${r} 0 0 0 ${pad} ${pad + r} L ${pad} ${pad + h - r} A ${r} ${r} 0 0 0 ${pad + r} ${pad + h} L ${pad + w - r} ${pad + h} A ${r} ${r} 0 0 0 ${pad + w} ${pad + h - r} L ${pad + w} ${pad + r} A ${r} ${r} 0 0 0 ${pad + w - r} ${pad}`;
+  // Path length in px; segment is 27% of the pill width, expressed in
+  // pathLength=100 units for the dash. The path is symmetric, so its
+  // midpoint (50) is always the exact centre of the bottom edge.
+  const total = classic ? w + 2 * h - 4 * r + Math.PI * r : w + 2 * h - 6 * r + 2 * Math.PI * r;
+  const seg = ((0.27 * w) / total) * 100;
+  const c0 = seg / 2;
+  const layers = [
+    { f: 1, cls: "neon-glow", glow: true },
+    { f: 1, cls: "neon-c1", glow: false },
+    { f: 0.72, cls: "neon-c2", glow: false },
+    { f: 0.44, cls: "neon-c3", glow: false },
+  ];
+  return (
+    <div className="neon-pill" style={{ width: w, height: h, top, "--notch-scale": scale } as CSSProperties} aria-hidden="true">
+      <svg className="neon" width={w + 2 * pad} height={h + 2 * pad} viewBox={`0 0 ${w + 2 * pad} ${h + 2 * pad}`} preserveAspectRatio="none">
+        <defs>
+          <filter id="neon-blur" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="5" />
+          </filter>
+          <mask id="neon-out" maskUnits="userSpaceOnUse" x="0" y="0" width={w + 2 * pad} height={h + 2 * pad}>
+            <rect x="0" y="0" width={w + 2 * pad} height={h + 2 * pad} fill="#fff" />
+            {classic ? (
+              <path d={`M ${pad + 2} ${pad - 6} L ${pad + w - 2} ${pad - 6} L ${pad + w - 2} ${pad + h - (r - 2)} A ${r - 2} ${r - 2} 0 0 1 ${pad + w - r} ${pad + h - 2} L ${pad + r} ${pad + h - 2} A ${r - 2} ${r - 2} 0 0 1 ${pad + 2} ${pad + h - (r - 2)} Z`} fill="#000" />
+            ) : (
+              <rect x={pad + 2} y={pad + 2} width={w - 4} height={h - 4} rx={r - 2} fill="#000" />
+            )}
+          </mask>
+        </defs>
+        <path className="neon-base" d={d} />
+        <g className="neon-seg">
+          {layers.map((l) => {
+            const len = seg * l.f;
+            return (
+              <path
+                key={l.cls}
+                className={`${l.cls} neon-run`}
+                d={d}
+                pathLength={100}
+                strokeDasharray={`${len} 200`}
+                filter={l.glow ? "url(#neon-blur)" : undefined}
+                mask={l.glow ? "url(#neon-out)" : undefined}
+                style={{ "--o0": len / 2 - c0, "--o1": len / 2 - 50, "--o2": len / 2 - (100 - c0) } as CSSProperties}
+              />
+            );
+          })}
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 const sectionsKeyOf = (x: unknown) => JSON.stringify(x);
 
 export function Notch() {
@@ -512,6 +584,11 @@ export function Notch() {
   const w = open ? OPEN_W : pw;
   const h = open ? OPEN_H : ph;
   const scale = Math.min(s.notchScale, 150) / 100; // window grows with scale past 105% so 680*1.5=1020 never clips
+  // Neon sweep rides the collapsed pill while it shows the time or a
+  // lyric line (media pill is always one of those two); overlays, mini,
+  // peek, drag and the open panel hide it.
+  const showNeon = !open && !mini && !ov && !peek && !dragOver &&
+    (media.has || (rotating ? idleItem === "time" : !focusOn));
 
   useEffect(() => {
     invoke("notch_set_rects", {
@@ -732,6 +809,7 @@ export function Notch() {
          </div>
         </div>
       </div>
+      {showNeon && <NeonPill w={pw} h={ph} style={s.notchStyle} top={top} scale={scale} />}
     </div>
   );
 }
