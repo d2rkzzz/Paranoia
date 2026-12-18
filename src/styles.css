@@ -2039,26 +2039,28 @@ html[data-reduce-gpu="1"] .panel-page > * > *:not(.undo-toast) {
 .island.neon-gradient {
   --neon-arc: conic-gradient(from var(--neon-a),
     transparent 0deg,
-    color-mix(in srgb, var(--accent) 0%, transparent) 8deg,
-    var(--accent) 30deg, #fff 42deg, var(--accent2) 54deg,
-    color-mix(in srgb, var(--accent2) 0%, transparent) 76deg,
-    transparent 84deg, transparent 360deg);
+    color-mix(in srgb, var(--accent) 0%, transparent) 4deg,
+    color-mix(in srgb, var(--accent) 18%, transparent) 34deg,
+    color-mix(in srgb, var(--accent) 55%, transparent) 58deg,
+    var(--accent) 74deg, var(--accent2) 82deg, #fff 88deg,
+    transparent 92deg, transparent 360deg);
 }
 .island.neon-solid {
   --neon-arc: conic-gradient(from var(--neon-a),
     transparent 0deg,
-    color-mix(in srgb, var(--neon-color) 0%, transparent) 8deg,
-    var(--neon-color) 30deg, #fff 42deg, var(--neon-color) 54deg,
-    color-mix(in srgb, var(--neon-color) 0%, transparent) 76deg,
-    transparent 84deg, transparent 360deg);
+    color-mix(in srgb, var(--neon-color) 0%, transparent) 4deg,
+    color-mix(in srgb, var(--neon-color) 18%, transparent) 34deg,
+    color-mix(in srgb, var(--neon-color) 55%, transparent) 58deg,
+    var(--neon-color) 76deg, #fff 88deg,
+    transparent 92deg, transparent 360deg);
 }
 .island.neon-rgb .neon-ring { animation-duration: 4s; }
 .island.neon-rgb {
   --neon-arc: conic-gradient(from var(--neon-a),
-    transparent 0deg, rgba(255, 59, 48, 0) 6deg,
-    #ff3b30 18deg, #ff9f0a 30deg, #fff 42deg, #30d158 54deg, #64d2ff 66deg,
-    rgba(100, 210, 255, 0) 80deg,
-    transparent 86deg, transparent 360deg);
+    transparent 0deg, rgba(255, 59, 48, 0) 4deg,
+    rgba(255, 59, 48, 0.25) 30deg, rgba(255, 159, 10, 0.6) 54deg,
+    #ffd60a 72deg, #fff 88deg,
+    transparent 92deg, transparent 360deg);
 }
 /* Off under Reduce GPU / reduced motion: no loop, no ring. */
 html[data-reduce-gpu="1"] .neon-ring { display: none; }
