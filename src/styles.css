@@ -2012,48 +2012,53 @@ html[data-reduce-gpu="1"] .panel-page > * > *:not(.undo-toast) {
   opacity: 1; transform: none; filter: none; transition: none;
 }
 
-/* Neon outline (opt-in, Settings > Appearance): a bright arc travels the
-   island edge. One masked ring layer, conic-gradient rotated through a
-   registered custom property; no layout, no extra DOM beyond the ring.
-   The island's overflow clips any outer glow, so the glow is an inset
-   shadow just inside the edge. */
+/* Neon outline (opt-in, Settings > Appearance): one short bright arc
+   (~80deg, white-hot centre, fading tails) passes around the island edge;
+   the rest of the border stays dark, no full ring. Conic-gradient rotated
+   through a registered custom property; no layout, no extra DOM beyond
+   the ring. The island's overflow clips any outer glow, so the halo is a
+   second, thicker masked band of the same arc just inside the edge. */
 @property --neon-a { syntax: "<angle>"; initial-value: 0deg; inherits: true; }
 .neon-ring {
   position: absolute; inset: 0; border-radius: inherit;
   pointer-events: none; z-index: 5;
   animation: neon-spin 3s linear infinite;
 }
-/* The ring itself (::before, masked to the edge band) and the inner glow
-   (::after, unmasked inset shadow) are separate layers: a mask on the
-   parent would clip the glow to the 1.5px band. */
-.neon-ring::before {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
+.neon-ring::before, .neon-ring::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: var(--neon-arc);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
 }
-.neon-ring::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit;
-  box-shadow: inset 0 0 14px var(--neon-glow, transparent);
-}
+/* Bright core on the edge, soft halo band inside it. */
+.neon-ring::before { padding: 2px; }
+.neon-ring::after { padding: 8px; opacity: 0.32; }
 @keyframes neon-spin { to { --neon-a: 360deg; } }
-.island.neon-gradient { --neon-glow: color-mix(in srgb, var(--accent) 45%, transparent); }
-.island.neon-gradient .neon-ring::before {
-  background:
-    conic-gradient(from var(--neon-a), transparent 0deg, var(--accent) 55deg, var(--accent2) 105deg, transparent 155deg, transparent 360deg),
-    linear-gradient(color-mix(in srgb, var(--accent) 22%, transparent), color-mix(in srgb, var(--accent2) 22%, transparent));
+.island.neon-gradient {
+  --neon-arc: conic-gradient(from var(--neon-a),
+    transparent 0deg,
+    color-mix(in srgb, var(--accent) 0%, transparent) 8deg,
+    var(--accent) 30deg, #fff 42deg, var(--accent2) 54deg,
+    color-mix(in srgb, var(--accent2) 0%, transparent) 76deg,
+    transparent 84deg, transparent 360deg);
 }
-.island.neon-solid { --neon-glow: color-mix(in srgb, var(--neon-color) 50%, transparent); }
-.island.neon-solid .neon-ring::before {
-  background:
-    conic-gradient(from var(--neon-a), transparent 0deg, var(--neon-color) 55deg, #fff 80deg, var(--neon-color) 105deg, transparent 155deg, transparent 360deg),
-    linear-gradient(color-mix(in srgb, var(--neon-color) 25%, transparent), color-mix(in srgb, var(--neon-color) 25%, transparent));
+.island.neon-solid {
+  --neon-arc: conic-gradient(from var(--neon-a),
+    transparent 0deg,
+    color-mix(in srgb, var(--neon-color) 0%, transparent) 8deg,
+    var(--neon-color) 30deg, #fff 42deg, var(--neon-color) 54deg,
+    color-mix(in srgb, var(--neon-color) 0%, transparent) 76deg,
+    transparent 84deg, transparent 360deg);
 }
-.island.neon-rgb { --neon-glow: rgba(255, 80, 200, 0.35); }
 .island.neon-rgb .neon-ring { animation-duration: 4s; }
-.island.neon-rgb .neon-ring::before {
-  background: conic-gradient(from var(--neon-a), #ff3b30, #ff9f0a, #ffd60a, #30d158, #64d2ff, #bf5af2, #ff375f, #ff3b30);
+.island.neon-rgb {
+  --neon-arc: conic-gradient(from var(--neon-a),
+    transparent 0deg, rgba(255, 59, 48, 0) 6deg,
+    #ff3b30 18deg, #ff9f0a 30deg, #fff 42deg, #30d158 54deg, #64d2ff 66deg,
+    rgba(100, 210, 255, 0) 80deg,
+    transparent 86deg, transparent 360deg);
 }
 /* Off under Reduce GPU / reduced motion: no loop, no ring. */
 html[data-reduce-gpu="1"] .neon-ring { display: none; }
