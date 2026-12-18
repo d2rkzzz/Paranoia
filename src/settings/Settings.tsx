@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { disable as autoOff, enable as autoOn, isEnabled as autoIs } from "@tauri-apps/plugin-autostart";
 import { Children, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
+import { DropSelect } from "../ui/DropSelect";
 import { LANGUAGES, KeySetup } from "../ask/Ask";
 import { testKey } from "../lib/gemini";
 import { loadCalendars } from "../lib/ical";
@@ -53,7 +54,7 @@ function Opt({ title, desc, children }: { title: string; desc?: React.ReactNode;
     if (!isValidElement(c)) return c;
     const props = c.props as Record<string, unknown>;
     if (c.type === Toggle && !props.label) return cloneElement(c, { label: title } as Partial<typeof props>);
-    if ((c.type === "select" || c.type === "input") && !props["aria-label"])
+    if ((c.type === "select" || c.type === DropSelect || c.type === "input") && !props["aria-label"])
       return cloneElement(c, { "aria-label": title } as Partial<typeof props>);
     return c;
   });
@@ -198,12 +199,12 @@ function General() {
         <Toggle on={s.hideFullscreen} onChange={(v) => patch({ hideFullscreen: v })} />
       </Opt>
       <Opt title="See behind the notch" desc={<>Hold this key with the pointer on the notch and it fades away, so you can see and click what is under it. It comes back when the pointer moves away. <kbd>{keys.hide || "Tray > Hide notch"}</kbd> hides or shows the notch completely.</>}>
-        <select className="field" style={{ width: 160 }} value={s.peekKey} onChange={(e) => patch({ peekKey: e.target.value as S["peekKey"] })}>
+        <DropSelect style={{ width: 160 }} value={s.peekKey} onChange={(v) => patch({ peekKey: v as S["peekKey"] })}>
           <option value="ctrl">Hold Ctrl</option>
           <option value="alt">Hold Alt</option>
           <option value="shift">Hold Shift</option>
           <option value="off">Off</option>
-        </select>
+        </DropSelect>
       </Opt>
       <Opt
         title="Minimize the notch"
@@ -306,12 +307,11 @@ function Widgets() {
               : "Only one monitor detected. Plug in another screen and it will show up here."
         }
       >
-        <select
-          className="field"
+        <DropSelect
           style={{ width: 240 }}
           value={s.monitor}
           onFocus={loadMonitors}
-          onChange={(e) => patch({ monitor: e.target.value })}
+          onChange={(v) => patch({ monitor: v })}
         >
           <option value="">Primary monitor (automatic)</option>
           {monitors.map((m, i) => (
@@ -322,7 +322,7 @@ function Widgets() {
           {s.monitor && !monitors.some((m) => m.id === s.monitor) && (
             <option value={s.monitor}>Saved monitor (not connected)</option>
           )}
-        </select>
+        </DropSelect>
       </Opt>
       <h2>Idle rotation</h2>
       <Opt
@@ -387,24 +387,22 @@ function Widgets() {
           })}
           {s.idleRotation.items.includes("world") && (
             <Opt title="World clock city">
-              <select
-                className="field"
+              <DropSelect
                 style={{ width: 200 }}
                 value={s.clocks.includes(s.idleRotation.worldTz) ? s.idleRotation.worldTz : (s.clocks[0] ?? "")}
-                onChange={(e) => patch({ idleRotation: { ...s.idleRotation, worldTz: e.target.value } })}
+                onChange={(v) => patch({ idleRotation: { ...s.idleRotation, worldTz: v } })}
               >
                 {s.clocks.map((c) => (
                   <option key={c} value={c}>{c.replace(/_/g, " ")}</option>
                 ))}
-              </select>
+              </DropSelect>
             </Opt>
           )}
           <Opt title="Transition">
-            <select
-              className="field"
+            <DropSelect
               style={{ width: 200 }}
               value={s.idleRotation.transition}
-              onChange={(e) => patch({ idleRotation: { ...s.idleRotation, transition: e.target.value as IdleTransition } })}
+              onChange={(v) => patch({ idleRotation: { ...s.idleRotation, transition: v as IdleTransition } })}
             >
               <option value="fade">Fade in / out</option>
               <option value="slide-lr">Left to right</option>
@@ -412,7 +410,7 @@ function Widgets() {
               <option value="slide-du">Down to up</option>
               <option value="slide-ud">Up to down</option>
               <option value="zoom">Zoom in / out</option>
-            </select>
+            </DropSelect>
           </Opt>
         </>
       )}
@@ -433,10 +431,10 @@ function Widgets() {
       </div>
       <h2>Weather</h2>
       <Opt title="Units">
-        <select className="field" style={{ width: 160 }} value={s.tempUnit} onChange={(e) => patch({ tempUnit: e.target.value as S["tempUnit"] })}>
+        <DropSelect style={{ width: 160 }} value={s.tempUnit} onChange={(v) => patch({ tempUnit: v as S["tempUnit"] })}>
           <option value="celsius">Celsius</option>
           <option value="fahrenheit">Fahrenheit</option>
-        </select>
+        </DropSelect>
       </Opt>
 
       <h2>World clock</h2>
@@ -879,9 +877,9 @@ function AskSection() {
         <datalist id="models">{MODELS.map((m) => <option key={m} value={m} />)}</datalist>
       </Opt>
       <Opt title="Translate into" desc="Default target language. Change it any time in the Translate bar.">
-        <select className="field" style={{ width: 220 }} value={s.translateTarget} onChange={(e) => patch({ translateTarget: e.target.value })}>
+        <DropSelect style={{ width: 220 }} value={s.translateTarget} onChange={(v) => patch({ translateTarget: v })}>
           {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
-        </select>
+        </DropSelect>
       </Opt>
       <h2>Quick math & currency</h2>
       <p className="lead">
@@ -1044,21 +1042,20 @@ function Prayer() {
       )}
       {err && <div className="error">{err}</div>}
       <Opt title="Calculation method" desc={`Automatic picks the official method for the country: ${autoName}.`}>
-        <select
-          className="field"
+        <DropSelect
           style={{ width: 280 }}
           value={String(s.prayerMethod)}
-          onChange={(e) => patch({ prayerMethod: e.target.value === "auto" ? "auto" : +e.target.value })}
+          onChange={(v) => patch({ prayerMethod: v === "auto" ? "auto" : +v })}
         >
           <option value="auto">Automatic (by country)</option>
           {METHODS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
+        </DropSelect>
       </Opt>
       <Opt title="Asr" desc="Standard (Shafi'i, Maliki, Hanbali) or Hanafi.">
-        <select className="field" style={{ width: 160 }} value={s.prayerSchool} onChange={(e) => patch({ prayerSchool: +e.target.value as 0 | 1 })}>
+        <DropSelect style={{ width: 160 }} value={s.prayerSchool} onChange={(v) => patch({ prayerSchool: +v as 0 | 1 })}>
           <option value={0}>Standard</option>
           <option value={1}>Hanafi</option>
-        </select>
+        </DropSelect>
       </Opt>
       {day && (
         <>
@@ -1111,10 +1108,10 @@ function Tools() {
       <h2>Smart OCR</h2>
       <p className="lead">Offline text recognition by Windows. Press <kbd>{keys.ocr || "Tray > Smart OCR"}</kbd>, drag a box, and the text is copied.</p>
       <Opt title="OCR language" desc="Add more in Windows Settings > Time & language > Language (install the language pack with OCR).">
-        <select className="field" style={{ width: 240 }} value={s.ocrLang} onChange={(e) => patch({ ocrLang: e.target.value })}>
+        <DropSelect style={{ width: 240 }} value={s.ocrLang} onChange={(v) => patch({ ocrLang: v })}>
           <option value="auto">Automatic (my Windows languages)</option>
           {langs.map(([tag, name]) => <option key={tag} value={tag}>{name}</option>)}
-        </select>
+        </DropSelect>
       </Opt>
     </>
   );

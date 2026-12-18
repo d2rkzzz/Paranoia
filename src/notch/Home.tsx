@@ -293,7 +293,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                 ))}
               <div className="grow">
                 {s.titleEffect !== "off" && (
-                  <div className={titleCls} title={media.title} data-text={media.title}>{media.title}</div>
+                  <div key={media.title} className={`${titleCls} title-swap`} title={media.title} data-text={media.title}>{media.title}</div>
                 )}
                 {s.showArtist && <div className="m-artist ellipsis">{media.artist || "Unknown artist"}</div>}
                 {(s.showSourceApp || (s.showAlbum && media.album)) && (

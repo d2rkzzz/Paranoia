@@ -26,6 +26,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   const [undo, setUndo] = useState<{ items: ShelfItem[]; index: number; label: string } | null>(null);
   const [restored, setRestored] = useState<string[]>([]);
   const undoTimer = useRef(0);
+  const [undoClosing, setUndoClosing] = useState(false);
   useEffect(() => () => window.clearTimeout(undoTimer.current), []);
   const fetched = useRef<Set<string>>(new Set());
 
@@ -53,7 +54,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   const armUndo = (u: { items: ShelfItem[]; index: number; label: string }) => {
     setUndo(u);
     window.clearTimeout(undoTimer.current);
-    undoTimer.current = window.setTimeout(() => setUndo(null), 5000);
+    undoTimer.current = window.setTimeout(() => { setUndoClosing(true); undoTimer.current = window.setTimeout(() => { setUndo(null); setUndoClosing(false); }, 190); }, 5000);
   };
   const removeItem = (it: ShelfItem) => {
     armUndo({ items: [it], index: items.findIndex((x) => x.path === it.path), label: displayName(it.name) });
@@ -88,7 +89,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   return (
     <div className="col" style={{ height: "100%", position: "relative" }}>
       {undo && (
-        <div className="undo-toast" role="status">
+        <div className={`undo-toast${undoClosing ? " is-closing" : ""}`} role="status">
           <span className="ellipsis">Removed {undo.label}</span>
           <button onClick={undoRemove}><Icon name="undo" size={13} /> Undo</button>
         </div>

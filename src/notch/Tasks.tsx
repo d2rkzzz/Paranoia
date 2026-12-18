@@ -39,6 +39,7 @@ export function Tasks() {
   const [pageDir, setPageDir] = useState(0);
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const undoTimer = useRef(0);
+  const [undoClosing, setUndoClosing] = useState(false);
   useEffect(() => () => window.clearTimeout(undoTimer.current), []);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -79,7 +80,7 @@ export function Tasks() {
     setTodos((l) => l.filter((x) => x.id !== id));
     setUndo({ todo: todos[index], index });
     window.clearTimeout(undoTimer.current);
-    undoTimer.current = window.setTimeout(() => setUndo(null), 5000);
+    undoTimer.current = window.setTimeout(() => { setUndoClosing(true); undoTimer.current = window.setTimeout(() => { setUndo(null); setUndoClosing(false); }, 190); }, 5000);
   };
   const undoRemove = () => {
     if (!undo) return;
@@ -145,7 +146,7 @@ export function Tasks() {
   return (
     <div className="todo-wrap" style={{ position: "relative" }}>
       {undo && (
-        <div className="undo-toast" role="status">
+        <div className={`undo-toast${undoClosing ? " is-closing" : ""}`} role="status">
           <span className="ellipsis">Deleted “{undo.todo.text}”</span>
           <button onClick={undoRemove}><Icon name="undo" size={13} /> Undo</button>
         </div>
