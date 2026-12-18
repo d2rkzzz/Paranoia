@@ -5,14 +5,17 @@
 <h1 align="center">Paranoia</h1>
 
 <p align="center">
-  <strong>A living notch for Windows.</strong><br />
-  A small pill at the top of your screen that opens into your music, lyrics, widgets,
-  to-dos, calendar, focus timer and clipboard — and an AI you can ask from anywhere.
+  A living notch for Windows. A small pill at the top of your screen that opens<br />
+  into your music, lyrics, widgets, to-dos and tools, with an AI you can ask from anywhere.
+</p>
+
+<p align="center">
+  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><b>Download Paranoia</b></a>
+  · Windows 10 (1809+) and 11 · free and open source (MIT)
 </p>
 
 <p align="center">
   <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.3.0-7c3aed" alt="Version 0.3.0" /></a>
-  <a href="https://www.microsoft.com/windows"><img src="https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011-0078d4" alt="Windows 10 1809+ and Windows 11" /></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24c8db" alt="Built with Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" /></a>
   <a href="#privacy"><img src="https://img.shields.io/badge/free-no%20account%2C%20no%20tracking-f59e0b" alt="Free, no account, no tracking" /></a>
@@ -20,71 +23,115 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><strong>Download Paranoia</strong></a>
-  ·
-  <a href="https://github.com/d2rkzzz/Paranoia/releases">Releases</a>
-  ·
-  <a href="#build-from-source">Build from source</a>
+  <img src="assets/readme/hero.svg" alt="Paranoia open over a desktop wallpaper, showing music, weather and the next prayer" />
 </p>
 
-> Grab `Paranoia_0.3.0_x64-setup.exe` from the
-> [latest release](https://github.com/d2rkzzz/Paranoia/releases/latest) and run it.
-> Prefer building it yourself? It takes one command, see below.
-
 Move your pointer to the top center of the screen and the pill opens. Move away and it
-shrinks back to a clock, your album cover and a pair of beatwaves. Press **Ctrl+Alt+Space**
-anywhere to ask a question or translate something. Everything is free and unlocked: no
-account, no license key, no store purchase, no tracking. Your data stays on your PC.
+shrinks back to a clock, your album cover and a pair of beatwaves. Press
+**Ctrl+Shift+Space** anywhere to ask a question or translate something. Everything is
+free and unlocked: no account, no license key, no store purchase, no tracking. Your
+data stays on your PC.
 
-## Features
+## What it does
 
-| | |
-| --- | --- |
-| **Music** | Now Playing from Windows media controls: Spotify, Apple Music, YouTube, anything in Chrome/Edge/Firefox. Cover, progress (click to seek or drag to scrub, it follows your cursor), play/pause, next/previous. When several apps have music, session chips let you pick which one Paranoia controls; by default it follows whichever is actually playing. |
-| **Synced lyrics** | Line-by-line lyrics from [LRCLIB](https://lrclib.net) with a glowing current line and skeleton bars while they load. Off by default, one button to toggle. While lyrics are on, the collapsed pill keeps showing the current line like a karaoke bar. |
-| **Ask Paranoia** | **Ctrl+Alt+Space**, powered by Google Gemini with your own free key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End a sum with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers, no key needed. |
-| **Widgets** | Pick 2 of 9 for Home: Weather, Next Prayer, World Clock, Moon, Focus, Battery, Countdown, This Week, Water. |
-| **To-do & calendar** | Month calendar with per-day to-dos, times and reminders. Google Calendar (secret iCal link) and iPhone/iCloud calendars (public link), read-only, no sign-in. |
-| **Focus & water** | Pomodoro timer with an alarm when a session ends (music pauses, then resumes), plus a simple water tracker. The alarm fills the screen by default; **Settings > Notch & widgets > Fullscreen alarm** switches it to a small window that still rings until you stop it. |
-| **Clipboard history** | Searchable and pinnable, text and images, **Ctrl+Alt+V**. Keeps the newest 500 items; pinned items are never trimmed. Copies that password managers mark as private are never recorded. **Settings > Clipboard & OCR > Keep clipboard history** stops recording new copies; what is saved stays until you clear it. |
-| **Smart OCR** | **Ctrl+Alt+O**, drag a box over anything on screen, the text is read offline by Windows OCR and copied. |
-| **Prayer times** | Worldwide via Aladhan, with the calculation method picked per country (or set manually), Standard or Hanafi Asr. City search or Windows location. |
-| **Notifications & reminders** | Off by default. Turn on **Settings > General > Windows notifications in the notch** and new Windows notifications flash in the pill (Windows asks for access first). Their app, title and body are stored on this PC in the Calendar list, newest 200, next to Paranoia's own reminders. Nothing is sent anywhere. To-do reminders get a Snooze 10m button right in the pill. |
-| **Shelf** | Drag files onto the notch to keep them handy. Open, show in Explorer, or copy to paste elsewhere. Deleted a to-do or a Shelf item by mistake? Undo puts it back in the same spot. |
-| **Overlays** | Volume, brightness, Caps Lock and keyboard-language changes appear in the notch. Bluetooth devices (headphones, controllers, mice, keyboards) flash in the pill when they connect, with battery level when Windows reports it. Each overlay has its own toggle in **Settings > General**. |
-| **Three styles** | Classic (attached to the top edge), Floating, and Glass — a Liquid Glass pill with layered translucency, a specular edge and a tint sampled from your album art. Minimize it to a tiny square or circle that reopens on hover. |
+<p align="center">
+  <img src="assets/readme/sections.svg" alt="Paranoia sections: Home, Calendar, To-do, Tools, Shelf and Clipboard" />
+</p>
 
-The pill hides itself over full-screen games and videos (optional). Hold **Ctrl** with the
-pointer on it to fade it out and click what's behind it. Right-click the tray icon for
-Ask, Translate, Smart OCR, Minimize, Hide, Settings, Start with Windows, About and Exit.
-Start with Windows is on by default from the first install; turn it off in the tray or
-Settings and it stays off.
+- **Music.** Now Playing from Windows media controls: Spotify, Apple Music, YouTube,
+  anything in Chrome, Edge or Firefox. Cover, progress you can click to seek or drag to
+  scrub, play/pause, next/previous. When several apps have music, session chips let you
+  pick which one Paranoia controls. By default it follows whichever is actually playing.
+- **Synced lyrics.** Line-by-line lyrics from [LRCLIB](https://lrclib.net) with a glowing
+  current line and skeleton bars while they load. Off by default, one button to toggle.
+  While lyrics are on, the collapsed pill keeps showing the current line.
+- **Widgets.** Pick 2 of 9 for Home: Weather, Next Prayer, World Clock, Moon, Focus,
+  Battery, Countdown, This Week, Water.
+- **To-do and calendar.** Month calendar with per-day to-dos, times and reminders.
+  Google Calendar (secret iCal link) and iPhone/iCloud calendars (public link),
+  read-only, no sign-in.
+- **Focus and water.** Pomodoro timer with an alarm when a session ends (music pauses,
+  then resumes), plus a simple water tracker. The alarm fills the screen by default;
+  **Settings > Notch & widgets > Fullscreen alarm** switches it to a small window that
+  still rings until you stop it.
+- **Clipboard history.** Searchable and pinnable, text and images, **Ctrl+Alt+V**. Keeps
+  the newest 500 items; pinned items are never trimmed. Copies that password managers
+  mark as private are never recorded. **Settings > Clipboard & OCR > Keep clipboard
+  history** stops recording new copies; what is saved stays until you clear it.
+- **Smart OCR.** **Ctrl+Alt+O**, drag a box over anything on screen, the text is read
+  offline by Windows OCR and copied.
+- **Prayer times.** Worldwide via Aladhan, with the calculation method picked per
+  country (or set manually), Standard or Hanafi Asr. City search or Windows location.
+- **Notifications and reminders.** Off by default. Turn on **Settings > General >
+  Windows notifications in the notch** and new Windows notifications flash in the pill
+  (Windows asks for access first). Their app, title and body are stored on this PC in
+  the Calendar list, newest 200, next to Paranoia's own reminders. Nothing is sent
+  anywhere. To-do reminders get a Snooze 10m button right in the pill.
+- **Shelf.** Drag files onto the notch to keep them handy. Open, show in Explorer, or
+  copy to paste elsewhere. Deleted a to-do or a Shelf item by mistake? Undo puts it
+  back in the same spot.
+- **Overlays.** Volume, brightness, Caps Lock and keyboard-language changes appear in
+  the notch. Bluetooth devices (headphones, controllers, mice, keyboards) flash in the
+  pill when they connect, with battery level when Windows reports it. Each overlay has
+  its own toggle in **Settings > General**.
+
+The pill hides itself over full-screen games and videos (optional). Hold **Ctrl** with
+the pointer on it to fade it out and click what's behind it. Right-click the tray icon
+for Ask, Translate, Smart OCR, Minimize, Hide, Settings, Start with Windows, About and
+Exit. Start with Windows is on by default from the first install; turn it off in the
+tray or Settings and it stays off.
+
+## Three styles
+
+<p align="center">
+  <img src="assets/readme/pills.svg" alt="The Paranoia pill in Floating, Classic and Glass styles" />
+</p>
+
+Classic sits attached to the top edge, Floating hovers below it, and Glass is a Liquid
+Glass pill with layered translucency, a specular edge and a tint sampled from your album
+art. You can also minimize the pill to a tiny square or circle that reopens on hover,
+and size the notch from 80% to 150%.
+
+## Ask and Translate
+
+<p align="center">
+  <img src="assets/readme/ask-settings.svg" alt="Ask and Translate window next to Paranoia Settings" />
+</p>
+
+**Ctrl+Shift+Space** opens Ask Paranoia, powered by Google Gemini with your own free
+key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End a sum
+with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers,
+no key needed.
 
 ## What's new in 0.3.0
 
-- Bluetooth peek: headphones, controllers, mice and keyboards flash in the pill
-  when they connect, with a battery ring when Windows reports the level
-- Monitor picker: choose which screen the notch lives on, it moves back on its own
-  if that screen is unplugged
+- Bluetooth peek: headphones, controllers, mice and keyboards flash in the pill when
+  they connect, with a battery ring when Windows reports the level
+- Monitor picker: choose which screen the notch lives on, it moves back on its own if
+  that screen is unplugged
 - Notch size goes up to 150% now
 - Settings search, and shortcut remapping warns you about conflicts
-- Clipboard privacy: history is capped, private copies from password managers are
-  never recorded, OCR text is not saved to history, and you can turn recording off
+- Clipboard privacy: history is capped, private copies from password managers are never
+  recorded, OCR text is not saved to history, and you can turn recording off
 - The fullscreen alarm can be turned off in Settings; it still rings until you stop it
-- Panel sections cascade in when the notch opens, and the one-frame jump at the
-  end of the open/close animation is gone
+- Panel sections cascade in when the notch opens, and the one-frame jump at the end of
+  the open/close animation is gone
 
 ## Install
 
-1. Download the installer (see the note at the top) and run `Paranoia_0.3.0_x64-setup.exe`.
-   It installs for your user only — no admin rights needed. If WebView2 is missing
+1. Download `Paranoia_0.3.0_x64-setup.exe` from the
+   [latest release](https://github.com/d2rkzzz/Paranoia/releases/latest) and run it.
+   It installs for your user only, no admin rights needed. If WebView2 is missing
    (rare on Windows 10/11), the installer fetches it from Microsoft.
 2. On first start, Settings opens on **Welcome** with three optional setup steps.
 3. That's it. Paranoia lives in the tray and the pill is at the top of your screen.
 
 > **SmartScreen warning?** The installer isn't code-signed yet, so Windows may show
 > "Windows protected your PC" the first time. That's expected for an unsigned build and
-> doesn't mean the file is infected. Click **More info → Run anyway**.
+> doesn't mean the file is infected. Click **More info**, then **Run anyway**.
+
+A winget package (`d2rkzzz.Paranoia`) is in review with Microsoft. Once it lands,
+`winget install d2rkzzz.Paranoia` will work too.
 
 ### Set up Ask & Translate (free Gemini key)
 
@@ -92,15 +139,16 @@ Settings and it stays off.
 2. In Paranoia: **Settings → Ask & Translate**, paste the key, **Save**, then **Test**.
    (Or just paste it into the Ask bar the first time you open it.)
 
-The key is stored only on your PC, in plain JSON with the rest of your settings, and sent only to Google. The default model is
-`gemini-flash-latest`, Google's alias for its current fast free-tier model; you can pick
-another in Settings. If you hit a free-tier limit, Paranoia says so — wait a minute and retry.
+The key is stored only on your PC, in plain JSON with the rest of your settings, and sent
+only to Google. The default model is `gemini-flash-latest`, Google's alias for its current
+fast free-tier model; you can pick another in Settings. If you hit a free-tier limit,
+Paranoia says so. Wait a minute and retry.
 
 ### Connect a calendar (read-only)
 
-- **Google:** open <https://calendar.google.com>, click **⋮ → Settings and sharing** next to
-  your calendar, scroll to **Integrate calendar** and copy the **Secret address in iCal
-  format**. Paste it in **Settings → Calendar**.
+- **Google:** open <https://calendar.google.com>, click **⋮ → Settings and sharing** next
+  to your calendar, scroll to **Integrate calendar** and copy the **Secret address in
+  iCal format**. Paste it in **Settings → Calendar**.
 - **iPhone/iCloud:** in the Calendar app tap **Calendars**, then the **(i)** next to your
   calendar, turn on **Public Calendar** and copy the share link. Paste it in
   **Settings → Calendar**.
@@ -113,8 +161,8 @@ can read that calendar.
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Alt+Space | Ask Paranoia (toggle) |
-| Ctrl+Tab (in Ask) | Switch Ask / Translate |
+| Ctrl+Shift+Space | Ask Paranoia (toggle) |
+| Tab (in Ask) | Switch Ask / Translate |
 | Ctrl+Alt+O | Smart OCR |
 | Ctrl+Alt+V | Clipboard history |
 | Ctrl+Alt+D | Open the notch panel |
@@ -128,18 +176,18 @@ can read that calendar.
 | Esc | Close Ask, Translate or OCR |
 
 All ten global shortcuts can be rebound in **Settings → Shortcuts** (tray labels refresh
-after a restart). If another app already owns a combination, Paranoia tells you in that same page and
-keeps your old shortcut. Nothing is saved until Windows accepts the new one.
+after a restart). If another app already owns a combination, Paranoia tells you in that
+same page and keeps your old shortcut. Nothing is saved until Windows accepts the new one.
 
 ## Make it yours
 
-Settings has a macOS System Settings feel — sidebar, grouped cards, search — and everything
+Settings has a macOS System Settings feel (sidebar, grouped cards, search) and everything
 applies live:
 
 - **Appearance:** color themes (preset gradients, a solid color, your own two-color
   gradient, or *Surprise me*), 13 built-in fonts, and **+ Add font** for your own
   `.ttf`/`.otf`/`.woff` file. Widget squares can wear a warm-to-cool gradient.
-- **Media Player:** cover styles (default, rounded, rotating, bouncy, off — with speed and
+- **Media Player:** cover styles (default, rounded, rotating, bouncy, off, with speed and
   intensity sliders), song-title effects (glow, neon, flicker, glitch, gradient), and
   show/hide toggles for artist, album and source app.
 - **Notch & widgets:** Classic/Floating/Glass, notch size from 80% to 150%, which monitor
@@ -172,16 +220,15 @@ A notch that drains your battery is worse than no notch, so idle work was audite
 pollers slow down when nothing is happening, the pill clock re-renders once a minute,
 equalizer bars animate on the compositor, and loop animations freeze wherever they can't
 be seen. The glass pill deliberately uses layered gradients instead of `backdrop-filter`
-blur — over a transparent window that blur could never sample the desktop, it only made
-the WebView2 GPU process repaint every frame (~12% CPU and "Very high" power usage).
-The notch window also shrinks to pill size when collapsed instead of holding a
-760x600 transparent surface open, loop animations (beatwaves, spinning cover, title
-effects) step at a reduced frame rate, and nothing animates where it can't be seen.
-The Ask window is created on first use, not kept alive hidden from startup.
-If your GPU still complains, **Settings → General → Reduce GPU usage** freezes the
-looping animations and simplifies the Glass sheen.
-Check it yourself in Task Manager: both `paranoia.exe` and the WebView2 GPU process should
-sit at or near 0% while idle, and stay low while music plays.
+blur. Over a transparent window that blur could never sample the desktop, it only made
+the WebView2 GPU process repaint every frame (about 12% CPU and "Very high" power usage).
+The notch window also shrinks to pill size when collapsed instead of holding a 760x600
+transparent surface open, loop animations (beatwaves, spinning cover, title effects) step
+at a reduced frame rate, and nothing animates where it can't be seen. The Ask window is
+created on first use, not kept alive hidden from startup. If your GPU still complains,
+**Settings → General → Reduce GPU usage** freezes the looping animations and simplifies
+the Glass sheen. Check it yourself in Task Manager: both `paranoia.exe` and the WebView2
+GPU process should sit at or near 0% while idle, and stay low while music plays.
 
 ## Known limitations
 
@@ -192,14 +239,14 @@ Honest list, so there are no surprises:
   Notifications, then toggle it off and on in Paranoia. Classic Bluetooth devices report
   their connection state reliably; some BLE devices only show after they have been
   present for a few seconds.
-- **Glass** doesn't truly blur or refract the desktop behind it — a transparent window
+- **Glass** doesn't truly blur or refract the desktop behind it. A transparent window
   can't sample the desktop. It fakes the depth with gradients, highlights and album tint.
 - **Overlays** appear in addition to Windows' own volume/brightness flyout, not instead of it.
 - **Brightness** only works on screens that report it through WMI (laptops/tablets).
 - **Shelf** can't drag files back out to other apps; use Copy and paste.
 - **The notch** sits on one monitor: pick it in Settings > Notch & widgets > Monitor
-  (primary by default). Unplug that monitor and it falls back to the primary screen,
-  then returns when you plug it back in.
+  (primary by default). Unplug that monitor and it falls back to the primary screen, then
+  returns when you plug it back in.
 - **Calendar recurrence** covers the common RRULE forms; rare ones (like "second Tuesday
   of the month") show only the first occurrence.
 - **My location** needs Windows Location turned on for desktop apps; otherwise pick a city.
@@ -229,6 +276,7 @@ downloads Rust crates and the NSIS tool, so it needs internet and takes a few mi
 
 ```
 assets/icon.svg          app icon source (black glass pill, violet + amber dots)
+assets/readme/           screenshots used in this README
 src/                     React + TypeScript UI (one bundle, picked per window)
   notch/                 Notch shell, Home, Calendar, To-do, Tools, Shelf, Clipboard
   ask/                   Ask Paranoia + Translate
@@ -248,8 +296,8 @@ animations or fast pollers).
 
 ## Credits
 
-- Made by **d2rkzzz**, inspired by the notch/Dynamic Island apps on macOS, iOS
-  and Windows that proved a pill at the top of the screen is a good idea.
+- Made by **d2rkzzz**, inspired by the notch and Dynamic Island apps on macOS, iOS and
+  Windows that proved a pill at the top of the screen is a good idea.
 - Lyrics by [LRCLIB](https://lrclib.net), a community-contributed database.
 - Weather and geocoding by [Open-Meteo](https://open-meteo.com).
 - Prayer times by [Aladhan](https://aladhan.com).
@@ -260,4 +308,4 @@ animations or fast pollers).
 
 ## License
 
-[MIT](LICENSE) — copyright (c) 2026 Dark (d2rkzzz). Use it, fork it, make it yours.
+[MIT](LICENSE), copyright (c) 2026 Dark (d2rkzzz). Use it, fork it, make it yours.
