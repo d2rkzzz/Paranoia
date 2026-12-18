@@ -1456,6 +1456,10 @@ html[data-reduce-gpu="1"] .restored { animation: none; }
 .ov-snooze { flex: none; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: inherit; border-radius: 999px; padding: 3px 10px; font-size: 11px; cursor: pointer; transition: background .15s var(--ease), transform .1s var(--ease); }
 .ov-snooze:hover { background: rgba(255,255,255,.16); }
 .ov-snooze:active { transform: scale(.96); }
+.ov-update { flex: none; border: 0; background: var(--grad); color: #fff; font-weight: 600; border-radius: 999px; padding: 5px 14px; font-size: 11px; cursor: pointer; transition: filter .15s var(--ease), transform .1s var(--ease); }
+.ov-update:hover:not(:disabled) { filter: brightness(1.12); }
+.ov-update:active:not(:disabled) { transform: scale(.96); }
+.ov-update:disabled { opacity: .75; cursor: default; }
 
 .hint { font-size: 12px; color: var(--dim); margin: 0 2px 10px; line-height: 1.5; }
 

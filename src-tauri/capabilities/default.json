@@ -14,6 +14,8 @@
     "core:window:allow-start-dragging",
     "core:window:allow-close",
     "notification:default",
+    "updater:default",
+    "process:allow-restart",
     "dialog:default",
     {
       "identifier": "http:default",

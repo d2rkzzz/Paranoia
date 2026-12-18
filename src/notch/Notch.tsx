@@ -17,6 +17,7 @@ import { Tools } from "./Tools";
 import { Shelf, type ShelfItem } from "./Shelf";
 import { Clipboard } from "./Clipboard";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
+import { installUpdate } from "../lib/update";
 
 // Open-window width; must match dims() in src-tauri/src/notch.rs.
 const winW = (scale: number) => (scale <= 1.05 ? 760 : 680 * scale + 46);
@@ -33,7 +34,8 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: "clipboard", name: "Clipboard", icon: "clip" },
 ];
 
-function OverlayView({ ov }: { ov: Ov }) {
+function OverlayView({ ov, onDismiss }: { ov: Ov; onDismiss: () => void }) {
+  const [upd, setUpd] = useState<string | null>(null);
   if (ov.kind === "volume" || ov.kind === "brightness") {
     const pct = Math.round(ov.value * 100);
     const icon = ov.kind === "brightness" ? "sun" : ov.on || pct === 0 ? "mute" : "volume";
@@ -105,6 +107,26 @@ function OverlayView({ ov }: { ov: Ov }) {
         <Icon name="globe" size={16} />
         <span className="ov-text ellipsis">{native || code}</span>
         <span className="chip">{code}</span>
+      </div>
+    );
+  }
+  if (ov.updateVersion) {
+    return (
+      <div className="ov" key={ov.at}>
+        <Icon name="spark" size={16} className="grad-icon" />
+        <span className="ov-text ellipsis">{ov.label}</span>
+        <button
+          className="ov-update"
+          disabled={upd !== null}
+          onClick={() => {
+            setUpd("Downloading…");
+            installUpdate((pct) => setUpd(pct === null ? "Downloading…" : `Downloading ${pct}%`))
+              .catch(() => setUpd("Failed — Settings"));
+          }}
+        >
+          {upd ?? "Download & restart"}
+        </button>
+        <button className="ov-snooze" onClick={onDismiss}>Later</button>
       </div>
     );
   }
@@ -336,7 +358,7 @@ export function Notch() {
     showOv({ kind: "ocr", value: 0, on: true, icon: "scan", label: !text.trim() ? "No text found in that area" : copied ? `Copied ${text.trim().length} characters of text` : "Text found, but copying failed. It is in Tools." }, 2600),
   );
   useEffect(() => {
-    const f = (e: Event) => { const d = (e as CustomEvent<Omit<Ov, "at">>).detail; showOv(d, d.snoozeTodoId ? 9000 : 4000); };
+    const f = (e: Event) => { const d = (e as CustomEvent<Omit<Ov, "at">>).detail; showOv(d, d.updateVersion ? 30_000 : d.snoozeTodoId ? 9000 : 4000); };
     window.addEventListener(OV_EVENT, f);
     return () => window.removeEventListener(OV_EVENT, f);
   }, []);
@@ -504,7 +526,7 @@ export function Notch() {
     ph = 32;
   if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
-  else if (ov) (pw = ov.snoozeTodoId ? 400 : 330), (ph = 38);
+  else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
@@ -563,7 +585,7 @@ export function Notch() {
               <span className={`mini-dot ${media.has ? "pulse" : ""}`} />
             )
           ) : ov ? (
-            <OverlayView ov={ov} />
+            <OverlayView ov={ov} onDismiss={() => { window.clearTimeout(ovTimer.current); setOv(null); }} />
           ) : media.has ? (
             <>
               {s.coverStyle !== "off" && (cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <div className="pill-cover" />)}

@@ -11,7 +11,7 @@ import { prayerToday, resolvePlace } from "../lib/world";
 
 export const OV_EVENT = "paranoia-overlay";
 
-export type Ov = { kind: string; value: number; on: boolean; label: string; icon?: string; at: number; snoozeTodoId?: string };
+export type Ov = { kind: string; value: number; on: boolean; label: string; icon?: string; at: number; snoozeTodoId?: string; updateVersion?: string };
 
 export function flash(label: string, icon = "bell", snoozeTodoId?: string) {
   window.dispatchEvent(new CustomEvent(OV_EVENT, { detail: { kind: "note", value: 0, on: true, label, icon, snoozeTodoId } }));
@@ -31,8 +31,10 @@ export async function snoozeTodo(id: string) {
   flash("Snoozed 10 minutes", "bell");
 }
 
-async function notify(title: string, body: string, kind: string, icon: string) {
-  flash(`${title}${body ? " · " + body : ""}`, icon);
+async function notify(title: string, body: string, kind: string, icon: string, updateVersion?: string) {
+  if (updateVersion) {
+    window.dispatchEvent(new CustomEvent(OV_EVENT, { detail: { kind: "note", value: 0, on: true, label: `Update v${updateVersion} dropped`, icon, updateVersion } }));
+  } else flash(`${title}${body ? " · " + body : ""}`, icon);
   await pushNote(title, body, kind);
   try {
     let ok = await isPermissionGranted();
@@ -195,7 +197,7 @@ export function Services() {
       const told = await kvGet<string>("notifiedUpdateVersion", "");
       if (told === r.version) return;
       await kvSet("notifiedUpdateVersion", r.version);
-      void notify("Paranoia update available", `Version ${r.version} is out. Open Settings to download.`, "update", "spark");
+      void notify("Paranoia update available", `Version ${r.version} is out.`, "update", "spark", r.version);
     }, 30_000);
     return () => { alive = false; clearTimeout(t); };
   }, [s.autoUpdateCheck]);

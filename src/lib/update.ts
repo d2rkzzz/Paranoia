@@ -1,7 +1,6 @@
-// Update check against GitHub Releases (notify), plus in-app install via
-// the Tauri updater plugin. Install only works once the signing public key
-// is in tauri.conf.json and releases ship latest.json + .sig; until then
-// installUpdate throws and Settings falls back to the manual download.
+// Update check against GitHub Releases (notify on the pill with
+// Download & restart / Later), plus in-app install via the Tauri updater
+// plugin (signed latest.json + .sig on each release).
 // The private signing key must never be committed. Fails gracefully while
 // no release exists (404 = no nag).
 import { getJson } from "./net";
