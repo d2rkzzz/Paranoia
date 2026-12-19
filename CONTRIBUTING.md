@@ -49,7 +49,7 @@ Paranoia sits on screen all day, so idle has to mean idle. No always-on animatio
 
 Be careful with the notch geometry and the open and close morph. The window keeps a constant width while it opens and closes, and changing that brings back a visible jump at the end of the animation. If your change touches window sizing, say so in the pull request and test opening and closing several times.
 
-Two areas are closed for now. Leave the Calendar section alone unless an issue about it has been agreed first, since it needs a rework rather than small patches. Do not re-add a neon outline or border sweep effect. It was tried more than once, it looked wrong on real screens, and it was removed.
+Calendar work is welcome. If you are planning a large rework of that section rather than a small fix, open an issue first so the shape of it can be agreed before you build it.
 
 Do not add accounts, telemetry or new network calls without discussing it in an issue first. If a feature needs the network, it should use a free service and go through the allow list in the Tauri capability files. Never commit secrets, signing keys or a `.env` file.
 
