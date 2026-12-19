@@ -251,7 +251,7 @@ function General() {
           upd === "checking" ? "Checking…" :
           updPct === "installing" ? "Downloading update…" :
           typeof updPct === "number" ? `Downloading update… ${updPct}%` :
-          updPct === "failed" ? "In-app update failed. Download it manually instead." :
+          updPct === "failed" ? "In-app update failed. Retry, or download it manually." :
           upd?.state === "update" ? `Version ${upd.version} is available.` :
           upd?.state === "current" ? "You are on the latest version." :
           upd?.state === "none" ? "No release published yet." :
@@ -261,8 +261,8 @@ function General() {
         {upd && upd !== "checking" && upd.state === "update" && updPct === "failed" && (
           <button className="btn" onClick={() => void invoke("open_url", { url: upd.url })}>Download</button>
         )}
-        {upd && upd !== "checking" && upd.state === "update" && updPct !== "failed" && (
-          <button className="btn" onClick={() => void installUpd()} disabled={updPct !== null}>Update now</button>
+        {upd && upd !== "checking" && upd.state === "update" && (
+          <button className="btn" onClick={() => void installUpd()} disabled={updPct === "installing" || typeof updPct === "number"}>{updPct === "failed" ? "Retry" : "Update now"}</button>
         )}
         <button className="btn" onClick={() => void checkUpd()} disabled={upd === "checking" || updPct === "installing" || typeof updPct === "number"}>Check for updates</button>
       </Opt>

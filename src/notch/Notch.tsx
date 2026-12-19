@@ -34,8 +34,9 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: "clipboard", name: "Clipboard", icon: "clip" },
 ];
 
-function OverlayView({ ov, onDismiss }: { ov: Ov; onDismiss: () => void }) {
+function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void; onHold: () => void }) {
   const [upd, setUpd] = useState<string | null>(null);
+  const [updFailed, setUpdFailed] = useState(false);
   if (ov.kind === "volume" || ov.kind === "brightness") {
     const pct = Math.round(ov.value * 100);
     const icon = ov.kind === "brightness" ? "sun" : ov.on || pct === 0 ? "mute" : "volume";
@@ -114,14 +115,16 @@ function OverlayView({ ov, onDismiss }: { ov: Ov; onDismiss: () => void }) {
     return (
       <div className="ov" key={ov.at}>
         <Icon name="spark" size={16} className="grad-icon" />
-        <span className="ov-text ellipsis">{ov.label}</span>
+        <span className="ov-text ellipsis">{updFailed ? "Update failed" : ov.label}</span>
         <button
           className="ov-update"
-          disabled={upd !== null}
+          disabled={upd !== null && !updFailed}
           onClick={() => {
+            onHold(); // keep progress/failure on screen past the 30s auto-dismiss
+            setUpdFailed(false);
             setUpd("Downloading…");
             installUpdate((pct) => setUpd(pct === null ? "Downloading…" : `Downloading ${pct}%`))
-              .catch(() => setUpd("Failed — Settings"));
+              .catch(() => { setUpdFailed(true); setUpd("Retry"); });
           }}
         >
           {upd ?? "Download & restart"}
@@ -602,7 +605,7 @@ export function Notch() {
               <span className={`mini-dot ${media.has ? "pulse" : ""}`} />
             )
           ) : ov ? (
-            <OverlayView ov={ov} onDismiss={() => { window.clearTimeout(ovTimer.current); setOv(null); }} />
+            <OverlayView ov={ov} onDismiss={() => { window.clearTimeout(ovTimer.current); setOv(null); }} onHold={() => window.clearTimeout(ovTimer.current)} />
           ) : media.has ? (
             <>
               {s.coverStyle !== "off" && (cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <div className="pill-cover" />)}
