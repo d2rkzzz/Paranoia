@@ -91,6 +91,10 @@ eq("sanitize alarmFullscreen default on", sanitizeSettings({}).alarmFullscreen, 
 eq("sanitize alarmFullscreen off kept", sanitizeSettings({ alarmFullscreen: false }).alarmFullscreen, false);
 eq("sanitize alarmFullscreen type", sanitizeSettings({ alarmFullscreen: "no" }).alarmFullscreen, true);
 eq("sanitize defaults intact", sanitizeSettings({}).prayerMethod, "auto");
+eq("sanitize sectionOrder default", sanitizeSettings({}).sectionOrder, DEFAULT_SETTINGS.sectionOrder);
+eq("sanitize sectionOrder dedupe+append", sanitizeSettings({ sectionOrder: ["shelf", "bogus", "shelf", "home"] as never }).sectionOrder,
+  ["shelf", "home", "calendar", "tasks", "tools", "clipboard"]);
+eq("sanitize sectionOrder corrupt", sanitizeSettings({ sectionOrder: "shelf" as never }).sectionOrder, DEFAULT_SETTINGS.sectionOrder);
 eq("sanitize place ok", sanitizeSettings({ place: { name: "Tangier", lat: 35.7, lon: -5.8, country: "MA", tz: "Africa/Casablanca" } }).place?.tz, "Africa/Casablanca");
 eq("sanitize place lat range", sanitizeSettings({ place: { name: "X", lat: 999, lon: 0, country: "" } }).place, null);
 

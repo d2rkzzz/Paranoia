@@ -24,7 +24,7 @@ const SECTIONS = [
   { id: "widgets", name: "Notch & widgets", icon: "home", color: "linear-gradient(180deg,#409cff,#0a64d8)", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", color: "linear-gradient(180deg,#ff6482,#e8324f)", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
   { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)", kw: "theme preset solid gradient accent colour color surprise widget gradients font custom font" },
-  { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)", kw: "show hide tabs home calendar to-do tools shelf clipboard sections" },
+  { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)", kw: "show hide reorder order move tabs home calendar to-do tools shelf clipboard sections" },
   { id: "ask", name: "Ask & Translate", icon: "translate", color: "linear-gradient(180deg,#7d7aff,#4a3aff)", kw: "gemini api key model translate language math currency" },
   { id: "calendar", name: "Calendar", icon: "today", color: "linear-gradient(180deg,#ff6961,#d92b20)", kw: "google ical icloud iphone calendar link connect" },
   { id: "prayer", name: "Location & prayer", icon: "location", color: "linear-gradient(180deg,#30d158,#1d9e46)", kw: "location city my location calculation method asr prayer times" },
@@ -820,34 +820,47 @@ function Appearance() {
 
 function Sections() {
   const [s, patch] = useSettings();
-  const rows: [keyof S["sections"], string][] = [
-    ["home", "Home"],
-    ["calendar", "Calendar"],
-    ["tasks", "To-do"],
-    ["tools", "Tools"],
-    ["shelf", "Shelf"],
-    ["clipboard", "Clipboard"],
-  ];
-  const visible = rows.filter(([id]) => s.sections[id]).length;
+  const names: Record<keyof S["sections"], string> = {
+    home: "Home", calendar: "Calendar", tasks: "To-do",
+    tools: "Tools", shelf: "Shelf", clipboard: "Clipboard",
+  };
+  const rows = s.sectionOrder;
+  const visible = rows.filter((id) => s.sections[id]).length;
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= rows.length) return;
+    const next = [...rows];
+    [next[i], next[j]] = [next[j], next[i]];
+    patch({ sectionOrder: next });
+  };
   return (
     <>
       <h1>Sections</h1>
-      <p className="lead">Choose which sections show in the notch panel. At least one section stays visible.</p>
-      {rows.map(([id, name]) => {
+      <p className="lead">Choose the order sections show in the notch panel, and which ones show. At least one section stays visible.</p>
+      {rows.map((id, i) => {
+        const name = names[id];
         const on = s.sections[id];
         const last = on && visible <= 1;
         return (
           <Opt key={id} title={name} desc={last ? "At least one section stays visible" : undefined}>
-            <Toggle
-              on={on}
-              disabled={last}
-              onChange={(v) => {
-                if (!v && visible <= 1) return;
-                const next = { ...s.sections };
-                next[id] = v;
-                patch({ sections: next });
-              }}
-            />
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <button className="icon-btn" aria-label={`Move ${name} up`} title="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
+                <span style={{ display: "inline-flex", transform: "rotate(-90deg)" }}><Icon name="chevR" size={14} /></span>
+              </button>
+              <button className="icon-btn" aria-label={`Move ${name} down`} title="Move down" disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
+                <span style={{ display: "inline-flex", transform: "rotate(90deg)" }}><Icon name="chevR" size={14} /></span>
+              </button>
+              <Toggle
+                on={on}
+                disabled={last}
+                onChange={(v) => {
+                  if (!v && visible <= 1) return;
+                  const next = { ...s.sections };
+                  next[id] = v;
+                  patch({ sections: next });
+                }}
+              />
+            </div>
           </Opt>
         );
       })}

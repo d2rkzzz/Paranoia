@@ -174,6 +174,9 @@ export type IdleItemId = "time" | "prayer" | "focus" | "weather" | "moon" | "wor
 export type IdleTransition = "fade" | "slide-lr" | "slide-rl" | "slide-du" | "slide-ud" | "zoom";
 export const IDLE_ITEMS: IdleItemId[] = ["time", "prayer", "focus", "weather", "moon", "world", "logo"];
 
+export type SectionId = "home" | "calendar" | "tasks" | "tools" | "shelf" | "clipboard";
+export const SECTION_IDS: SectionId[] = ["home", "calendar", "tasks", "tools", "shelf", "clipboard"];
+
 export type Settings = {
   notchStyle: "classic" | "floating" | "glass";
   /** Monitor id the notch lives on (see notch_list_monitors). "" = primary. */
@@ -217,7 +220,9 @@ export type Settings = {
   minimized: boolean;
   followPlayingApp: boolean;
   preferredMediaApp: string;
-  sections: { home: boolean; calendar: boolean; tasks: boolean; tools: boolean; shelf: boolean; clipboard: boolean };
+  sections: Record<SectionId, boolean>;
+  /** Panel tab order; always a permutation of SECTION_IDS after sanitize. */
+  sectionOrder: SectionId[];
   theme: { mode: "preset" | "solid" | "gradient"; preset: string; solid: string; gradA: string; gradB: string };
   font: string;
   customFonts: { id: string; name: string; dataUrl: string }[];
@@ -281,6 +286,7 @@ export const DEFAULT_SETTINGS: Settings = {
   followPlayingApp: true,
   preferredMediaApp: "",
   sections: { home: true, calendar: true, tasks: true, tools: true, shelf: true, clipboard: true },
+  sectionOrder: [...SECTION_IDS],
   theme: { mode: "preset", preset: "sunset", solid: "#ff7aa8", gradA: "#ffb06b", gradB: "#8a7dff" },
   font: "segoe",
   customFonts: [],
@@ -366,6 +372,11 @@ export function sanitizeSettings(raw: unknown): Settings {
     clipboard: bool(storedSections.clipboard, d.sections.clipboard),
   };
   if (!Object.values(sections).some(Boolean)) sections.home = true;
+  // Order from older/corrupt settings: keep known ids once, append any
+  // missing (new sections land at the end instead of vanishing).
+  const rawOrder = Array.isArray(s.sectionOrder) ? s.sectionOrder : [];
+  const sectionOrder: SectionId[] = [...new Set(rawOrder.filter((id): id is SectionId => SECTION_IDS.includes(id as SectionId)))];
+  for (const id of SECTION_IDS) if (!sectionOrder.includes(id)) sectionOrder.push(id);
   const rawWidgets = Array.isArray(s.widgets) ? s.widgets.filter((w) => WIDGET_IDS.includes(w)) : [];
   const widgets: [WidgetId, WidgetId] = [
     rawWidgets[0] ?? d.widgets[0],
@@ -434,6 +445,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     followPlayingApp: bool(s.followPlayingApp, d.followPlayingApp),
     preferredMediaApp: str(s.preferredMediaApp),
     sections,
+    sectionOrder,
     theme,
     font: str(s.font) || d.font,
     customFonts: (Array.isArray(s.customFonts) ? s.customFonts : [])

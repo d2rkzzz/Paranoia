@@ -64,6 +64,8 @@ input, textarea, select { font: inherit; color: var(--text); }
 }
 .icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
 .icon-btn.on { color: var(--accent-text, var(--accent)); }
+.icon-btn:disabled { opacity: 0.3; cursor: default; }
+.icon-btn:disabled:hover { background: transparent; color: var(--dim); }
 
 .field {
   height: 32px; padding: 0 10px; border-radius: 9px; outline: none;

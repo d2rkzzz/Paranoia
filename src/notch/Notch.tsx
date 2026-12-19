@@ -316,7 +316,12 @@ export function Notch() {
   useEvent<boolean>("notch-expanded", (v) => setOpen(v));
   const [peek, setPeek] = useState(false);
   useEvent<boolean>("notch-peek", (v) => setPeek(v));
-  const visibleTabs = TABS.filter((t) => s.sections[t.id]);
+  // User order first, hidden sections dropped: tab bar, indicator,
+  // wheel/arrow cycling and fallbacks all read this one list.
+  const visibleTabs = s.sectionOrder.flatMap((id) => {
+    const t = TABS.find((x) => x.id === id);
+    return t && s.sections[id] ? [t] : [];
+  });
   // Page switching: mouse wheel over the panel header / non-scrollable area,
   // and Left/Right arrows while the panel is open.
   const wheelAt = useRef(0);
@@ -336,7 +341,7 @@ export function Notch() {
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, tab, sectionsKeyOf(s.sections)]);
+  }, [open, tab, sectionsKeyOf(s.sections), sectionsKeyOf(s.sectionOrder)]);
   // Only react when the section toggles themselves change: hiding the current
   // tab moves to the first visible one, but an explicit open (Clipboard
   // shortcut, drag-to-Shelf) may still show a hidden section on purpose.
@@ -356,7 +361,7 @@ export function Notch() {
     if (!want) return;
     // Generic "open panel" (tray / panel shortcut) lands on the first visible
     // section; a specific section shortcut opens that section even if hidden.
-    setTab(want.id === "home" && !s.sections.home ? (visibleTabs[0]?.id ?? "home") : want.id);
+    setTab(want.id === "home" ? (visibleTabs[0]?.id ?? "home") : want.id);
   });
   useEvent<{ text: string; copied: boolean }>("ocr-result", ({ text, copied }) =>
     showOv({ kind: "ocr", value: 0, on: true, icon: "scan", label: !text.trim() ? "No text found in that area" : copied ? `Copied ${text.trim().length} characters of text` : "Text found, but copying failed. It is in Tools." }, 2600),
