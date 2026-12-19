@@ -25,9 +25,31 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   const [pageDir, setPageDir] = useState(0);
   const [undo, setUndo] = useState<{ items: ShelfItem[]; index: number; label: string } | null>(null);
   const [restored, setRestored] = useState<string[]>([]);
+  const [copiedPath, setCopiedPath] = useState<string | null>(null);
+  const [justAdded, setJustAdded] = useState<string[]>([]);
   const undoTimer = useRef(0);
+  const copyTimer = useRef(0);
+  const addedTimer = useRef(0);
+  const prevPaths = useRef<string[] | null>(null);
   const [undoClosing, setUndoClosing] = useState(false);
-  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+  useEffect(() => () => { window.clearTimeout(undoTimer.current); window.clearTimeout(copyTimer.current); window.clearTimeout(addedTimer.current); }, []);
+  // Pulse to confirm: tiles that just landed (Add files picker or drop)
+  // flash once. First render seeds the baseline so opening the Shelf
+  // does not flash everything; undo-restored tiles keep their own settle.
+  useEffect(() => {
+    const paths = items.map((i) => i.path);
+    const prev = prevPaths.current;
+    prevPaths.current = paths;
+    if (!prev) return;
+    const fresh = paths.filter((p) => !prev.includes(p) && !restored.includes(p));
+    if (!fresh.length) return;
+    setJustAdded(fresh);
+    setPage(0); // newest first: land where the flash is
+    window.clearTimeout(addedTimer.current);
+    addedTimer.current = window.setTimeout(() => setJustAdded([]), 700);
+    // restored is read for the undo case only; items drives this effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
   const fetched = useRef<Set<string>>(new Set());
 
   // Real icon + existence, once per path (Rust shelf_meta).
@@ -81,6 +103,9 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
     try {
       await invoke("copy_files", { paths });
       say(`${paths.length} file${paths.length === 1 ? "" : "s"} copied. Paste them in Explorer.`);
+      setCopiedPath(paths[0]);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopiedPath(null), 1200);
     } catch (e) {
       say(String(e));
     }
@@ -126,7 +151,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
               return (
                 <div
                   key={it.path}
-                  className={`shelf-tile${gone ? " gone" : ""}${restored.includes(it.path) ? " restored" : ""}`}
+                  className={`shelf-tile${gone ? " gone" : ""}${restored.includes(it.path) ? " restored" : ""}${justAdded.includes(it.path) ? " just-added" : ""}`}
                   title={gone ? `${it.path} (moved or deleted)` : it.path}
                   onDoubleClick={() => !gone && invoke("open_path", { path: it.path })}
                 >
@@ -148,8 +173,10 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
                     <button className="icon-btn" disabled={gone} onClick={() => void invoke("reveal_path", { path: it.path }).catch((e) => say(String(e)))} title="Show in Explorer" aria-label={`Show ${displayName(it.name)} in Explorer`}>
                       <Icon name="folder" size={13} />
                     </button>
-                    <button className="icon-btn" disabled={gone} onClick={() => copy([it.path])} title="Copy file" aria-label={`Copy ${displayName(it.name)}`}>
-                      <Icon name="copy" size={13} />
+                    <button className={`icon-btn${copiedPath === it.path ? " copied" : ""}`} disabled={gone} onClick={() => copy([it.path])} title={copiedPath === it.path ? "Copied" : "Copy file"} aria-label={`Copy ${displayName(it.name)}`}>
+                      <span key={copiedPath === it.path ? "check" : "copy"} className={copiedPath === it.path ? "copy-pop" : undefined} style={{ display: "grid", placeItems: "center" }}>
+                        <Icon name={copiedPath === it.path ? "check" : "copy"} size={13} />
+                      </span>
                     </button>
                     <button className="icon-btn" onClick={() => removeItem(it)} title="Remove from Shelf" aria-label={`Remove ${displayName(it.name)} from Shelf`}>
                       <Icon name="x" size={13} />

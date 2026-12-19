@@ -2099,3 +2099,22 @@ html[data-reduce-gpu="1"] .drop-menu,
 html[data-reduce-gpu="1"] .drop-chev,
 html[data-reduce-gpu="1"] .title-swap { transition: none; }
 html[data-reduce-gpu="1"] .error { animation: none; }
+
+/* Pulse to confirm (reel tip): Shelf copy check, new-tile flash, pin pop.
+   Feedback only, 280-700ms, transform/color; state stays readable with
+   motion off (check icon, green border, pinned color all persist). */
+.shelf-acts .icon-btn.copied { color: var(--ok); background: color-mix(in srgb, var(--ok) 22%, rgba(10, 10, 16, 0.55)); }
+.shelf-tile.just-added { animation: shelf-added 0.65s var(--ease-spring); }
+@keyframes shelf-added {
+  0% { opacity: 0; transform: translateY(8px) scale(0.96); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--card)); }
+  55% { opacity: 1; transform: translateY(-2px) scale(1.02); border-color: var(--ok); }
+  100% { opacity: 1; transform: none; }
+}
+.icon-btn.pin-pulse svg { animation: pin-pulse 0.42s var(--ease-pop); }
+@keyframes pin-pulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.35) rotate(-12deg); }
+  100% { transform: scale(1); }
+}
+html[data-reduce-gpu="1"] .shelf-tile.just-added,
+html[data-reduce-gpu="1"] .icon-btn.pin-pulse svg { animation: none; }

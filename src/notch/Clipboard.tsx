@@ -19,6 +19,8 @@ export function Clipboard() {
   const [total, setTotal] = useState(0);
   const [limit, setLimit] = useState(60);
   const [copied, setCopied] = useState<number | null>(null);
+  const [pinPulse, setPinPulse] = useState<number | null>(null);
+  const pinTimer = useRef(0);
   const [err, setErr] = useState("");
   // Search race: a slow earlier query must not overwrite a newer one's
   // results, and a failed load must say so instead of looking empty.
@@ -51,6 +53,15 @@ export function Clipboard() {
   };
   const act = (cmd: string, args?: Record<string, unknown>) =>
     void invoke(cmd, args).catch(() => setErr("That did not work. Try again."));
+  // Pulse to confirm: the pin icon pops once the pin state lands.
+  const togglePin = (it: Item) =>
+    void invoke("clip_pin", { id: it.id, pinned: !it.pinned })
+      .then(() => {
+        setPinPulse(it.id);
+        window.clearTimeout(pinTimer.current);
+        pinTimer.current = window.setTimeout(() => setPinPulse(null), 450);
+      })
+      .catch(() => setErr("That did not work. Try again."));
 
   return (
     <div className="col" style={{ height: "100%" }}>
@@ -90,7 +101,7 @@ export function Clipboard() {
               {it.pinned && <span className="clip-pin"><Icon name="pin" size={12} className="grad-icon" /></span>}
             </button>
             <div className="acts">
-              <button className={`icon-btn ${it.pinned ? "on" : ""}`} onClick={() => act("clip_pin", { id: it.id, pinned: !it.pinned })} title={it.pinned ? "Unpin" : "Pin"} aria-label={it.pinned ? "Unpin" : "Pin"} aria-pressed={it.pinned}>
+              <button className={`icon-btn ${it.pinned ? "on" : ""}${pinPulse === it.id ? " pin-pulse" : ""}`} onClick={() => togglePin(it)} title={it.pinned ? "Unpin" : "Pin"} aria-label={it.pinned ? "Unpin" : "Pin"} aria-pressed={it.pinned}>
                 <Icon name="pin" size={13} />
               </button>
               <button className="icon-btn" onClick={() => act("clip_delete", { id: it.id })} title="Delete" aria-label="Delete">
