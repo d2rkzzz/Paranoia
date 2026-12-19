@@ -2118,3 +2118,47 @@ html[data-reduce-gpu="1"] .error { animation: none; }
 }
 html[data-reduce-gpu="1"] .shelf-tile.just-added,
 html[data-reduce-gpu="1"] .icon-btn.pin-pulse svg { animation: none; }
+
+/* Spotlight border (Gemini spec from reel): cursor-tracked orange light
+   masked to the 1px perimeter + faint inner wash. Island uses overlay
+   spans because glass already owns ::before/::after; inner cards use
+   pseudos. No outward bleed: ring is masked, wash clipped by radius,
+   island clips overflow. Fade in 180ms, out 220ms, position untransitioned
+   so the light stays locked under the cursor. */
+.island { border: 1px solid rgba(255, 255, 255, 0.10); }
+.island.s-glass { border-color: rgba(255, 255, 255, 0.36); }
+.island > .pill, .island > .panel { z-index: 1; }
+.spot-wash, .spot-ring,
+.island .card::before, .island .card::after, .island .widget::before, .island .widget::after,
+.island .todo-card::before, .island .todo-card::after, .island .shelf-tile::before, .island .shelf-tile::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  pointer-events: none; opacity: 0; transition: opacity 0.22s ease-out;
+}
+.spot-wash, .island .card::after, .island .widget::after, .island .todo-card::after, .island .shelf-tile::after {
+  background: radial-gradient(240px circle at var(--spot-x, -999px) var(--spot-y, -999px),
+    rgba(255, 138, 66, 0.14), transparent 65%);
+}
+.spot-ring, .island .card::before, .island .widget::before, .island .todo-card::before, .island .shelf-tile::before {
+  padding: 1px;
+  background: radial-gradient(220px circle at var(--spot-x, -999px) var(--spot-y, -999px),
+    rgba(255, 138, 66, 0.95), rgba(255, 122, 47, 0.45) 35%, transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.spot-wash { z-index: 0; }
+.spot-ring { z-index: 3; }
+.island .card, .island .todo-card { position: relative; }
+.island:hover .spot-wash, .island:hover .spot-ring,
+.island .card:hover::before, .island .card:hover::after,
+.island .widget:hover::before, .island .widget:hover::after,
+.island .todo-card:hover::before, .island .todo-card:hover::after,
+.island .shelf-tile:hover::before, .island .shelf-tile:hover::after {
+  opacity: 1; transition-duration: 0.18s;
+}
+html[data-reduce-gpu="1"] .spot-wash, html[data-reduce-gpu="1"] .spot-ring,
+html[data-reduce-gpu="1"] .island .card::before, html[data-reduce-gpu="1"] .island .card::after,
+html[data-reduce-gpu="1"] .island .widget::before, html[data-reduce-gpu="1"] .island .widget::after,
+html[data-reduce-gpu="1"] .island .todo-card::before, html[data-reduce-gpu="1"] .island .todo-card::after,
+html[data-reduce-gpu="1"] .island .shelf-tile::before, html[data-reduce-gpu="1"] .island .shelf-tile::after { display: none; }

@@ -568,7 +568,23 @@ export function Notch() {
         data-playing={media.playing ? "1" : "0"}
         className={`island s-${s.notchStyle} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
+        onPointerMove={(e) => {
+          // Spotlight border: write cursor pos as CSS vars on the island
+          // and on the inner card under the cursor. Rect is scaled by
+          // --notch-scale, vars are local px, so divide it back out.
+          const set = (el: HTMLElement) => {
+            const r = el.getBoundingClientRect();
+            const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
+            el.style.setProperty("--spot-x", `${(e.clientX - r.left) / k}px`);
+            el.style.setProperty("--spot-y", `${(e.clientY - r.top) / k}px`);
+          };
+          set(e.currentTarget);
+          const card = (e.target as HTMLElement).closest?.(".card, .widget, .todo-card, .shelf-tile") as HTMLElement | null;
+          if (card) set(card);
+        }}
       >
+        <span className="spot-wash" aria-hidden="true" />
+        <span className="spot-ring" aria-hidden="true" />
         <div className="pill" aria-hidden={open}>
           <div className="pill-row">
           {mini ? (
