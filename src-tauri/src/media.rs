@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::{
     sync::{mpsc, Mutex},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use windows::{
@@ -191,8 +191,10 @@ pub fn start(app: AppHandle) {
             }
         };
         let mut cover_key = String::new();
-        let mut cover_tries = 0u32;
+        let mut cover_tries = 0usize;
         let mut cover_done = false;
+        let mut cover_prev: Option<String> = None;
+        let mut cover_next = Instant::now();
         let mut last_emitted = MediaState::default();
         let mut poll_ms = 500u64;
         // Other sessions' title/artist for the switcher chips: fetching
@@ -341,21 +343,45 @@ pub fn start(app: AppHandle) {
                 cover_key = state.cover_key.clone();
                 cover_tries = 0;
                 cover_done = false;
+                cover_next = Instant::now();
             }
-            // Players often publish the artwork a moment after the title, so retry a few times.
-            if state.has && !cover_done && cover_tries < 8 {
-                cover_tries += 1;
+            // Players can publish artwork well after the title. Retry on a
+            // backoff (attempts at ~0/0.5/1/1.5/2/3/4/6/8/12/16/24s) inside
+            // the existing poll — no extra timer, nothing once found. A
+            // thumbnail identical to the previous song's is suspect (lagging
+            // player) unless it survives to the last attempt (same album).
+            const COVER_RETRY_MS: [u64; 11] = [500, 500, 500, 500, 1000, 1000, 2000, 2000, 4000, 4000, 8000];
+            if state.has && !cover_done && cover_tries <= COVER_RETRY_MS.len() && Instant::now() >= cover_next {
                 let cover = session.and_then(read_cover);
-                cover_done = cover.is_some();
-                if cover_done || cover_tries == 1 {
+                let first = cover_tries == 0;
+                cover_tries += 1;
+                let last = cover_tries > COVER_RETRY_MS.len();
+                if cover.is_some() && (cover != cover_prev || last) {
+                    cover_done = true;
+                    cover_prev = cover.clone();
                     if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
                         *c = cover.clone();
                     }
                     let _ = app.emit("media-cover", cover);
+                } else if first && cover.is_none() {
+                    // Clear the previous song's art/colors immediately.
+                    if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
+                        *c = None;
+                    }
+                    let _ = app.emit("media-cover", Option::<String>::None);
+                }
+                if !cover_done && cover_tries <= COVER_RETRY_MS.len() {
+                    cover_next = Instant::now() + Duration::from_millis(COVER_RETRY_MS[cover_tries - 1]);
                 }
             }
             if !state.has && !cover_key.is_empty() {
                 cover_key.clear();
+                cover_tries = 0;
+                cover_done = false;
+                cover_prev = None;
+                if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
+                    *c = None;
+                }
                 let _ = app.emit("media-cover", Option::<String>::None);
             }
 
