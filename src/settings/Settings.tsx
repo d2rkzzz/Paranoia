@@ -23,7 +23,7 @@ const SECTIONS = [
   { id: "general", name: "General", icon: "gear", color: "linear-gradient(180deg,#98989d,#636366)", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock keyboard language bluetooth" },
   { id: "widgets", name: "Notch & widgets", icon: "home", color: "linear-gradient(180deg,#409cff,#0a64d8)", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", color: "linear-gradient(180deg,#ff6482,#e8324f)", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
-  { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)", kw: "theme preset solid gradient accent colour color surprise widget gradients font custom font" },
+  { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font" },
   { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)", kw: "show hide reorder order move tabs home calendar to-do tools shelf clipboard sections" },
   { id: "ask", name: "Ask & Translate", icon: "translate", color: "linear-gradient(180deg,#7d7aff,#4a3aff)", kw: "gemini api key model translate language math currency" },
   { id: "calendar", name: "Calendar", icon: "today", color: "linear-gradient(180deg,#ff6961,#d92b20)", kw: "google ical icloud iphone calendar link connect" },
@@ -753,6 +753,9 @@ function Appearance() {
         </button>
         <span className="faint">A random preset, or a random two-colour gradient.</span>
       </div>
+      <Opt title="Spotlight border" desc="A theme-coloured light follows your cursor along the notch and card borders. Off removes it completely.">
+        <Toggle on={s.spotlight} onChange={(v) => patch({ spotlight: v })} />
+      </Opt>
       <h2>Widgets</h2>
       <Opt title="Widget gradients" desc="Warm-to-cool gradient on the Home widget squares. Off returns the flat look.">
         <Toggle on={s.widgetGradients} onChange={(v) => patch({ widgetGradients: v })} />

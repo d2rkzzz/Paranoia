@@ -2174,6 +2174,11 @@ html[data-reduce-gpu="1"] .island .card::before, html[data-reduce-gpu="1"] .isla
 html[data-reduce-gpu="1"] .island .widget::before, html[data-reduce-gpu="1"] .island .widget::after,
 html[data-reduce-gpu="1"] .island .todo-card::before, html[data-reduce-gpu="1"] .island .todo-card::after,
 html[data-reduce-gpu="1"] .island .shelf-tile::before, html[data-reduce-gpu="1"] .island .shelf-tile::after { display: none; }
+html[data-spotlight="0"] .spot-wash, html[data-spotlight="0"] .spot-ring,
+html[data-spotlight="0"] .island .card::before, html[data-spotlight="0"] .island .card::after,
+html[data-spotlight="0"] .island .widget::before, html[data-spotlight="0"] .island .widget::after,
+html[data-spotlight="0"] .island .todo-card::before, html[data-spotlight="0"] .island .todo-card::after,
+html[data-spotlight="0"] .island .shelf-tile::before, html[data-spotlight="0"] .island .shelf-tile::after { display: none; }
 
 /* ---- Badge pop / accordion glide / to-do reflow (reel tips) ---- */
 /* Notification count on the Calendar tab: springs in with overshoot,

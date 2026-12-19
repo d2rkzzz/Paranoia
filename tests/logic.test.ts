@@ -90,6 +90,9 @@ eq("sanitize worldTz", bad.idleRotation.worldTz, "");
 eq("sanitize alarmFullscreen default on", sanitizeSettings({}).alarmFullscreen, true);
 eq("sanitize alarmFullscreen off kept", sanitizeSettings({ alarmFullscreen: false }).alarmFullscreen, false);
 eq("sanitize alarmFullscreen type", sanitizeSettings({ alarmFullscreen: "no" }).alarmFullscreen, true);
+eq("sanitize spotlight default on", sanitizeSettings({}).spotlight, true);
+eq("sanitize spotlight off kept", sanitizeSettings({ spotlight: false }).spotlight, false);
+eq("sanitize spotlight type", sanitizeSettings({ spotlight: "no" as never }).spotlight, true);
 eq("sanitize defaults intact", sanitizeSettings({}).prayerMethod, "auto");
 eq("sanitize sectionOrder default", sanitizeSettings({}).sectionOrder, DEFAULT_SETTINGS.sectionOrder);
 eq("sanitize sectionOrder dedupe+append", sanitizeSettings({ sectionOrder: ["shelf", "bogus", "shelf", "home"] as never }).sectionOrder,
