@@ -2,9 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
-import { fmtTime, mediaSelect, mediaSetFollow, useEvent, useMedia, useMinuteClock, PanelOpen } from "../lib/hooks";
+import { fmtTime, mediaSelect, mediaSetFollow, useEvent, useMedia, useMinuteClock, PanelOpen, type Media } from "../lib/hooks";
 import { focusRemaining, useFocus } from "../lib/data";
 import { kvGet, kvSet, useKv, useSettings, type IdleItemId, type Note, type Settings } from "../lib/store";
 import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
@@ -287,6 +287,27 @@ function useIdleData(s: Settings, active: boolean): IdleData {
 
 const sectionsKeyOf = (x: unknown) => JSON.stringify(x);
 
+/** Panel page, memoised: the lyric-pill position tick re-renders Notch
+ *  twice a second while music plays, and the invisible panel page must
+ *  not re-render with it. Callers freeze `position` while closed, so the
+ *  props only change when something the page shows actually changes. */
+const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, dragOver }: {
+  tab: Tab; open: boolean; media: Media; cover: string | null; position: number; dragOver: boolean;
+}) {
+  return (
+    <PanelOpen.Provider value={open}>
+      <div key={tab} className="panel-page">
+        {tab === "home" && <Home media={media} cover={cover} position={position} />}
+        {tab === "calendar" && <Calendar />}
+        {tab === "tasks" && <Tasks />}
+        {tab === "tools" && <Tools />}
+        {tab === "shelf" && <Shelf dragOver={dragOver} />}
+        {tab === "clipboard" && <Clipboard />}
+      </div>
+    </PanelOpen.Provider>
+  );
+});
+
 export function Notch() {
   const [s, patch] = useSettings();
   const [open, setOpen] = useState(false);
@@ -301,6 +322,30 @@ export function Notch() {
   const [focus] = useFocus();
   const now = useMinuteClock(open || focus.mode !== "idle");
   const ovTimer = useRef<number>(0);
+  // Spotlight pointer tracking, coalesced to one write per frame:
+  // pointermove can fire far faster than the display refresh, and each
+  // write forced a gradient repaint. Latest position wins.
+  const spotRaf = useRef(0);
+  const spotPending = useRef<{ island: HTMLElement; target: HTMLElement; x: number; y: number } | null>(null);
+  const onSpotMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    spotPending.current = { island: e.currentTarget, target: e.target as HTMLElement, x: e.clientX, y: e.clientY };
+    if (spotRaf.current) return;
+    spotRaf.current = requestAnimationFrame(() => {
+      spotRaf.current = 0;
+      const p = spotPending.current;
+      if (!p) return;
+      // Rect is scaled by --notch-scale, vars are local px, divide it out.
+      const set = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect();
+        const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
+        el.style.setProperty("--spot-x", `${(p.x - r.left) / k}px`);
+        el.style.setProperty("--spot-y", `${(p.y - r.top) / k}px`);
+      };
+      set(p.island);
+      const card = p.target.closest?.(".card, .widget, .todo-card, .shelf-tile") as HTMLElement | null;
+      if (card) set(card);
+    });
+  };
 
   const showOv = (o: Omit<Ov, "at">, ms = 1700) => {
     setOv({ ...o, at: Date.now() });
@@ -577,20 +622,7 @@ export function Notch() {
         data-playing={media.playing ? "1" : "0"}
         className={`island s-${s.notchStyle} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
-        onPointerMove={s.spotlight && !s.reduceGpu ? (e) => {
-          // Spotlight border: write cursor pos as CSS vars on the island
-          // and on the inner card under the cursor. Rect is scaled by
-          // --notch-scale, vars are local px, so divide it back out.
-          const set = (el: HTMLElement) => {
-            const r = el.getBoundingClientRect();
-            const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
-            el.style.setProperty("--spot-x", `${(e.clientX - r.left) / k}px`);
-            el.style.setProperty("--spot-y", `${(e.clientY - r.top) / k}px`);
-          };
-          set(e.currentTarget);
-          const card = (e.target as HTMLElement).closest?.(".card, .widget, .todo-card, .shelf-tile") as HTMLElement | null;
-          if (card) set(card);
-        } : undefined}
+        onPointerMove={s.spotlight && !s.reduceGpu ? onSpotMove : undefined}
       >
         {s.spotlight && !s.reduceGpu && <span className="spot-wash" aria-hidden="true" />}
         {s.spotlight && !s.reduceGpu && <span className="spot-ring" aria-hidden="true" />}
@@ -769,16 +801,7 @@ export function Notch() {
             <span className="panel-clock tnum">{fmtTime(now, s.use24h)}</span>
           </div>
           <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
-            <PanelOpen.Provider value={open}>
-            <div key={shownTab} className="panel-page">
-                {shownTab === "home" && <Home media={media} cover={cover} position={position} />}
-                {shownTab === "calendar" && <Calendar />}
-                {shownTab === "tasks" && <Tasks />}
-                {shownTab === "tools" && <Tools />}
-                {shownTab === "shelf" && <Shelf dragOver={dragOver} />}
-                {shownTab === "clipboard" && <Clipboard />}
-            </div>
-            </PanelOpen.Provider>
+            <PanelPage tab={shownTab} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} />
           </div>
          </div>
         </div>

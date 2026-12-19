@@ -600,11 +600,15 @@ html.doc-hidden *, html.doc-hidden *::before, html.doc-hidden *::after {
    in the visible pill so idle/paused/mini create no GPU layers. */
 .island[data-state="closed"][data-playing="1"] .bars i { will-change: transform; }
 .island[data-playing="0"] .bars i { animation-play-state: paused; }
-/* Visible loops always run: spinning/bouncy cover (panel, pill and mini),
-   title effects and equalizer in the open panel. Only media-paused
-   (.paused-cover / .paused) or a hidden window may freeze them. */
-.island .cover-spin.playing,
-.island .cover-bouncy.playing,
+/* Visible loops always run: spinning/bouncy cover in the pill/mini and in
+   the open panel, title effects and equalizer in the open panel. The
+   panel cover must NOT be in this list unscoped: equal specificity and
+   later in the file, it overrode the closed-panel pause above and kept
+   the invisible panel cover spinning behind the pill (CPU round 3). */
+.island .pill .cover-spin.playing,
+.island .pill .cover-bouncy.playing,
+.island[data-state="open"] .panel .cover-spin.playing,
+.island[data-state="open"] .panel .cover-bouncy.playing,
 .island[data-state="open"] .title-gradient,
 .island[data-state="open"] .title-flicker,
 .island[data-state="open"] .title-glitch,
