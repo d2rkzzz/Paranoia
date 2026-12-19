@@ -80,6 +80,10 @@ export function Ask() {
   const [qr, setQr] = useState<QuickResult>(null);
   const [copied, setCopied] = useState("");
   const abort = useRef<AbortController | null>(null);
+  // Ask input undo history, same pattern as Translate below: the controlled
+  // textarea breaks WebView2's native undo stack, so keep our own. Entries
+  // carry the caret so undo/redo land where the edit happened.
+  const askHist = useRef<{ stack: { v: string; caret: number }[]; pos: number; at: number; burst: boolean }>({ stack: [{ v: "", caret: 0 }], pos: 0, at: 0, burst: false });
   // Bumped by New chat: a send that resolves after it must not resurrect
   // the cleared turns/input or clear the next send's busy state.
   const gen = useRef(0);
@@ -187,6 +191,7 @@ export function Ask() {
     const history: Turn[] = [...turns, { role: "user", text: q }];
     const myGen = gen.current;
     setTurns(history);
+    resetAskHist("");
     setInput("");
     setErr("");
     setBusy(true);
@@ -200,6 +205,7 @@ export function Ask() {
       const m = (e as Error).message;
       if (m !== "NO_KEY") setErr(m);
       setTurns(turns);
+      resetAskHist(q);
       setInput(q);
     } finally {
       if (gen.current === myGen) setBusy(false);
@@ -211,9 +217,46 @@ export function Ask() {
     abort.current?.abort();
     setTurns([]);
     setErr("");
+    resetAskHist("");
     setInput("");
     setBusy(false);
     inputRef.current?.focus();
+  };
+
+  const resetAskHist = (v: string) => {
+    askHist.current = { stack: [{ v, caret: v.length }], pos: 0, at: 0, burst: false };
+  };
+  const setAskInput = (v: string, caret: number) => {
+    const h = askHist.current;
+    const now = Date.now();
+    // Coalesce a typing burst (single-char edits) into one undo step, like
+    // Translate; paste and selection deletes always get their own step.
+    const burst = Math.abs(v.length - input.length) === 1;
+    if (burst && h.burst && now - h.at < 700 && h.pos === h.stack.length - 1 && h.pos > 0) h.stack[h.pos] = { v, caret };
+    else {
+      h.stack = h.stack.slice(0, h.pos + 1); // new edit clears redo
+      h.stack.push({ v, caret });
+      h.pos = h.stack.length - 1;
+    }
+    h.at = now;
+    h.burst = burst;
+    setInput(v);
+  };
+  const undoAsk = (redo: boolean) => {
+    const h = askHist.current;
+    const pos = redo ? Math.min(h.stack.length - 1, h.pos + 1) : Math.max(0, h.pos - 1);
+    if (pos === h.pos) return;
+    h.pos = pos;
+    h.at = 0;
+    const { v, caret } = h.stack[pos];
+    setInput(v);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = el.scrollHeight + "px";
+      el.setSelectionRange(caret, caret);
+    });
   };
 
   const setSource = (v: string, force = false) => {
@@ -287,7 +330,7 @@ export function Ask() {
               placeholder={turns.length ? "Ask a follow-up…" : "Ask Paranoia anything, or type 12*8= or 100usd to idr ="}
               value={input}
               onChange={(e) => {
-                setInput(e.target.value);
+                setAskInput(e.target.value, e.target.selectionStart ?? e.target.value.length);
                 e.target.style.height = "auto";
                 e.target.style.height = e.target.scrollHeight + "px";
               }}
@@ -295,6 +338,12 @@ export function Ask() {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   send();
+                } else if (e.ctrlKey && e.key.toLowerCase() === "z") {
+                  e.preventDefault();
+                  undoAsk(e.shiftKey);
+                } else if (e.ctrlKey && e.key.toLowerCase() === "y") {
+                  e.preventDefault();
+                  undoAsk(true);
                 }
               }}
             />
