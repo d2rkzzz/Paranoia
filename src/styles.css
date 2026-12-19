@@ -131,8 +131,9 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
     inset 0 -14px 24px rgba(255, 255, 255, 0.10),
     inset 0 14px 24px rgba(255, 255, 255, 0.08),
     inset 0 -1px 0 rgba(255, 255, 255, 0.10),
-    0 10px 30px rgba(0, 0, 0, 0.42),
-    0 4px 18px color-mix(in srgb, var(--glass-tint) 22%, transparent);
+    0 3px 10px rgba(0, 0, 0, 0.20),
+    0 14px 36px rgba(0, 0, 0, 0.26),
+    0 4px 18px color-mix(in srgb, var(--glass-tint) 14%, transparent);
   /* No backdrop-filter on purpose: this window is transparent, so it can
      never blur the desktop behind it -- it only made WebView2 repaint a
      22px blur+saturate of the pill on every animated frame inside it
@@ -181,8 +182,9 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
     inset 0 -18px 30px rgba(255, 255, 255, 0.07),
     inset 0 18px 30px rgba(255, 255, 255, 0.06),
     inset 0 -1px 0 rgba(255, 255, 255, 0.08),
-    0 22px 55px rgba(0, 0, 0, 0.52),
-    0 6px 24px color-mix(in srgb, var(--glass-tint) 18%, transparent);
+    0 6px 16px rgba(0, 0, 0, 0.22),
+    0 24px 52px rgba(0, 0, 0, 0.30),
+    0 6px 24px color-mix(in srgb, var(--glass-tint) 12%, transparent);
 }
 /* Mini glass circle: same rim and sheen, scaled down. */
 .island.s-glass.mini::after { left: 14%; right: 14%; top: 2px; height: 42%; opacity: 0.75; }
@@ -1171,7 +1173,8 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
   box-shadow:
     inset 0 -1px 0 rgba(255, 255, 255, 0.14),
     inset 0 -10px 18px rgba(255, 255, 255, 0.045),
-    0 6px 18px rgba(0, 0, 0, 0.35);
+    0 2px 6px rgba(0, 0, 0, 0.18),
+    0 10px 28px rgba(0, 0, 0, 0.22);
 }
 .island.s-classic.open {
   border-radius: 0 0 30px 30px;
@@ -1180,7 +1183,8 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
     inset 0 -14px 26px rgba(255, 255, 255, 0.05),
     inset 1px 0 0 rgba(255, 255, 255, 0.05),
     inset -1px 0 0 rgba(255, 255, 255, 0.05),
-    0 14px 36px rgba(0, 0, 0, 0.5);
+    0 4px 12px rgba(0, 0, 0, 0.20),
+    0 18px 44px rgba(0, 0, 0, 0.28);
 }
 .island.s-classic::before {
   content: ""; position: absolute; left: 12%; right: 12%; top: 0; height: 55%;
@@ -1201,7 +1205,8 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
     inset 1px 0 0 rgba(255, 255, 255, 0.05),
     inset -1px 0 0 rgba(255, 255, 255, 0.05),
     inset 0 -10px 18px rgba(255, 255, 255, 0.045),
-    0 6px 18px rgba(0, 0, 0, 0.35);
+    0 2px 6px rgba(0, 0, 0, 0.18),
+    0 10px 28px rgba(0, 0, 0, 0.22);
 }
 .island.s-floating.open {
   box-shadow:
@@ -1210,7 +1215,8 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
     inset 1px 0 0 rgba(255, 255, 255, 0.05),
     inset -1px 0 0 rgba(255, 255, 255, 0.05),
     inset 0 -14px 26px rgba(255, 255, 255, 0.05),
-    0 14px 36px rgba(0, 0, 0, 0.5);
+    0 4px 12px rgba(0, 0, 0, 0.20),
+    0 18px 44px rgba(0, 0, 0, 0.28);
 }
 .island.s-floating::before {
   content: ""; position: absolute; left: 12%; right: 12%; top: 0; height: 55%;
