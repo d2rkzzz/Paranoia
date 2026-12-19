@@ -47,6 +47,18 @@ function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: 
   );
 }
 
+// Accordion glide for dependent options: the group grows/shrinks via
+// grid-rows 0fr<->1fr so everything below slides instead of jumping.
+// Children stay mounted (closing needs content); inert keeps hidden
+// controls out of tab order and clicks.
+function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
+  return (
+    <div className="acc" data-open={open} inert={!open} aria-hidden={!open}>
+      <div className="acc-inner">{children}</div>
+    </div>
+  );
+}
+
 function Opt({ title, desc, children }: { title: string; desc?: React.ReactNode; children?: React.ReactNode }) {
   // Name the control after its row title so switches/selects/inputs are
   // never anonymous to assistive tech (existing labels win).
@@ -343,7 +355,7 @@ function Widgets() {
       >
         <Toggle on={s.idleRotation.enabled} onChange={(v) => patch({ idleRotation: { ...s.idleRotation, enabled: v } })} />
       </Opt>
-      {s.idleRotation.enabled && (
+      <Reveal open={s.idleRotation.enabled}>
         <>
           {(
             [
@@ -425,7 +437,7 @@ function Widgets() {
             </DropSelect>
           </Opt>
         </>
-      )}
+      </Reveal>
 
       <h2>Home widgets · choose 2 of 9</h2>
       <p className="lead" style={{ marginTop: -4 }}>{pending.length === 1 ? "Now pick the second one." : "Click two widgets in the order you want them."}</p>
@@ -527,7 +539,7 @@ function MediaPlayer() {
           </button>
         ))}
       </div>
-      {s.coverStyle === "spin" && (
+      <Reveal open={s.coverStyle === "spin"}>
         <Slider
           title="Rotation speed"
           desc="Seconds for one full turn. Lower is faster."
@@ -537,8 +549,8 @@ function MediaPlayer() {
           format={(v) => `${v}s / turn`}
           onChange={(v) => patch({ coverSpinSeconds: v })}
         />
-      )}
-      {s.coverStyle === "bouncy" && (
+      </Reveal>
+      <Reveal open={s.coverStyle === "bouncy"}>
         <Slider
           title="Bouncy intensity"
           desc="How hard the cover bounces with the music."
@@ -548,7 +560,7 @@ function MediaPlayer() {
           format={(v) => `${v}%`}
           onChange={(v) => patch({ bouncyIntensity: v })}
         />
-      )}
+      </Reveal>
       <h2>Song title effect</h2>
       <div className="segmented">
         {titles.map(([id, name]) => (
@@ -557,7 +569,7 @@ function MediaPlayer() {
           </button>
         ))}
       </div>
-      {s.titleEffect === "glitch" && (
+      <Reveal open={s.titleEffect === "glitch"}>
         <Slider
           title="Glitch intensity"
           desc="How strong and frequent the glitch slices are."
@@ -567,8 +579,8 @@ function MediaPlayer() {
           format={(v) => `${v}%`}
           onChange={(v) => patch({ glitchIntensity: v })}
         />
-      )}
-      {s.titleEffect === "gradient" && (
+      </Reveal>
+      <Reveal open={s.titleEffect === "gradient"}>
         <Slider
           title="Gradient speed"
           desc="Seconds for one full sweep of the gradient across the title. Lower is faster."
@@ -578,7 +590,7 @@ function MediaPlayer() {
           format={(v) => `${v}s`}
           onChange={(v) => patch({ gradientSeconds: v })}
         />
-      )}
+      </Reveal>
       <h2>Show / hide</h2>
       <Opt title="Artist name">
         <Toggle on={s.showArtist} onChange={(v) => patch({ showArtist: v })} />
@@ -596,7 +608,7 @@ function MediaPlayer() {
       >
         <Toggle on={s.pillTitleGlow} onChange={(v) => patch({ pillTitleGlow: v })} />
       </Opt>
-      {s.pillTitleGlow && (
+      <Reveal open={s.pillTitleGlow}>
         <Slider
           title="Glow intensity"
           value={s.pillTitleGlowIntensity}
@@ -605,7 +617,7 @@ function MediaPlayer() {
           format={(v) => `${v}%`}
           onChange={(v) => patch({ pillTitleGlowIntensity: v })}
         />
-      )}
+      </Reveal>
       <h2>Music apps</h2>
       <Opt title="Follow playing app automatically" desc="When Spotify and a browser both have music, Paranoia shows and controls the one that is actually playing. Turn off to stick to the app you pick in the Home session chips.">
         <Toggle on={s.followPlayingApp} onChange={(v) => patch({ followPlayingApp: v })} />
@@ -688,7 +700,7 @@ function Appearance() {
           </button>
         ))}
       </div>
-      {s.theme.mode === "preset" && (
+      <Reveal open={s.theme.mode === "preset"}>
         <div className="wgrid" style={{ marginTop: 8 }}>
           {THEME_PRESETS.map((preset) => (
             <button
@@ -708,14 +720,14 @@ function Appearance() {
             </button>
           ))}
         </div>
-      )}
-      {s.theme.mode === "solid" && (
+      </Reveal>
+      <Reveal open={s.theme.mode === "solid"}>
         <Opt title="Accent colour" desc="One colour used for accents and highlights.">
           <input type="color" value={s.theme.solid} onChange={(e) => theme({ solid: e.target.value })} style={colorStyle} aria-label="Accent colour" />
           <span className="faint tnum">{s.theme.solid}</span>
         </Opt>
-      )}
-      {s.theme.mode === "gradient" && (
+      </Reveal>
+      <Reveal open={s.theme.mode === "gradient"}>
         <>
           <Opt title="Gradient start">
             <input type="color" value={s.theme.gradA} onChange={(e) => theme({ gradA: e.target.value })} style={colorStyle} aria-label="Gradient start colour" />
@@ -734,7 +746,7 @@ function Appearance() {
             }}
           />
         </>
-      )}
+      </Reveal>
       <div className="row" style={{ marginTop: 14 }}>
         <button className="btn" onClick={surprise}>
           <Icon name="spark" size={13} /> Surprise me
@@ -1037,7 +1049,7 @@ function Prayer() {
         {locBusy && <span className="faint">Locating…</span>}
         <Toggle on={s.useMyLocation} onChange={useMine} />
       </Opt>
-      {!s.useMyLocation && (
+      <Reveal open={!s.useMyLocation}>
         <div style={{ padding: "12px 0" }}>
           <div style={{ marginBottom: 6 }}>City {s.place && <span className="faint">· {s.place.name}</span>}</div>
           <input className="field" aria-label="Search a city" placeholder="Search a city…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -1051,7 +1063,7 @@ function Prayer() {
             </div>
           )}
         </div>
-      )}
+      </Reveal>
       {err && <div className="error">{err}</div>}
       <Opt title="Calculation method" desc={`Automatic picks the official method for the country: ${autoName}.`}>
         <DropSelect

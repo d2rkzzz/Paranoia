@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { Icon } from "../ui/Icon";
 import { fmtTime, mediaSelect, mediaSetFollow, useEvent, useMedia, useMinuteClock, PanelOpen } from "../lib/hooks";
 import { focusRemaining, useFocus } from "../lib/data";
-import { kvGet, kvSet, useSettings, type IdleItemId, type Settings } from "../lib/store";
+import { kvGet, kvSet, useKv, useSettings, type IdleItemId, type Note, type Settings } from "../lib/store";
 import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
 import { fmtClock, MoonGlyph } from "../widgets/Widgets";
 import { Home } from "./Home";
@@ -288,6 +288,7 @@ export function Notch() {
   const [s, patch] = useSettings();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
+  const [notes] = useKv<Note[]>("notifications", []);
   const [ov, setOv] = useState<Ov | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const { media, cover, position } = useMedia(open || (s.lyrics && s.lyricsInPill));
@@ -735,6 +736,11 @@ export function Notch() {
                 >
                   <Icon name={t.icon} size={15} />
                   <span className="t-label">{t.name}</span>
+                  {t.id === "calendar" && shownTab !== "calendar" && notes.length > 0 && (
+                    <span key={notes.length} className="tab-badge" aria-label={`${notes.length} notifications`}>
+                      {notes.length > 9 ? "9+" : notes.length}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

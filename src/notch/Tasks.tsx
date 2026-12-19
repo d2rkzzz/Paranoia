@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtHM, fmtTime, useMinuteClock, ymd } from "../lib/hooks";
 import { uid, useKv, useSettings, type Todo } from "../lib/store";
@@ -56,6 +56,28 @@ export function Tasks() {
   const cur = Math.min(page, pages - 1);
   const shown = list.slice(cur * PAGE, cur * PAGE + PAGE);
 
+  // Filter reflow (FLIP): when a row leaves (complete in Active, delete,
+  // filter switch) the rows below glide to their new slot instead of
+  // jumping. offsetTop is layout position, untouched by the animation.
+  const rowEls = useRef(new Map<string, HTMLDivElement>());
+  const rowTops = useRef(new Map<string, number>());
+  const shownKey = shown.map((t) => t.id).join(",");
+  useLayoutEffect(() => {
+    const next = new Map<string, number>();
+    rowEls.current.forEach((el, id) => {
+      const top = el.offsetTop;
+      next.set(id, top);
+      const prev = rowTops.current.get(id);
+      if (prev !== undefined && prev !== top) {
+        el.animate(
+          [{ transform: `translateY(${prev - top}px)` }, { transform: "translateY(0)" }],
+          { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        );
+      }
+    });
+    rowTops.current = next;
+  }, [shownKey]);
+
   const add = () => {
     const t = text.trim();
     if (!t) return;
@@ -99,7 +121,11 @@ export function Tasks() {
   const toggleRemind = (id: string) => setTodos((l) => l.map((x) => (x.id === id ? { ...x, remind: !x.remind, reminded: false } : x)));
 
   const row = (t: Todo) => (
-    <div key={t.id} className={`item todo-row${t.done ? " is-done" : ""}${restoredId === t.id ? " restored" : ""}${newId === t.id ? " todo-new" : ""}`}>
+    <div
+      key={t.id}
+      ref={(el) => { if (el) rowEls.current.set(t.id, el); else rowEls.current.delete(t.id); }}
+      className={`item todo-row${t.done ? " is-done" : ""}${restoredId === t.id ? " restored" : ""}${newId === t.id ? " todo-new" : ""}`}
+    >
       <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggle(t.id)} aria-label={t.done ? "Mark as not done" : "Mark as done"} title={t.done ? "Mark as not done" : "Mark as done"}>
         <span className="todo-tick"><Icon name="check" size={12} /></span>
       </button>
