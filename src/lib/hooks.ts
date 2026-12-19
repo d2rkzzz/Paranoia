@@ -73,10 +73,40 @@ export type Media = {
 
 const EMPTY: Media = { has: false, sessionId: "", sessions: [], title: "", artist: "", album: "", app: "", playing: false, position: 0, duration: 0, coverKey: "", sampledAt: 0 };
 
+/** Cover art arrives full-size (up to 8MB data URL) but is shown at 92px
+ *  (ambient blur aside). Keeping the original string + decoded bitmap per
+ *  song ballooned the renderer past 400MB over a session of skips, so
+ *  shrink once on arrival and keep only the small copy. */
+async function shrinkCover(src: string): Promise<string> {
+  if (src.length < 60_000) return src;
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const scale = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
+    if (scale >= 1) return src;
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * scale);
+    c.height = Math.round(img.naturalHeight * scale);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  } catch {
+    return src;
+  }
+}
+
 /** Now Playing from Windows media controls, with a smoothly advancing position. */
 export function useMedia(tickActive = true) {
   const [media, setMedia] = useState<Media>(EMPTY);
-  const [cover, setCover] = useState<string | null>(null);
+  const [cover, setCoverRaw] = useState<string | null>(null);
+  const coverSeq = useRef(0);
+  const setCover = (c: string | null) => {
+    const seq = ++coverSeq.current;
+    if (!c) return setCoverRaw(null);
+    void shrinkCover(c).then((small) => {
+      if (coverSeq.current === seq) setCoverRaw(small);
+    });
+  };
   const [tick, setTick] = useState(0);
   useEffect(() => {
     invoke<[Media, string | null]>("media_get").then(([m, c]) => {

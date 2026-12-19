@@ -1,7 +1,7 @@
 // The 9 widgets. Two are shown on the Home page; pick them in Settings > Notch & widgets
 // (or hover a widget and click the swap button).
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtTime, useNow, usePanelOpen } from "../lib/hooks";
 import { focusAction, focusRemaining, useCalendar, useFocus, useWater, weekItems } from "../lib/data";
@@ -372,7 +372,8 @@ const MAP: Record<WidgetId, () => React.ReactNode> = {
   water: WaterW,
 };
 
-export function Widget({ id, onSwap }: { id: WidgetId; onSwap?: () => void }) {
+// Memoised: Home re-renders on the 500ms position tick; widgets must not.
+export const Widget = memo(function Widget({ id, onSwap }: { id: WidgetId; onSwap?: () => void }) {
   const C = MAP[id] ?? WeatherW;
   return (
     <div className="widget">
@@ -386,4 +387,4 @@ export function Widget({ id, onSwap }: { id: WidgetId; onSwap?: () => void }) {
       )}
     </div>
   );
-}
+});

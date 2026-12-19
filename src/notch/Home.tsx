@@ -233,8 +233,11 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
     const from = displayRef.current;
     const to = Math.min(100, Math.max(0, targetPct));
     if (Math.abs(to - from) < 0.01) return;
+    // Normal playback ticks snap: gliding every 500ms step kept a 60fps
+    // rAF + full Home re-render running the whole song. Only a seek glides.
     const instant =
       scrubPct != null ||
+      seekPct == null ||
       document.documentElement.dataset.reduceGpu === "1" ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (instant) {
