@@ -28,7 +28,7 @@ export function About() {
       <div className="about-hero">
         <div className="about-icon-wrap"><img src={iconUrl} alt="" /></div>
         <h1>Paranoia</h1>
-        <div className="faint">Version 0.3.1</div>
+        <div className="faint">Version 0.3.2</div>
         <p className="about-tag">A living notch for Windows</p>
         <div className="about-chips">
           {["Music", "Lyrics", "Ask", "Focus", "Shelf", "Clipboard", "OCR", "Prayer"].map((c) => (
@@ -44,14 +44,15 @@ export function About() {
 
       <h2>Info</h2>
       <div className="list">
-        <Row label="What's new in 0.3.1" value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
+        <Row label="What's new in 0.3.2" value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
-            Bluetooth devices now flash in the pill when they connect, with a
-            battery ring. Pick which monitor the notch lives on, scale it up to
-            150%, and search Settings. Clipboard history got privacy fixes, the
-            fullscreen alarm can be turned off, and opening the panel no longer
-            glitches on the last frame.
+            A spotlight light follows your cursor along the border in your
+            Appearance theme colours, and you can turn it off in Settings.
+            Reorder pages in Settings > Sections, and use undo and redo in
+            the Ask box. Paranoia uses less CPU, GPU and memory, copy and
+            pin actions give clearer feedback, and the shadow is softer.
+            Late album art is picked up, and a failed update now offers Retry.
           </div>
         )}
         <Row label="Website" value="github.com/d2rkzzz/Paranoia" onClick={() => open("https://github.com/d2rkzzz/Paranoia")} />
@@ -83,7 +84,7 @@ export function AboutDialog() {
     <div className="about-native">
       <div className="about-native-head">
         <span className="about-native-info" aria-hidden>i</span>
-        <strong>Paranoia 0.3.1</strong>
+        <strong>Paranoia 0.3.2</strong>
       </div>
       <p>A living notch for Windows. Music, lyrics, focus timer, water reminder, to-do and file shelf.</p>
       <p>Made by d2rkzzz.</p>
