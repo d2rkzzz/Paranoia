@@ -2231,7 +2231,9 @@ html[data-reduce-gpu="1"] .acc, html[data-reduce-gpu="1"] .acc-inner { transitio
 
 /* Dynamic cover is the island background itself (pre-blurred in Notch.tsx):
    no layer, nothing to overflow the radius. Cards go translucent over it. */
-.island.dyn-on > .pill, .island.dyn-on > .panel { position: relative; z-index: 2; }
+/* pill/panel stay absolute inset:0 (fixed island size); relative here
+   let panel content exceed island height and clip the bottom. */
+.island.dyn-on > .pill, .island.dyn-on > .panel { z-index: 2; }
 .island.dyn-on .card, .island.dyn-on .widget, .island.dyn-on .todo-card, .island.dyn-on .shelf-tile, .island.dyn-on .clip-item { background: color-mix(in srgb, var(--card) 58%, transparent); }
 .island.dyn-on .tab.on, .island.dyn-on .session-chip, .island.dyn-on .audio-toggle, .island.dyn-on .chip { background: color-mix(in srgb, var(--card2) 62%, transparent); }
 
