@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtHM, fmtTime, useMinuteClock, ymd } from "../lib/hooks";
-import { uid, useKv, useSettings, type Todo } from "../lib/store";
+import { uid, updateTodos, useKv, useSettings, type Todo } from "../lib/store";
 
 const PAGE = 5;
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -22,7 +22,7 @@ const byWhen = (todayKey: string) => (a: Todo, b: Todo) => {
 };
 
 export function Tasks() {
-  const [todos, setTodos] = useKv<Todo[]>("todos", []);
+  const [todos] = useKv<Todo[]>("todos", []);
   const [s] = useSettings();
   const now = useMinuteClock(false);
   const [text, setText] = useState("");
@@ -39,8 +39,11 @@ export function Tasks() {
   const [pageDir, setPageDir] = useState(0);
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const undoTimer = useRef(0);
+  const restoredTimer = useRef(0);
+  const newTimer = useRef(0);
+  const cancelEdit = useRef(false);
   const [undoClosing, setUndoClosing] = useState(false);
-  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+  useEffect(() => () => { window.clearTimeout(undoTimer.current); window.clearTimeout(restoredTimer.current); window.clearTimeout(newTimer.current); }, []);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -54,6 +57,7 @@ export function Tasks() {
   const list = all.filter((t) => filter === "all" || (filter === "done") === t.done);
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
   const cur = Math.min(page, pages - 1);
+  useEffect(() => { if (page !== cur) setPage(cur); }, [cur, page]);
   const shown = list.slice(cur * PAGE, cur * PAGE + PAGE);
 
   // Filter reflow (FLIP): when a row leaves (complete in Active, delete,
@@ -68,7 +72,8 @@ export function Tasks() {
       const top = el.offsetTop;
       next.set(id, top);
       const prev = rowTops.current.get(id);
-      if (prev !== undefined && prev !== top) {
+      const reduced = document.documentElement.dataset.reduceGpu === "1" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!reduced && prev !== undefined && prev !== top) {
         el.animate(
           [{ transform: `translateY(${prev - top}px)` }, { transform: "translateY(0)" }],
           { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
@@ -82,43 +87,54 @@ export function Tasks() {
     const t = text.trim();
     if (!t) return;
     const todo: Todo = { id: uid(), text: t, done: false, date: todayKey, time: time || undefined, remind, reminded: false, created: Date.now() };
-    setTodos((l) => [todo, ...l]);
+    void updateTodos((l) => [todo, ...l]);
     setNewId(todo.id);
-    window.setTimeout(() => setNewId((x) => (x === todo.id ? null : x)), 700);
-    // Land on the page the new task sorted onto.
-    const idx = [...list, todo].sort(byWhen(todayKey)).findIndex((x) => x.id === todo.id);
+    window.clearTimeout(newTimer.current);
+    newTimer.current = window.setTimeout(() => setNewId((x) => (x === todo.id ? null : x)), 700);
+    // A new (active) task must be visible: leave the Done filter, and
+    // page by the full visible list, not the filtered one.
+    if (filter === "done") setFilter("all");
+    const idx = [...all, todo].sort(byWhen(todayKey)).findIndex((x) => x.id === todo.id);
     setPage(Math.floor(idx / PAGE));
     setText("");
     setTime("");
     setRemind(false);
     inputRef.current?.focus();
   };
-  const toggle = (id: string) => setTodos((l) => l.map((x) => (x.id === id ? { ...x, done: !x.done } : x)));
+  const toggle = (id: string) => void updateTodos((l) => l.map((x) => (x.id === id ? { ...x, done: !x.done } : x)));
   // Delete lands immediately (persisted); Undo puts the task back at its
   // exact old index, animated, for 5 seconds.
   const remove = (id: string) => {
     const index = todos.findIndex((x) => x.id === id);
     if (index < 0) return;
-    setTodos((l) => l.filter((x) => x.id !== id));
+    void updateTodos((l) => l.filter((x) => x.id !== id));
     setUndo({ todo: todos[index], index });
+    setUndoClosing(false);
     window.clearTimeout(undoTimer.current);
     undoTimer.current = window.setTimeout(() => { setUndoClosing(true); undoTimer.current = window.setTimeout(() => { setUndo(null); setUndoClosing(false); }, 190); }, 5000);
   };
   const undoRemove = () => {
     if (!undo) return;
     const { todo, index } = undo;
-    setTodos((l) => (l.some((x) => x.id === todo.id) ? l : [...l.slice(0, index), todo, ...l.slice(index)]));
+    void updateTodos((l) => {
+      if (l.some((x) => x.id === todo.id)) return l;
+      const at = Math.min(Math.max(0, index), l.length);
+      return [...l.slice(0, at), todo, ...l.slice(at)];
+    });
     setUndo(null);
+    setUndoClosing(false);
     setRestoredId(todo.id);
     window.clearTimeout(undoTimer.current);
-    undoTimer.current = window.setTimeout(() => setRestoredId(null), 600);
+    window.clearTimeout(restoredTimer.current);
+    restoredTimer.current = window.setTimeout(() => setRestoredId(null), 600);
   };
   const saveEdit = () => {
+    if (cancelEdit.current) { cancelEdit.current = false; setEditId(null); return; }
     const v = draft.trim();
-    if (editId && v) setTodos((l) => l.map((x) => (x.id === editId ? { ...x, text: v } : x)));
+    if (editId && v) void updateTodos((l) => l.map((x) => (x.id === editId ? { ...x, text: v } : x)));
     setEditId(null);
   };
-  const toggleRemind = (id: string) => setTodos((l) => l.map((x) => (x.id === id ? { ...x, remind: !x.remind, reminded: false } : x)));
+  const toggleRemind = (id: string) => void updateTodos((l) => l.map((x) => (x.id === id ? { ...x, remind: !x.remind, reminded: false } : x)));
 
   const row = (t: Todo) => (
     <div
@@ -126,7 +142,7 @@ export function Tasks() {
       ref={(el) => { if (el) rowEls.current.set(t.id, el); else rowEls.current.delete(t.id); }}
       className={`item todo-row${t.done ? " is-done" : ""}${restoredId === t.id ? " restored" : ""}${newId === t.id ? " todo-new" : ""}`}
     >
-      <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggle(t.id)} aria-label={t.done ? "Mark as not done" : "Mark as done"} title={t.done ? "Mark as not done" : "Mark as done"}>
+      <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggle(t.id)} aria-pressed={t.done} aria-label={t.done ? "Mark as not done" : "Mark as done"} title={t.done ? "Mark as not done" : "Mark as done"}>
         <span className="todo-tick"><Icon name="check" size={12} /></span>
       </button>
       {editId === t.id ? (
@@ -138,7 +154,7 @@ export function Tasks() {
           onBlur={saveEdit}
           onKeyDown={(e) => {
             if (e.key === "Enter") saveEdit();
-            if (e.key === "Escape") setEditId(null);
+            if (e.key === "Escape") { cancelEdit.current = true; setEditId(null); }
           }}
         />
       ) : (
@@ -155,7 +171,7 @@ export function Tasks() {
       {t.remind && !t.done && <Icon name="bell" size={13} className="grad-icon" />}
       <div className="acts">
         {t.date && (
-          <button className={`icon-btn ${t.remind ? "on" : ""}`} onClick={() => toggleRemind(t.id)} aria-label={t.remind ? "Remove reminder" : `Remind me${t.time ? "" : " (09:00)"}`} title={t.remind ? "Remove reminder" : `Remind me${t.time ? "" : " (09:00)"}`}>
+          <button className={`icon-btn ${t.remind ? "on" : ""}`} onClick={() => toggleRemind(t.id)} aria-pressed={!!t.remind} aria-label={t.remind ? "Remove reminder" : `Remind me${t.time ? "" : " (09:00)"}`} title={t.remind ? "Remove reminder" : `Remind me${t.time ? "" : " (09:00)"}`}>
             <Icon name="bell" size={13} />
           </button>
         )}
@@ -222,7 +238,7 @@ export function Tasks() {
                 }}
               />
               <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} style={{ width: 92 }} title="Time (optional)" aria-label="Time (optional)" />
-              <button className={`icon-btn ${remind ? "on" : ""}`} onClick={() => setRemind(!remind)} aria-label="Remind me" title="Remind me">
+              <button className={`icon-btn ${remind ? "on" : ""}`} onClick={() => setRemind(!remind)} aria-pressed={remind} aria-label="Remind me" title="Remind me">
                 <Icon name="bell" size={15} />
               </button>
               <button className="icon-btn" onClick={add} aria-label="Add task" title="Add task">

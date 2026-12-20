@@ -38,7 +38,7 @@ function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; 
       <div className={`ly ${cls} ellipsis`}>{fallback}</div>
     );
   return (
-    <div className="lyrics ly-synced" key={idx}>
+    <div className="lyrics ly-synced">
       {line("ly-prev", prev)}
       {cur ? line("cur grad-text ly-in", cur) : <div className="ly cur grad-text ly-in ellipsis">♪</div>}
       {line("ly-next", next)}
@@ -51,6 +51,7 @@ function VolumeBar() {
   const [vol, setVol] = useState<number | null>(null); // 0-100, null until the first read lands
   const [muted, setMuted] = useState<boolean | null>(null); // null = unknown, never shown as unmuted
   const dragging = useRef(false);
+  const muteSeq = useRef(0);
   useEffect(() => {
     invoke<[number, boolean]>("volume_get")
       .then(([v, m]) => {
@@ -62,7 +63,13 @@ function VolumeBar() {
       dragging.current = false;
     };
     window.addEventListener("pointerup", up);
-    return () => window.removeEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
+    return () => {
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
+    };
   }, []);
   // The sysmon poller broadcasts every volume/mute change (media keys, other
   // apps, and echoes of our own slider), so no polling is needed here. While
@@ -84,9 +91,11 @@ function VolumeBar() {
         onClick={() => {
           if (muted === null) return;
           const m = !muted;
+          const seq = ++muteSeq.current;
           setMuted(m);
-          // Optimistic, but a failed set reverts instead of lying.
-          void invoke("volume_set_mute", { muted: m }).catch(() => setMuted(!m));
+          // Optimistic, but a failed set reverts instead of lying. A newer
+          // toggle wins: its state must not be reverted by this failure.
+          void invoke("volume_set_mute", { muted: m }).catch(() => { if (muteSeq.current === seq) setMuted(!m); });
         }}
       >
         <span className={`morph-icon morph-sm ${muted || shown === 0 ? "is-b" : "is-a"}`} aria-hidden="true">
@@ -112,8 +121,9 @@ function VolumeBar() {
           const v = Number(e.target.value);
           setVol(v);
           if (muted && v > 0) {
+            const seq = ++muteSeq.current;
             setMuted(false);
-            void invoke("volume_set_mute", { muted: false }).catch(() => setMuted(true));
+            void invoke("volume_set_mute", { muted: false }).catch(() => { if (muteSeq.current === seq) setMuted(true); });
           }
           void invoke("volume_set", { value: v / 100 }).catch(() => {
             // Re-read the real level so the slider does not lie.
@@ -217,8 +227,17 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
   const scrubRef = useRef<{ x: number; moved: boolean } | null>(null);
   const pctAt = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
+    if (!(r.width > 0)) return scrubPct ?? pct;
     return Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100));
   };
+  // A new track (or unmount) must not inherit a scrub/seek glide.
+  useEffect(() => {
+    scrubRef.current = null;
+    setScrubPct(null);
+    setSeekPct(null);
+    window.clearTimeout(seekTimer.current);
+  }, [media.title, media.duration]);
+  useEffect(() => () => window.clearTimeout(seekTimer.current), []);
   const targetPct = scrubPct ?? seekPct ?? pct;
   // JS-driven glide: the CSS transition used --ease (cubic-bezier(0.16,1,
   // 0.3,1)), which covers ~80% of the distance in the first 100ms, so a
@@ -233,7 +252,9 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
   useEffect(() => {
     // Closed panel: no rAF glide behind the pill; snap so reopening is current.
     if (!panelOpen) {
-      displayRef.current = Math.min(100, Math.max(0, targetPct));
+      const v = Math.min(100, Math.max(0, targetPct));
+      displayRef.current = v;
+      setDisplayPct(v); // reopen must not show the pre-close position
       return;
     }
     const from = displayRef.current;
@@ -264,7 +285,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
     };
     rafRef.current = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [targetPct, panelOpen]);
+  }, [targetPct, panelOpen, scrubPct, seekPct]);
   const coverCls = `cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`;
   const titleCls = `m-title ellipsis title-${s.titleEffect}`;
   return (
@@ -323,10 +344,12 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                   aria-label="Seek"
                   aria-valuemin={0}
                   aria-valuemax={Math.round(media.duration)}
-                  aria-valuenow={Math.round(position)}
-                  aria-valuetext={`${fmtDur(position)} of ${fmtDur(media.duration)}`}
+                  aria-valuenow={Math.round((targetPct / 100) * media.duration)}
+                  aria-valuetext={`${fmtDur((targetPct / 100) * media.duration)} of ${fmtDur(media.duration)}`}
                   tabIndex={0}
                   onKeyDown={(e) => {
+                    // Seek keys belong to the slider, not panel tab cycling.
+                    if (["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) e.stopPropagation();
                     const step = e.shiftKey ? 30 : 5;
                     if (e.key === "ArrowRight") { e.preventDefault(); seekTo(Math.min(media.duration, position + step)); }
                     else if (e.key === "ArrowLeft") { e.preventDefault(); seekTo(Math.max(0, position - step)); }
@@ -334,6 +357,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                     else if (e.key === "End") { e.preventDefault(); seekTo(media.duration); }
                   }}
                   onPointerDown={(e) => {
+                    if (e.button !== 0) return; // right-click must not seek
                     scrubRef.current = { x: e.clientX, moved: false };
                     e.currentTarget.setPointerCapture(e.pointerId);
                   }}

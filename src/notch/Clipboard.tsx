@@ -1,19 +1,21 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
-import { useEvent } from "../lib/hooks";
+import { fmtTime, useEvent } from "../lib/hooks";
+import { useSettings } from "../lib/store";
 
 type Item = { id: number; kind: "text" | "image"; text: string; image: string; width: number; height: number; ts: number; pinned: boolean };
 
-function when(ts: number) {
+function when(ts: number, use24h: boolean) {
   const d = new Date(ts);
   const today = new Date();
   return d.toDateString() === today.toDateString()
-    ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+    ? fmtTime(d, use24h)
     : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 export function Clipboard() {
+  const [s] = useSettings();
   const [q, setQ] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
@@ -22,6 +24,9 @@ export function Clipboard() {
   const [copied, setCopied] = useState<number | null>(null);
   const [pinPulse, setPinPulse] = useState<number | null>(null);
   const pinTimer = useRef(0);
+  const copyTimer = useRef(0);
+  const clearTimer = useRef(0);
+  useEffect(() => () => { window.clearTimeout(pinTimer.current); window.clearTimeout(copyTimer.current); window.clearTimeout(clearTimer.current); }, []);
   const [err, setErr] = useState("");
   // Search race: a slow earlier query must not overwrite a newer one's
   // results, and a failed load must say so instead of looking empty.
@@ -50,7 +55,8 @@ export function Clipboard() {
     } catch {
       setErr("Copy failed. The item may have been deleted.");
     }
-    setTimeout(() => setCopied(null), 1200);
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(null), 1200);
   };
   const act = (cmd: string, args?: Record<string, unknown>) =>
     void invoke(cmd, args).catch(() => setErr("That did not work. Try again."));
@@ -68,7 +74,7 @@ export function Clipboard() {
     <div className="col" style={{ height: "100%" }}>
       <div className="row">
         <span className="clip-search grow"><Icon name="search" size={13} /><input className="field" aria-label="Search clipboard history" placeholder={`Search ${total} item${total === 1 ? "" : "s"}…`} value={q} onChange={(e) => setQ(e.target.value)} />{q && <button className="side-search-clear" onClick={() => setQ("")} aria-label="Clear search"><Icon name="x" size={11} /></button>}</span>
-        <button className="btn sm ghost" onClick={() => { if (confirmClear) { setConfirmClear(false); act("clip_clear"); } else { setConfirmClear(true); window.setTimeout(() => setConfirmClear(false), 3000); } }} aria-label="Clear everything except pinned items" title="Clear everything except pinned items">
+        <button className="btn sm ghost" onClick={() => { if (confirmClear) { setConfirmClear(false); window.clearTimeout(clearTimer.current); act("clip_clear"); } else { setConfirmClear(true); window.clearTimeout(clearTimer.current); clearTimer.current = window.setTimeout(() => setConfirmClear(false), 3000); } }} aria-label={confirmClear ? "Confirm clear everything except pinned items" : "Clear everything except pinned items"} title="Clear everything except pinned items">
           {confirmClear ? "Sure?" : "Clear"}
         </button>
       </div>
@@ -98,7 +104,7 @@ export function Clipboard() {
               ) : (
                 <span className="grow clip-text" style={{ textAlign: "left" }}>{it.text}</span>
               )}
-              {copied === it.id ? <span className="chip copy-pop" style={{ color: "var(--ok)" }}><Icon name="check" size={11} /> Copied</span> : <span className="faint" style={{ fontSize: 11 }}>{when(it.ts)}</span>}
+              {copied === it.id ? <span className="chip copy-pop" style={{ color: "var(--ok)" }}><Icon name="check" size={11} /> Copied</span> : <span className="faint" style={{ fontSize: 11 }}>{when(it.ts, s.use24h)}</span>}
               {it.pinned && <span className="clip-pin"><Icon name="pin" size={12} className="grad-icon" /></span>}
             </button>
             <div className="acts">

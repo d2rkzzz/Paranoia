@@ -28,11 +28,13 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [justAdded, setJustAdded] = useState<string[]>([]);
   const undoTimer = useRef(0);
+  const restoredTimer = useRef(0);
+  const msgTimer = useRef(0);
   const copyTimer = useRef(0);
   const addedTimer = useRef(0);
   const prevPaths = useRef<string[] | null>(null);
   const [undoClosing, setUndoClosing] = useState(false);
-  useEffect(() => () => { window.clearTimeout(undoTimer.current); window.clearTimeout(copyTimer.current); window.clearTimeout(addedTimer.current); }, []);
+  useEffect(() => () => { window.clearTimeout(undoTimer.current); window.clearTimeout(restoredTimer.current); window.clearTimeout(msgTimer.current); window.clearTimeout(copyTimer.current); window.clearTimeout(addedTimer.current); }, []);
   // Pulse to confirm: tiles that just landed (Add files picker or drop)
   // flash once. First render seeds the baseline so opening the Shelf
   // does not flash everything; undo-restored tiles keep their own settle.
@@ -69,12 +71,14 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
 
   const say = (m: string) => {
     setMsg(m);
-    setTimeout(() => setMsg(""), 2000);
+    window.clearTimeout(msgTimer.current);
+    msgTimer.current = window.setTimeout(() => setMsg(""), 2000);
   };
   // Remove/Clear land immediately; Undo reinserts at the old index,
   // animated, for 5 seconds. Paths re-added meanwhile are not duplicated.
   const armUndo = (u: { items: ShelfItem[]; index: number; label: string }) => {
     setUndo(u);
+    setUndoClosing(false);
     window.clearTimeout(undoTimer.current);
     undoTimer.current = window.setTimeout(() => { setUndoClosing(true); undoTimer.current = window.setTimeout(() => { setUndo(null); setUndoClosing(false); }, 190); }, 5000);
   };
@@ -91,13 +95,15 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
     const back = undo.items;
     setItems((l) => {
       const fresh = back.filter((x) => !l.some((y) => y.path === x.path));
-      const at = Math.min(undo.index, l.length);
+      const at = Math.min(Math.max(0, undo.index), l.length);
       return [...l.slice(0, at), ...fresh, ...l.slice(at)];
     });
     setRestored(back.map((x) => x.path));
     setUndo(null);
+    setUndoClosing(false);
     window.clearTimeout(undoTimer.current);
-    undoTimer.current = window.setTimeout(() => setRestored([]), 600);
+    window.clearTimeout(restoredTimer.current);
+    restoredTimer.current = window.setTimeout(() => setRestored([]), 600);
   };
   const copy = async (paths: string[]) => {
     try {
@@ -147,7 +153,8 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
             {shown.map((it) => {
               const m = meta[it.path];
               const gone = m?.exists === false;
-              const ext = it.name.includes(".") ? it.name.split(".").pop()!.slice(0, 4) : "";
+              const rawExt = it.name.includes(".") ? it.name.split(".").pop()!.slice(0, 4) : "";
+              const ext = /^lnk$/i.test(rawExt) ? "" : rawExt;
               return (
                 <div
                   key={it.path}

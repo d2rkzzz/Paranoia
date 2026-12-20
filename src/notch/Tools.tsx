@@ -13,9 +13,12 @@ export function Tools() {
   const [ocr, setOcr] = useState<string>(() => localStorage.getItem("last-ocr") ?? "");
   const [copied, setCopied] = useState(false);
   const [copyErr, setCopyErr] = useState(false);
+  const [ocrErr, setOcrErr] = useState(false);
   const { keys } = useHotkeys();
-  useNow(500);
+  useNow(500, f.endsAt !== null); // tick only while the timer runs
   useEvent<{ text: string; copied: boolean }>("ocr-result", ({ text }) => {
+    setOcrErr(false);
+    if (!text.trim()) return; // an empty capture must not erase the last result
     setOcr(text);
     localStorage.setItem("last-ocr", text);
   });
@@ -87,9 +90,10 @@ export function Tools() {
         <div className="faint" style={{ fontSize: 12, lineHeight: 1.5 }}>
           Drag a box around any text on screen. It is read offline by Windows and copied. <kbd>{keys.ocr || "Tray > Smart OCR"}</kbd>
         </div>
-        <button className="btn primary sm" onClick={() => void invoke("ocr_start").catch(() => setCopyErr(true))}>
+        <button className="btn primary sm" onClick={() => { setOcrErr(false); void invoke("ocr_start").catch(() => setOcrErr(true)); }}>
           <Icon name="scan" size={13} /> Capture text
         </button>
+        {ocrErr && <div className="faint" role="alert" style={{ fontSize: 12, color: "var(--bad)" }}>OCR could not start. Try again.</div>}
         {ocr && (
           <>
             <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 4, padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>

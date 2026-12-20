@@ -42,13 +42,10 @@ pub fn add_paths(app: &AppHandle, paths: &[std::path::PathBuf]) -> usize {
         if s.is_empty() || !known.insert(s.to_lowercase()) {
             continue;
         }
+        // Full name kept; the tile strips the extension once for display
+        // (stripping here too ate "My.App" from "My.App.lnk").
         let base = s.rsplit(['\\', '/']).next().unwrap_or(&s).to_string();
-        let name = base
-            .strip_suffix(".lnk")
-            .or_else(|| base.strip_suffix(".LNK"))
-            .unwrap_or(&base)
-            .to_string();
-        add.push(serde_json::json!({ "path": s, "name": if name.is_empty() { base } else { name }, "added": now }));
+        add.push(serde_json::json!({ "path": s, "name": base, "added": now }));
     }
     let added = add.len();
     if added > 0 {

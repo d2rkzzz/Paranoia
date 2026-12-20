@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { FOCUS0, focusAction, useCalendar, useFocus, type Focus, sanitizeFocus } from "../lib/data";
 import { fmtTime } from "../lib/hooks";
-import { kvGet, kvSet, pushNote, useSettings, type Todo } from "../lib/store";
+import { kvGet, kvSet, pushNote, updateTodos, useSettings, type Todo } from "../lib/store";
 import { checkForUpdate } from "../lib/update";
 import { prayerToday, resolvePlace } from "../lib/world";
 
@@ -19,15 +19,13 @@ export function flash(label: string, icon = "bell", snoozeTodoId?: string) {
 
 /** Push a to-do reminder 10 minutes out and re-arm it. */
 export async function snoozeTodo(id: string) {
-  const todos = await kvGet<Todo[]>("todos", []);
   const at = new Date(Date.now() + 10 * 60_000);
   const pad = (n: number) => String(n).padStart(2, "0");
-  const next = todos.map((t) =>
+  await updateTodos((todos) => todos.map((t) =>
     t.id === id
       ? { ...t, reminded: false, date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`, time: `${pad(at.getHours())}:${pad(at.getMinutes())}` }
       : t,
-  );
-  await kvSet("todos", next);
+  ));
   flash("Snoozed 10 minutes", "bell");
 }
 
@@ -52,29 +50,41 @@ export function Services() {
   const alerted = useRef(new Set<string>());
 
   // To-do reminders.
+  const checkingTodos = useRef(false);
   useEffect(() => {
     const check = async () => {
-      const todos = await kvGet<Todo[]>("todos", []);
-      const now = Date.now();
-      let changed = false;
-      const next = todos.map((t) => {
-        if (!t.remind || t.reminded || t.done || !t.date) return t;
-        const [y, m, d] = t.date.split("-").map(Number);
-        const [hh, mm] = (t.time ?? "09:00").split(":").map(Number);
-        const at = new Date(y, m - 1, d, hh, mm).getTime();
-        if (at > now) return t;
-        changed = true;
-        // Only alert for reminders that are due now, not ones missed long ago.
-        if (now - at < 6 * 3600_000) {
-          flash(`Reminder · ${t.text}`, "bell", t.id);
-          void pushNote("Reminder", t.text, "reminder");
-          void (async () => { try { let ok = await isPermissionGranted(); if (!ok) ok = (await requestPermission()) === "granted"; if (ok) sendNotification({ title: "Reminder", body: t.text }); } catch { /* flash + note still show */ } })();
-        } else {
-          void pushNote("Missed reminder", t.text, "reminder");
+      if (checkingTodos.current) return; // no overlapping reminder passes
+      checkingTodos.current = true;
+      try {
+        const now = Date.now();
+        const due: { t: Todo; missed: boolean }[] = [];
+        // Merge by id on the freshest list, serialized with panel edits.
+        await updateTodos((todos) => {
+          let changed = false;
+          const next = todos.map((t) => {
+            if (!t.remind || t.reminded || t.done || !t.date) return t;
+            const [y, m, d] = t.date.split("-").map(Number);
+            const [hh, mm] = (/^\d{2}:\d{2}$/.test(t.time ?? "") ? t.time! : "09:00").split(":").map(Number);
+            const at = new Date(y, m - 1, d, hh, mm).getTime();
+            if (!Number.isFinite(at) || at > now) return t;
+            changed = true;
+            due.push({ t, missed: now - at >= 6 * 3600_000 });
+            return { ...t, reminded: true };
+          });
+          return changed ? next : todos;
+        });
+        for (const { t, missed } of due) {
+          if (missed) {
+            void pushNote("Missed reminder", t.text, "reminder");
+          } else {
+            flash(`Reminder · ${t.text}`, "bell", t.id);
+            void pushNote("Reminder", t.text, "reminder");
+            void (async () => { try { let ok = await isPermissionGranted(); if (!ok) ok = (await requestPermission()) === "granted"; if (ok) sendNotification({ title: "Reminder", body: t.text }); } catch { /* flash + note still show */ } })();
+          }
         }
-        return { ...t, reminded: true };
-      });
-      if (changed) await kvSet("todos", next);
+      } catch { /* next pass retries */ } finally {
+        checkingTodos.current = false;
+      }
     };
     check();
     const id = setInterval(check, 15_000);
@@ -93,11 +103,15 @@ export function Services() {
         if (s.focusAlarm && Date.now() - (focus.endsAt ?? 0) < 2 * 60_000) {
           await pushNote("Focus session done", body, "focus");
           const sessions = sanitizeFocus(await kvGet<Focus>("focus", FOCUS0)).sessions;
-          await invoke("alarm_ring", {
-            info: { kind: "focus", title: "Focus session done", body: `${body} Session ${sessions} today.` },
-            pauseMusic: s.alarmPauseMusic,
-            fullscreen: s.alarmFullscreen,
-          });
+          try {
+            await invoke("alarm_ring", {
+              info: { kind: "focus", title: "Focus session done", body: `${body} Session ${sessions} today.` },
+              pauseMusic: s.alarmPauseMusic,
+              fullscreen: s.alarmFullscreen,
+            });
+          } catch {
+            await notify("Focus session done", body, "focus", "timer");
+          }
         } else {
           await notify("Focus session done", body, "focus", "timer");
         }
@@ -191,18 +205,23 @@ export function Services() {
   useEffect(() => {
     if (!s.autoUpdateCheck) return;
     let alive = true;
-    const t = setTimeout(async () => {
+    const check = async () => {
       const last = await kvGet<number>("lastUpdateCheck", 0);
       if (Date.now() - last < 24 * 3600_000) return;
-      await kvSet("lastUpdateCheck", Date.now());
       const r = await checkForUpdate();
-      if (!alive || r.state !== "update") return;
+      if (!alive) return;
+      // Only a successful check starts the 24h clock; an error retries
+      // on the next periodic pass instead of going quiet for a day.
+      if (r.state !== "error") await kvSet("lastUpdateCheck", Date.now());
+      if (r.state !== "update") return;
       const told = await kvGet<string>("notifiedUpdateVersion", "");
       if (told === r.version) return;
       await kvSet("notifiedUpdateVersion", r.version);
       void notify("Paranoia update available", `Version ${r.version} is out.`, "update", "spark", r.version);
-    }, 30_000);
-    return () => { alive = false; clearTimeout(t); };
+    };
+    const t = setTimeout(() => void check(), 30_000);
+    const id = setInterval(() => void check(), 6 * 3600_000);
+    return () => { alive = false; clearTimeout(t); clearInterval(id); };
   }, [s.autoUpdateCheck]);
 
   return null;

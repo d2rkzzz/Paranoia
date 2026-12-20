@@ -627,6 +627,22 @@ export function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 }
 
+/** Serialized read-modify-write for todos, merged by id by callers:
+ *  reminder checks, snooze and panel edits must not clobber each other
+ *  with whole-array writes computed from a stale list. */
+let todoQueue: Promise<unknown> = Promise.resolve();
+export function updateTodos(fn: (list: Todo[]) => Todo[]): Promise<Todo[]> {
+  const run = todoQueue.catch(() => {}).then(async () => {
+    const list = await kvGet<Todo[]>("todos", []);
+    const safe = Array.isArray(list) ? list : [];
+    const next = fn(safe);
+    if (next !== safe) await kvSet("todos", next);
+    return next;
+  });
+  todoQueue = run;
+  return run;
+}
+
 export async function pushNote(title: string, body: string, kind = "info") {
   const list = await kvGet<Note[]>("notifications", []);
   const next = [{ id: uid(), title, body, ts: Date.now(), kind }, ...list].slice(0, 200);

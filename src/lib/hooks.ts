@@ -8,15 +8,15 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 export const PanelOpen = createContext(true);
 export const usePanelOpen = () => useContext(PanelOpen);
 
-export function useNow(ms = 1000) {
+export function useNow(ms = 1000, enabled = true) {
   const [now, setNow] = useState(() => new Date());
   const open = usePanelOpen();
   useEffect(() => {
-    if (!open) return;
+    if (!open || !enabled) return;
     setNow(new Date());
     const t = setInterval(() => setNow(new Date()), ms);
     return () => clearInterval(t);
-  }, [ms, open]);
+  }, [ms, open, enabled]);
   return now;
 }
 

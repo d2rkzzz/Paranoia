@@ -24,7 +24,7 @@ const SECTIONS = [
   { id: "widgets", name: "Notch & widgets", icon: "home", color: "linear-gradient(180deg,#409cff,#0a64d8)", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", color: "linear-gradient(180deg,#ff6482,#e8324f)", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
   { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font" },
-  { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)", kw: "show hide reorder order move tabs home calendar to-do tools shelf clipboard sections" },
+  { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)", kw: "show hide visible hidden reorder order move tabs panel home calendar to-do tools shelf clipboard sections" },
   { id: "ask", name: "Ask & Translate", icon: "translate", color: "linear-gradient(180deg,#7d7aff,#4a3aff)", kw: "gemini api key model translate language math currency" },
   { id: "calendar", name: "Calendar", icon: "today", color: "linear-gradient(180deg,#ff6961,#d92b20)", kw: "google ical icloud iphone calendar link connect" },
   { id: "prayer", name: "Location & prayer", icon: "location", color: "linear-gradient(180deg,#30d158,#1d9e46)", kw: "location city my location calculation method asr prayer times" },
@@ -65,7 +65,7 @@ function Opt({ title, desc, children }: { title: string; desc?: React.ReactNode;
   const named = Children.map(children, (c) => {
     if (!isValidElement(c)) return c;
     const props = c.props as Record<string, unknown>;
-    if (c.type === Toggle && !props.label) return cloneElement(c, { label: title } as Partial<typeof props>);
+    if ((c.type === Toggle || c.type === NumInput) && !props.label) return cloneElement(c, { label: title } as Partial<typeof props>);
     if ((c.type === "select" || c.type === DropSelect || c.type === "input") && !props["aria-label"])
       return cloneElement(c, { "aria-label": title } as Partial<typeof props>);
     return c;
@@ -119,6 +119,37 @@ function Slider({
         {format(value)}
       </span>
     </Opt>
+  );
+}
+
+/** Number field that lets you type: local draft while editing, clamped
+ *  commit on blur/Enter. Clamping on every keystroke made clearing the
+ *  field snap back to the fallback, so values could not be retyped. */
+function NumInput({ value, min, max, step, width, label, onCommit }: {
+  value: number; min: number; max: number; step?: number; width: number; label?: string;
+  onCommit: (v: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    const n = Number(draft);
+    setDraft(null);
+    if (draft.trim() !== "" && Number.isFinite(n)) onCommit(Math.min(max, Math.max(min, n)));
+  };
+  return (
+    <input
+      className="field"
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      style={{ width }}
+      aria-label={label}
+      value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setDraft(null); }}
+    />
   );
 }
 
@@ -365,7 +396,7 @@ function Widgets() {
               ["weather", "Weather", "Needs a city in Location & prayer"],
               ["moon", "Moon", "Phase and how lit it is"],
               ["world", "World clock", "One of your world clock cities"],
-              ["logo", "Logo animation", "The purple and gold eyes look around, smile and close"],
+              ["logo", "Logo animation", "The purple and gold eyes look left and right"],
             ] as [IdleItemId, string, string][]
           ).map(([id, name, desc]) => {
             const on = s.idleRotation.items.includes(id);
@@ -374,19 +405,17 @@ function Widgets() {
               <Opt key={id} title={name} desc={desc}>
                 {on && (
                   <>
-                    <input
-                      className="field"
-                      type="number"
+                    <NumInput
                       min={2}
                       max={30}
-                      style={{ width: 64 }}
+                      width={64}
                       value={s.idleRotation.durations[id]}
-                      aria-label={`${name} seconds`}
-                      onChange={(e) =>
+                      label={`${name} seconds`}
+                      onCommit={(v) =>
                         patch({
                           idleRotation: {
                             ...s.idleRotation,
-                            durations: { ...s.idleRotation.durations, [id]: Math.min(30, Math.max(2, +e.target.value || 5)) },
+                            durations: { ...s.idleRotation.durations, [id]: v },
                           },
                         })
                       }
@@ -484,25 +513,29 @@ function Widgets() {
 
       <h2>Focus & water</h2>
       <Opt title="Focus length (minutes)">
-        <input className="field" type="number" min={1} max={180} style={{ width: 90 }} value={s.focusMinutes} onChange={(e) => patch({ focusMinutes: Math.min(180, Math.max(1, +e.target.value || 25)) })} />
+        <NumInput min={1} max={180} width={90} value={s.focusMinutes} onCommit={(v) => patch({ focusMinutes: v })} />
       </Opt>
       <Opt title="Break length (minutes)">
-        <input className="field" type="number" min={1} max={60} style={{ width: 90 }} value={s.breakMinutes} onChange={(e) => patch({ breakMinutes: Math.min(60, Math.max(1, +e.target.value || 5)) })} />
+        <NumInput min={1} max={60} width={90} value={s.breakMinutes} onCommit={(v) => patch({ breakMinutes: v })} />
       </Opt>
       <Opt title="Alarm when focus ends" desc="An alarm with a chime, like a phone alarm. Stop starts your break, +5 min keeps you focused a little longer.">
         <Toggle on={s.focusAlarm} onChange={(v) => patch({ focusAlarm: v })} />
       </Opt>
-      <Opt title="Fullscreen alarm" desc="On: the alarm fills the screen. Off: a small window at the top of the screen that still rings until you press Stop or +5 min.">
-        <Toggle on={s.alarmFullscreen} onChange={(v) => patch({ alarmFullscreen: v })} />
-      </Opt>
-      <Opt title="Pause music during the alarm" desc="The music starts again when you press Stop or +5 min.">
-        <Toggle on={s.alarmPauseMusic} onChange={(v) => patch({ alarmPauseMusic: v })} />
-      </Opt>
+      <Reveal open={s.focusAlarm}>
+        <>
+          <Opt title="Fullscreen alarm" desc="On: the alarm fills the screen. Off: a small window at the top of the screen that still rings until you press Stop or +5 min.">
+            <Toggle on={s.alarmFullscreen} onChange={(v) => patch({ alarmFullscreen: v })} />
+          </Opt>
+          <Opt title="Pause music during the alarm" desc="The music starts again when you press Stop or +5 min.">
+            <Toggle on={s.alarmPauseMusic} onChange={(v) => patch({ alarmPauseMusic: v })} />
+          </Opt>
+        </>
+      </Reveal>
       <Opt title="Daily water goal (glasses)">
-        <input className="field" type="number" min={1} max={30} style={{ width: 90 }} value={s.waterGoal} onChange={(e) => patch({ waterGoal: Math.min(30, Math.max(1, +e.target.value || 8)) })} />
+        <NumInput min={1} max={30} width={90} value={s.waterGoal} onCommit={(v) => patch({ waterGoal: v })} />
       </Opt>
       <Opt title="Glass size (ml)">
-        <input className="field" type="number" min={50} max={1000} step={50} style={{ width: 90 }} value={s.waterGlassMl} onChange={(e) => patch({ waterGlassMl: Math.min(1000, Math.max(50, +e.target.value || 250)) })} />
+        <NumInput min={50} max={1000} step={50} width={90} value={s.waterGlassMl} onCommit={(v) => patch({ waterGlassMl: v })} />
       </Opt>
     </>
   );
@@ -646,11 +679,20 @@ function hslToHex(h: number, s: number, l: number): string {
 function Appearance() {
   const [s, patch] = useSettings();
   const [fontErr, setFontErr] = useState("");
-  const [removedFont, setRemovedFont] = useState<{ id: string; name: string; dataUrl: string } | null>(null);
+  const [removedFont, setRemovedFont] = useState<{ id: string; name: string; dataUrl: string; wasActive: boolean } | null>(null);
   const fontFile = useRef<HTMLInputElement>(null);
+  const fontBusy = useRef(false);
   const addFont = async (file: File | undefined) => {
     setFontErr("");
-    if (!file) return;
+    if (!file || fontBusy.current) return;
+    fontBusy.current = true;
+    try {
+      await addFontInner(file);
+    } finally {
+      fontBusy.current = false;
+    }
+  };
+  const addFontInner = async (file: File) => {
     if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) return setFontErr("Pick a .ttf, .otf, .woff or .woff2 font file.");
     if (file.size > 3 * 1024 * 1024) return setFontErr("That font is over 3 MB. Pick a smaller file so settings stay light.");
     if (s.customFonts.length >= 6) return setFontErr("You already have 6 custom fonts. Remove one first.");
@@ -660,11 +702,14 @@ function Appearance() {
       r.onerror = () => reject(r.error);
       r.readAsDataURL(file);
     }).catch(() => "");
+    const ext = file.name.split(".").pop()!.toLowerCase();
+    const mime = ext === "woff2" ? "font/woff2" : ext === "woff" ? "font/woff" : ext === "otf" ? "font/otf" : "font/ttf";
     const entry = {
       id: uid(),
       name: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim() || "Custom font",
-      // FileReader gives octet-stream for fonts; normalise so the store guard accepts it.
-      dataUrl: dataUrl.replace(/^data:[^;]*/, "data:font/woff2"),
+      // FileReader gives octet-stream for fonts; normalise to the real
+      // type so the store guard accepts it and loaders get the right MIME.
+      dataUrl: dataUrl.replace(/^data:[^;]*/, `data:${mime}`),
     };
     if (!entry.dataUrl.startsWith("data:font/") || !(await registerCustomFont(entry))) {
       return setFontErr("That file could not be loaded as a font. Try another one.");
@@ -786,7 +831,7 @@ function Appearance() {
               title="Remove font"
               style={{ marginLeft: "auto", opacity: 0.7 }}
               onClick={() => {
-                setRemovedFont(f);
+                setRemovedFont({ ...f, wasActive: s.font === `custom:${f.id}` });
                 patch({
                   customFonts: s.customFonts.filter((x) => x.id !== f.id),
                   ...(s.font === `custom:${f.id}` ? { font: "segoe" } : {}),
@@ -814,7 +859,13 @@ function Appearance() {
       {removedFont && !s.customFonts.some((x) => x.id === removedFont.id) && (
         <div className="row" style={{ marginTop: 8 }}>
           <span className="faint">Font "{removedFont.name}" removed.</span>
-          <button className="btn sm" onClick={() => { patch({ customFonts: [...s.customFonts, removedFont] }); setRemovedFont(null); }}>Undo</button>
+          <button className="btn sm" disabled={s.customFonts.length >= 6} title={s.customFonts.length >= 6 ? "Remove a font first (6 max)" : undefined} onClick={async () => {
+            if (s.customFonts.length >= 6) { setFontErr("You already have 6 custom fonts. Remove one first."); return; }
+            const { wasActive, ...font } = removedFont;
+            if (!(await registerCustomFont(font))) { setFontErr("That font could not be loaded again."); return; }
+            patch({ customFonts: [...s.customFonts, font], ...(wasActive ? { font: `custom:${font.id}` } : {}) });
+            setRemovedFont(null);
+          }}>Undo</button>
         </div>
       )}
       <p className="faint" style={{ fontSize: 12, margin: "8px 0 0" }}>
@@ -858,6 +909,7 @@ function Sections() {
               </button>
               <Toggle
                 on={on}
+                label={`Show ${name}`}
                 disabled={last}
                 onChange={(v) => {
                   if (!v && visible <= 1) return;
@@ -1018,9 +1070,14 @@ function Prayer() {
   const [day, setDay] = useState<PrayerDay | null>(null);
   const [locBusy, setLocBusy] = useState(false);
 
+  const searchSeq = useRef(0);
   useEffect(() => {
+    const my = ++searchSeq.current;
+    if (q.trim().length < 2) { setRes([]); return; }
     const t = setTimeout(() => {
-      searchPlaces(q).then(setRes).catch(() => setRes([]));
+      searchPlaces(q)
+        .then((r) => { if (searchSeq.current === my) { setRes(r); setErr(""); } })
+        .catch(() => { if (searchSeq.current === my) { setRes([]); setErr("City search failed. Check your connection and try again."); } });
     }, 300);
     return () => clearTimeout(t);
   }, [q]);
@@ -1034,11 +1091,12 @@ function Prayer() {
     if (s.useMyLocation) {
       try { p = JSON.parse(localStorage.getItem("c:myloc") ?? "null")?.v ?? null; } catch { p = null; }
     }
-    if (!p || typeof p.lat !== "number" || typeof p.lon !== "number") return setDay(null);
+    if (!p || typeof p.lat !== "number" || typeof p.lon !== "number") { setDay(null); return; }
     let live = true;
+    setErr("");
     prayerToday(p, s.prayerMethod, s.prayerSchool)
-      .then((d) => live && setDay(d))
-      .catch((e) => live && setErr(String(e.message ?? e)));
+      .then((d) => { if (live) { setDay(d); setErr(""); } })
+      .catch((e) => { if (live) { setDay(null); setErr(String(e.message ?? e)); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placeKey, s.useMyLocation, s.prayerMethod, s.prayerSchool]);
@@ -1198,6 +1256,9 @@ function Shortcuts() {
   const { keys, defaults, refresh } = useHotkeys();
   const [capturing, setCapturing] = useState<string | null>(null);
   const [dupMsg, setDupMsg] = useState("");
+  const [applying, setApplying] = useState(false);
+  const applyingRef = useRef(false);
+  const setBusy = (v: boolean) => { applyingRef.current = v; setApplying(v); };
 
   useEffect(() => {
     if (!capturing) return;
@@ -1230,7 +1291,7 @@ function Shortcuts() {
       parts.push(key);
       const combo = parts.join("+");
       const norm = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
-      if (["Ctrl+N", "Ctrl+Z", "Ctrl+Y", "Ctrl+Tab"].includes(combo)) {
+      if (["Ctrl+N", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+Shift+Y", "Ctrl+Tab", "Ctrl+R", "F5"].includes(combo)) {
         setDupMsg(`${combo} is used inside Paranoia. Pick a different combination.`);
         setCapturing(null);
         return;
@@ -1243,10 +1304,12 @@ function Shortcuts() {
         setCapturing(null);
         return;
       }
+      if (applyingRef.current) return;
       setDupMsg("");
       const prev = { ...SHORTCUT_DEFAULTS, ...s.shortcuts };
       const shortcuts = { ...prev, [action]: combo };
       setCapturing(null);
+      setBusy(true);
       // Register first, save only what Windows actually accepted: saving
       // first left a combo in settings that another app owns, so every
       // restart silently fell back to a different key.
@@ -1261,7 +1324,8 @@ function Shortcuts() {
             void invoke<[string, string][]>("set_shortcuts", { shortcuts: prev }).then(refresh).catch(() => {});
           }
         })
-        .catch(() => setDupMsg("Could not register that shortcut. Nothing was saved. Try a different combination."));
+        .catch(() => setDupMsg("Could not register that shortcut. Nothing was saved. Try a different combination."))
+        .finally(() => setBusy(false));
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -1271,9 +1335,25 @@ function Shortcuts() {
 
   const [prevShortcuts, setPrevShortcuts] = useState<Record<string, string> | null>(null);
   const applyShortcuts = (shortcuts: Record<string, string>, undo: Record<string, string> | null) => {
+    if (applyingRef.current) return;
+    setBusy(true);
+    const prev = { ...SHORTCUT_DEFAULTS, ...s.shortcuts };
+    const norm = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
     void invoke<[string, string][]>("set_shortcuts", { shortcuts })
-      .then((active) => { patch({ shortcuts }); refresh(active); setPrevShortcuts(undo); })
-      .catch(() => setDupMsg("Could not register those shortcuts. Nothing was saved."));
+      .then((active) => {
+        // Verify every combo actually registered (reset included): a
+        // fallback means another app owns one, so save nothing and roll back.
+        const ok = SHORTCUT_ACTIONS.every(([a]) => norm(active.find(([x]) => x === a)?.[1] ?? "") === norm(shortcuts[a] ?? ""));
+        if (!ok) {
+          setDupMsg("Some shortcuts could not be registered (another app probably owns one), so nothing was saved.");
+          return invoke<[string, string][]>("set_shortcuts", { shortcuts: prev }).then(refresh).catch(() => {});
+        }
+        patch({ shortcuts });
+        refresh(active);
+        setPrevShortcuts(undo);
+      })
+      .catch(() => setDupMsg("Could not register those shortcuts. Nothing was saved."))
+      .finally(() => setBusy(false));
   };
   const reset = () => {
     setCapturing(null);
@@ -1314,7 +1394,7 @@ function Shortcuts() {
               <div key={action} className="item">
                 <span className="grow">{label}</span>
                 <kbd>{capturing === action ? "Press keys…" : s.shortcuts[action] ?? SHORTCUT_DEFAULTS[action]}</kbd>
-                <button className="btn sm ghost" onClick={() => setCapturing(capturing === action ? null : action)}>
+                <button className="btn sm ghost" disabled={applying} onClick={() => setCapturing(capturing === action ? null : action)}>
                   {capturing === action ? "Cancel" : "Edit"}
                 </button>
               </div>
@@ -1329,12 +1409,12 @@ function Shortcuts() {
       )}
       {dupMsg && <div className="error" style={{ marginTop: 8 }}>{dupMsg}</div>}
       <div className="row" style={{ marginTop: 14 }}>
-        <button className="btn" onClick={reset}>
+        <button className="btn" disabled={applying} onClick={reset}>
           Reset to defaults
         </button>
         <span className="faint">Defaults use Ctrl+Alt plus a letter (Space for Ask, Shift+M for output mute).</span>
         {prevShortcuts && (
-          <button className="btn" onClick={() => applyShortcuts(prevShortcuts, null)}>Undo reset</button>
+          <button className="btn" disabled={applying} onClick={() => applyShortcuts(prevShortcuts, null)}>Undo reset</button>
         )}
       </div>
       <h2>Fixed shortcuts</h2>

@@ -138,7 +138,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
       <Icon name={ov.icon ?? "bell"} size={16} className="grad-icon" />
       <span className="ov-text ellipsis">{ov.label}</span>
       {ov.snoozeTodoId && (
-        <button className="ov-snooze" onClick={() => void snoozeTodo(ov.snoozeTodoId!)}>
+        <button className="ov-snooze" onClick={() => { void snoozeTodo(ov.snoozeTodoId!); onDismiss(); }}>
           Snooze 10m
         </button>
       )}
@@ -256,6 +256,16 @@ function useIdleData(s: Settings, active: boolean): IdleData {
   const wantWeather = active && s.idleRotation.items.includes("weather");
   const wantPrayer = active && s.idleRotation.items.includes("prayer");
   const placeKey = `${s.useMyLocation}:${s.place?.lat ?? ""},${s.place?.lon ?? ""}`;
+  const idleKey = `${placeKey}:${s.tempUnit}:${s.prayerMethod}:${s.prayerSchool}`;
+  const idleKeyRef = useRef(idleKey);
+  useEffect(() => {
+    // A new place/method/unit must not keep showing the old place's
+    // weather or prayer while (or if) the refresh fails.
+    if (idleKeyRef.current !== idleKey) {
+      idleKeyRef.current = idleKey;
+      setData({ weather: null, weatherAt: 0, prayer: null });
+    }
+  }, [idleKey]);
   useEffect(() => {
     if (!wantWeather && !wantPrayer) return;
     let alive = true;
@@ -271,7 +281,7 @@ function useIdleData(s: Settings, active: boolean): IdleData {
       if (alive) setData((d) => ({
         weather: w ?? (Date.now() - d.weatherAt < 45 * 60_000 ? d.weather : null),
         weatherAt: w ? Date.now() : d.weatherAt,
-        prayer: pr ?? d.prayer,
+        prayer: pr ?? (d.prayer && d.prayer.at.getTime() > Date.now() ? d.prayer : null),
       }));
     };
     void load();
@@ -385,23 +395,54 @@ export function Notch() {
     const img = new Image();
     img.onload = () => {
       if (!alive) return;
-      const c = document.createElement("canvas");
-      c.width = 96; c.height = 96;
-      const g = c.getContext("2d");
-      if (!g) return;
-      g.filter = "blur(6px) saturate(1.3)";
-      g.drawImage(img, -8, -8, 112, 112);
-      setDynImg(c.toDataURL("image/jpeg", 0.8));
+      try {
+        const c = document.createElement("canvas");
+        c.width = 96; c.height = 96;
+        const g = c.getContext("2d");
+        if (!g) { setDynImg(""); return; }
+        g.filter = "blur(6px) saturate(1.3)";
+        g.drawImage(img, -8, -8, 112, 112);
+        setDynImg(c.toDataURL("image/jpeg", 0.8));
+      } catch {
+        if (alive) setDynImg("");
+      }
     };
+    img.onerror = () => { if (alive) setDynImg(""); };
     img.src = cover;
     return () => { alive = false; };
   }, [dynOn, cover]);
 
-  const showOv = (o: Omit<Ov, "at">, ms = 1700) => {
-    setOv({ ...o, at: Date.now() });
+  // Actionable overlays (update download, snooze) must not be wiped by a
+  // volume/caps flash, and queue behind each other instead of replacing.
+  const ovRef = useRef<Ov | null>(null);
+  const ovQueue = useRef<{ o: Omit<Ov, "at">; ms: number }[]>([]);
+  const ovHeld = useRef(false);
+  const actionable = (o: { snoozeTodoId?: string; updateVersion?: string }) => !!(o.snoozeTodoId || o.updateVersion);
+  const showOvNow = (o: Omit<Ov, "at">, ms: number) => {
+    const next = { ...o, at: Date.now() };
+    ovRef.current = next;
+    ovHeld.current = false;
+    setOv(next);
     window.clearTimeout(ovTimer.current);
-    ovTimer.current = window.setTimeout(() => setOv(null), ms);
+    ovTimer.current = window.setTimeout(advanceOv, ms);
   };
+  const advanceOv = () => {
+    const q = ovQueue.current.shift();
+    if (q) showOvNow(q.o, q.ms);
+    else { ovRef.current = null; setOv(null); }
+  };
+  const showOv = (o: Omit<Ov, "at">, ms = 1700) => {
+    const cur = ovRef.current;
+    if (cur && actionable(cur)) {
+      if (!actionable(o)) return; // suppress flashes over an actionable pill
+      if (o.updateVersion && cur.updateVersion === o.updateVersion) return; // duplicate
+      ovQueue.current.push({ o, ms });
+      return;
+    }
+    showOvNow(o, ms);
+  };
+  const dismissOv = () => { window.clearTimeout(ovTimer.current); advanceOv(); };
+  const holdOv = () => { ovHeld.current = true; window.clearTimeout(ovTimer.current); };
 
   useEvent<Omit<Ov, "at">>("overlay", (o) => {
     const k = o.kind as keyof typeof s.overlays;
@@ -424,13 +465,16 @@ export function Notch() {
   const cycleTab = (dir: 1 | -1) => {
     if (visibleTabs.length < 2) return;
     const i = visibleTabs.findIndex((t) => t.id === tab);
-    setTab(visibleTabs[(i + dir + visibleTabs.length) % visibleTabs.length].id);
+    // Current section may be hidden (opened explicitly): backward lands
+    // on the last visible tab, not the second-last.
+    const next = i < 0 ? (dir > 0 ? 0 : visibleTabs.length - 1) : (i + dir + visibleTabs.length) % visibleTabs.length;
+    setTab(visibleTabs[next].id);
   };
   useEffect(() => {
     if (!open) return;
     const f = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (el.closest("input, textarea, select, [contenteditable]")) return;
+      if (el.closest("input, textarea, select, [contenteditable], [role='slider']")) return;
       if (e.key === "Escape") { setOpen(false); void invoke("notch_collapse").catch(() => {}); }
       else if (e.key === "ArrowRight") cycleTab(1);
       else if (e.key === "ArrowLeft") cycleTab(-1);
@@ -489,12 +533,14 @@ export function Notch() {
         // and doubles as a fallback if `enter` was somehow missed.
         setDragging(true);
         setDragOver(true);
+        setShelfPage("shelf");
         setTab("shelf");
       } else if (p.type === "leave") {
         setDragOver(false);
         setDragging(false);
       } else if (p.type === "drop") {
         setDragOver(false);
+        setShelfPage("shelf");
         setTab("shelf");
         try {
           const paths = (p.paths ?? []).map((x) => x.trim()).filter(Boolean);
@@ -511,10 +557,10 @@ export function Notch() {
             const key = path.toLowerCase();
             if (known.has(key)) continue;
             known.add(key);
-            // Keep the .lnk path itself (it opens the app); only the
-            // display name drops the extension, like Explorer does.
+            // Keep the full name; Shelf displayName strips the extension
+            // once (stripping here too ate "My.App" from "My.App.lnk").
             const base = path.split(/[\\/]/).pop() ?? path;
-            add.push({ path, name: base.replace(/\.lnk$/i, "") || base, added: Date.now() });
+            add.push({ path, name: base, added: Date.now() });
           }
           if (add.length) await kvSet("shelf", [...add, ...list]);
           // Panel stays open on the Shelf either way, so a duplicate drop
@@ -542,8 +588,9 @@ export function Notch() {
   // broadcasts kv-changed; JS onDragDropEvent above is the fallback.
   useEvent<{ over: boolean; added: number | null }>("shelf-drag", (p) => {
     setDragOver(p.over);
-    if (p.over) setTab("shelf");
+    if (p.over) { setShelfPage("shelf"); setTab("shelf"); }
     if (p.added != null) {
+      setShelfPage("shelf");
       setTab("shelf");
       flash(p.added ? `Added ${p.added} to the Shelf` : "Already on the Shelf", "shelf");
     }
@@ -551,9 +598,12 @@ export function Notch() {
 
   // Keep the panel open while typing; close it when the window loses focus.
   useEffect(() => {
-    const isField = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, select");
+    const isField = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, select, [contenteditable]");
     const fin = (e: FocusEvent) => isField(e.target) && invoke("notch_set_pinned", { pinned: true });
-    const fout = (e: FocusEvent) => isField(e.target) && invoke("notch_set_pinned", { pinned: false });
+    const fout = (e: FocusEvent) => {
+      // Moving between fields keeps the pin; only leaving fields unpins.
+      if (isField(e.target) && !isField(e.relatedTarget)) invoke("notch_set_pinned", { pinned: false });
+    };
     document.addEventListener("focusin", fin);
     document.addEventListener("focusout", fout);
     const un = getCurrentWindow().onFocusChanged(({ payload }) => {
@@ -562,6 +612,7 @@ export function Notch() {
     return () => {
       document.removeEventListener("focusin", fin);
       document.removeEventListener("focusout", fout);
+      void invoke("notch_set_pinned", { pinned: false }).catch(() => {});
       un.then((f) => f());
     };
   }, []);
@@ -680,7 +731,7 @@ export function Notch() {
       >
         {s.spotlight && !s.reduceGpu && <span className="spot-wash" aria-hidden="true" />}
         {s.spotlight && !s.reduceGpu && <span className="spot-ring" aria-hidden="true" />}
-        <div className="pill" aria-hidden={open}>
+        <div className="pill" aria-hidden={open} inert={open}>
           <div className="pill-row">
           {mini ? (
             media.has && cover && s.coverStyle !== "off" ? (
@@ -696,7 +747,7 @@ export function Notch() {
               <span className={`mini-dot ${media.has ? "pulse" : ""}`} />
             )
           ) : ov ? (
-            <OverlayView ov={ov} onDismiss={() => { window.clearTimeout(ovTimer.current); setOv(null); }} onHold={() => window.clearTimeout(ovTimer.current)} />
+            <OverlayView ov={ov} onDismiss={dismissOv} onHold={holdOv} />
           ) : media.has ? (
             <>
               {s.coverStyle !== "off" && (cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <div className="pill-cover" />)}
@@ -778,6 +829,8 @@ export function Notch() {
 
         <div
           className="panel"
+          aria-hidden={!open}
+          inert={!open}
           onWheel={(e) => {
             if (!open || Math.abs(e.deltaY) < 24) return;
             // Let scrollable content scroll; switch pages elsewhere.
@@ -808,7 +861,7 @@ export function Notch() {
                 e.stopPropagation();
                 const dir = e.key === "ArrowRight" ? 1 : -1;
                 const i = visibleTabs.findIndex((x) => x.id === shownTab);
-                const next = visibleTabs[(i + dir + visibleTabs.length) % visibleTabs.length];
+                const next = visibleTabs[i < 0 ? (dir > 0 ? 0 : visibleTabs.length - 1) : (i + dir + visibleTabs.length) % visibleTabs.length];
                 if (next) {
                   setTab(next.id);
                   tabBtnRefs.current.get(next.id)?.focus();
