@@ -102,6 +102,7 @@ fn fail(app: &AppHandle, label: &str) {
     if let Some(w) = app.get_webview_window("ocr") {
         let _ = w.hide();
     }
+    crate::notch::open_panel(app, "tools");
     let _ = app.emit_to(
         "notch",
         "overlay",
@@ -113,8 +114,10 @@ fn fail(app: &AppHandle, label: &str) {
 pub fn begin(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
-        // Let the notch collapse first so it is not in the way of the snapshot.
-        thread::sleep(std::time::Duration::from_millis(120));
+        // Collapse the open panel and let the close animation finish so
+        // Paranoia itself is not frozen into the snapshot.
+        crate::notch::collapse(&app);
+        thread::sleep(std::time::Duration::from_millis(1200));
         let Some(cap) = capture_monitor_at_cursor() else {
             fail(&app, "OCR could not capture the screen");
             return;
@@ -167,6 +170,7 @@ pub fn ocr_cancel(app: AppHandle, state: State<'_, OcrState>) {
     if let Some(w) = app.get_webview_window("ocr") {
         let _ = w.hide();
     }
+    crate::notch::open_panel(&app, "tools");
 }
 
 #[tauri::command]
@@ -261,6 +265,7 @@ pub async fn ocr_recognize(app: AppHandle, x: f64, y: f64, w: f64, h: f64, lang:
             }
         }
     }
+    crate::notch::open_panel(&app, "tools");
     let _ = app.emit("ocr-result", serde_json::json!({ "text": text.clone(), "copied": copied }));
     Ok(text)
 }
