@@ -114,7 +114,7 @@ fn fail(app: &AppHandle, label: &str) {
 pub fn begin(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
-        // Collapse the open panel and let the close animation finish so
+        // Collapse the open panel first and let the close animation finish so
         // Paranoia itself is not frozen into the snapshot.
         crate::notch::collapse(&app);
         thread::sleep(std::time::Duration::from_millis(1200));
