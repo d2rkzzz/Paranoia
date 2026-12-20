@@ -24,14 +24,20 @@ export function Calendar() {
   const now = useMinuteClock(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
+  const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [remind, setRemind] = useState(false);
   const [newId, setNewId] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ items: { todo: Todo; index: number }[]; label: string } | null>(null);
+  const [undoClosing, setUndoClosing] = useState(false);
+  const [clearArm, setClearArm] = useState<"day" | "all" | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const newTimer = useRef(0);
+  const undoTimer = useRef(0);
   useEffect(() => { if (adding) titleRef.current?.focus(); }, [adding]);
-  useEffect(() => () => window.clearTimeout(newTimer.current), []);
+  useEffect(() => () => { window.clearTimeout(newTimer.current); window.clearTimeout(undoTimer.current); }, []);
   const [month, setMonth] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -99,19 +105,75 @@ export function Calendar() {
     g.list.push(it);
   }
 
-  const add = () => {
-    const text = title.trim();
-    if (!text) return;
-    const todo: Todo = { id: uid(), text, done: false, date: sel, time: time || undefined, remind, reminded: false, created: Date.now() };
-    void updateTodos((l) => [todo, ...l]);
-    setNewId(todo.id);
-    window.clearTimeout(newTimer.current);
-    newTimer.current = window.setTimeout(() => setNewId((x) => (x === todo.id ? null : x)), 900);
-    setTitle("");
-    setTime("");
-    setRemind(false);
-    setAdding(false);
+  const closeForm = () => { setAdding(false); setEditId(null); setTitle(""); setDate(""); setTime(""); setRemind(false); };
+  const openAdd = (day: string) => { setSel(day); setEditId(null); setTitle(""); setDate(day); setTime(""); setRemind(false); setAdding(true); };
+  const openEdit = (t: Todo) => {
+    setEditId(t.id); setTitle(t.text); setDate(t.date ?? sel); setTime(t.time ?? ""); setRemind(!!t.remind); setAdding(true);
   };
+  const flash = (id: string) => {
+    setNewId(id);
+    window.clearTimeout(newTimer.current);
+    newTimer.current = window.setTimeout(() => setNewId((x) => (x === id ? null : x)), 900);
+  };
+  const save = () => {
+    const text = title.trim();
+    const day = date || sel;
+    if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    if (editId) {
+      void updateTodos((l) => l.map((x) => (x.id === editId ? { ...x, text, date: day, time: time || undefined, remind, reminded: false } : x)));
+      flash(editId);
+    } else {
+      const todo: Todo = { id: uid(), text, done: false, date: day, time: time || undefined, remind, reminded: false, created: Date.now() };
+      void updateTodos((l) => [todo, ...l]);
+      flash(todo.id);
+    }
+    const d = new Date(day + "T12:00");
+    setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+    setSel(day);
+    closeForm();
+  };
+  const armUndo = (items: { todo: Todo; index: number }[], label: string) => {
+    setUndo({ items, label });
+    setUndoClosing(false);
+    window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => { setUndoClosing(true); undoTimer.current = window.setTimeout(() => { setUndo(null); setUndoClosing(false); }, 190); }, 5000);
+  };
+  const removeItems = (ids: Set<string>, label: string) => {
+    const items = todos.map((todo, index) => ({ todo, index })).filter((x) => ids.has(x.todo.id));
+    if (!items.length) return;
+    void updateTodos((l) => l.filter((x) => !ids.has(x.id)));
+    if (editId && ids.has(editId)) closeForm();
+    armUndo(items, label);
+  };
+  const undoRemove = () => {
+    if (!undo) return;
+    const items = [...undo.items].sort((a, b) => a.index - b.index);
+    void updateTodos((l) => {
+      const next = [...l];
+      for (const { todo, index } of items) {
+        if (!next.some((x) => x.id === todo.id)) next.splice(Math.min(index, next.length), 0, todo);
+      }
+      return next;
+    });
+    setUndo(null);
+    setUndoClosing(false);
+    window.clearTimeout(undoTimer.current);
+    if (items[0]) flash(items[0].todo.id);
+  };
+  const dayTodos = todos.filter((t) => t.date === sel);
+  const datedTodos = todos.filter((t) => t.date);
+  const clear = (scope: "day" | "all") => {
+    if (clearArm !== scope) { setClearArm(scope); return; }
+    setClearArm(null);
+    const list = scope === "day" ? dayTodos : datedTodos;
+    removeItems(new Set(list.map((t) => t.id)), scope === "day" ? `Cleared ${list.length} from this day` : `Cleared ${list.length} calendar items`);
+  };
+  const rowActs = (t: Todo | undefined) => t ? (
+    <div className="acts cal-acts">
+      <button className="icon-btn" aria-label={`Edit ${t.text}`} title="Edit" onClick={() => openEdit(t)}><Icon name="pencil" size={13} /></button>
+      <button className="icon-btn" aria-label={`Delete ${t.text}`} title="Delete" onClick={() => removeItems(new Set([t.id]), "Deleted")}><Icon name="trash" size={13} /></button>
+    </div>
+  ) : null;
 
   return (
     <div className="two" style={{ gridTemplateColumns: "250px 1fr" }}>
@@ -135,7 +197,7 @@ export function Calendar() {
             const label = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })
               + (k === todayKey ? ", today" : "") + (eventDays.has(k) ? ", has events" : "") + (todoDays.has(k) ? ", has to-dos" : "");
             return (
-              <button key={k} className={cls} aria-label={label} aria-pressed={k === sel} aria-current={k === todayKey ? "date" : undefined} onClick={() => setSel(k)} onDoubleClick={() => { setSel(k); setAdding(true); }}>
+              <button key={k} className={cls} aria-label={label} aria-pressed={k === sel} aria-current={k === todayKey ? "date" : undefined} onClick={() => setSel(k)} onDoubleClick={() => openAdd(k)}>
                 {d.getDate()}
                 <span className="dots">
                   {todoDays.has(k) && <i />}
@@ -169,8 +231,18 @@ export function Calendar() {
             </span>
             {loading && <span className="faint" role="status" style={{ fontSize: 11 }}>Syncing…</span>}
             {s.icalUrls.length > 0 && <button className="btn sm ghost" onClick={refresh}>Refresh</button>}
-            <button className={`btn sm cal-add-btn ${adding ? "on" : ""}`} aria-pressed={adding} onClick={() => setAdding(!adding)}>
-              <Icon name="plus" size={13} /> Add
+            {dayTodos.length > 0 && (
+              <button className="btn sm ghost" onClick={() => clear("day")} onBlur={() => setClearArm(null)} title="Delete this day's items">
+                {clearArm === "day" ? "Sure?" : "Clear day"}
+              </button>
+            )}
+            {datedTodos.length > dayTodos.length && (
+              <button className="btn sm ghost" onClick={() => clear("all")} onBlur={() => setClearArm(null)} title="Delete every dated calendar item">
+                {clearArm === "all" ? "Sure?" : "Clear all"}
+              </button>
+            )}
+            <button className={`btn sm cal-add-btn ${adding ? "on" : ""}`} aria-pressed={adding} onClick={() => (adding ? closeForm() : openAdd(sel))}>
+              <Icon name="plus" size={13} /> {editId ? "Edit" : "Add"}
             </button>
           </div>
           {adding && (
@@ -179,19 +251,25 @@ export function Calendar() {
                 ref={titleRef}
                 className="field grow"
                 aria-label="Event or to-do title"
-                placeholder={`Add to ${sel === todayKey ? "today" : selDate.toLocaleDateString("en-US", { month: "short", day: "numeric" })}…`}
+                placeholder={editId ? "Edit title…" : `Add to ${sel === todayKey ? "today" : selDate.toLocaleDateString("en-US", { month: "short", day: "numeric" })}…`}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") add();
-                  if (e.key === "Escape") setAdding(false);
+                  if (e.key === "Enter") save();
+                  if (e.key === "Escape") closeForm();
                 }}
               />
+              <input className="field" type="date" value={date || sel} onChange={(e) => setDate(e.target.value)} style={{ width: 128 }} title="Date" aria-label="Date" />
               <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} style={{ width: 92 }} title="Time (optional)" aria-label="Time (optional)" />
               <button className={`icon-btn ${remind ? "on" : ""}`} onClick={() => setRemind(!remind)} aria-pressed={remind} aria-label="Remind me" title={remind ? "Reminder on" : "Remind me"}>
                 <Icon name="bell" size={15} />
               </button>
-              <button className="btn sm primary" onClick={add} disabled={!title.trim()}>Save</button>
+              {editId && (
+                <button className="icon-btn" aria-label="Delete item" title="Delete" onClick={() => removeItems(new Set([editId]), "Deleted")}>
+                  <Icon name="trash" size={14} />
+                </button>
+              )}
+              <button className="btn sm primary" onClick={save} disabled={!title.trim()}>Save</button>
             </div>
           )}
           {!s.icalUrls.length && (
@@ -214,6 +292,7 @@ export function Calendar() {
                     {it.source ? ` · ${it.source}` : ""}
                   </div>
                 </div>
+                {it.kind === "todo" && rowActs(todos.find((t) => t.id === it.id))}
               </div>
             ))}
           </div>
@@ -225,7 +304,7 @@ export function Calendar() {
             <div key={g.day} className="col" style={{ gap: 4 }}>
               <div className="faint" style={{ fontSize: 11, fontWeight: 600 }}>{g.label}</div>
               {g.list.map((it) => (
-                <div key={it.id} className="item">
+                <div key={it.id} className={`item${newId === it.id ? " cal-new" : ""}`}>
                   <span style={{ width: 3, alignSelf: "stretch", borderRadius: 3, background: it.kind === "event" ? "var(--accent2)" : "var(--accent)" }} />
                   <div className="grow">
                     <div className={`ellipsis ${it.done ? "done-text" : ""}`}>{it.title}</div>
@@ -234,6 +313,7 @@ export function Calendar() {
                       {it.source ? ` · ${it.source}` : it.kind === "todo" ? " · To-do" : ""}
                     </div>
                   </div>
+                  {it.kind === "todo" && rowActs(todos.find((t) => t.id === it.id))}
                 </div>
               ))}
             </div>
@@ -268,6 +348,12 @@ export function Calendar() {
           </div>
         </div>
       </div>
+      {undo && (
+        <div className={`undo-toast${undoClosing ? " is-closing" : ""}`} role="status">
+          <span className="ellipsis">{undo.label}</span>
+          <button onClick={undoRemove}>Undo</button>
+        </div>
+      )}
     </div>
   );
 }

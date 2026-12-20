@@ -1033,11 +1033,14 @@ html[data-reduce-gpu="1"] .island.s-glass::after { display: none; }
 .cal-add-btn svg { transition: transform 0.28s var(--ease-pop); }
 .cal-add-btn:hover svg { transform: scale(1.15) rotate(90deg); }
 .cal-add-btn.on svg { transform: rotate(45deg); }
-.cal-add-form { display: flex; gap: 6px; align-items: center; transition: opacity 0.24s var(--ease), transform 0.32s var(--ease-spring); }
+.cal-add-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; transition: opacity 0.24s var(--ease), transform 0.32s var(--ease-spring); }
+.cal-add-form input[type="date"], .cal-add-form input[type="time"] { color-scheme: dark; }
+.cal-acts { opacity: 0; transition: opacity 0.18s var(--ease); }
+.item:hover .cal-acts, .item:focus-within .cal-acts { opacity: 1; }
 @starting-style { .cal-add-form { opacity: 0; transform: translateY(-6px); } }
 .cal-add-form .field { min-width: 0; }
 .item.cal-new { animation: todo-new 0.55s var(--ease-spring); }
-html[data-reduce-gpu="1"] .cal-add-form { transition: none; }
+html[data-reduce-gpu="1"] .cal-add-form, html[data-reduce-gpu="1"] .cal-acts { transition: none; }
 html[data-reduce-gpu="1"] .item.cal-new { animation: none; }
 
 /* To-do tab: header, counter side, paged card list. */
