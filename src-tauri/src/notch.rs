@@ -682,17 +682,11 @@ pub fn notch_set_hide_fullscreen(state: State<'_, NotchState>, value: bool) {
     }
 }
 
-pub fn collapse(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("notch") else { return };
-    let state = app.state::<NotchState>();
-    if let Ok(mut st) = state.0.lock() {
-        set_expanded(app, &win, &mut st, false);
-    }
-}
-
 #[tauri::command]
-pub fn notch_collapse(app: AppHandle, _state: State<'_, NotchState>) {
-    collapse(&app);
+pub fn notch_collapse(app: AppHandle, state: State<'_, NotchState>) {
+    if let (Some(win), Ok(mut st)) = (app.get_webview_window("notch"), state.0.lock()) {
+        set_expanded(&app, &win, &mut st, false);
+    }
 }
 
 /// Open the panel from a hotkey or the tray, optionally on a given tab.

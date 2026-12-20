@@ -116,7 +116,7 @@ pub fn begin(app: &AppHandle) {
     thread::spawn(move || {
         // Collapse the open panel first and let the close animation finish so
         // Paranoia itself is not frozen into the snapshot.
-        crate::notch::collapse(&app);
+        let _ = app.emit_to("notch", "ocr-collapse", ());
         thread::sleep(std::time::Duration::from_millis(1200));
         let Some(cap) = capture_monitor_at_cursor() else {
             fail(&app, "OCR could not capture the screen");

@@ -359,6 +359,7 @@ export function Notch() {
     showOv(o, o.kind === "bluetooth" ? 4200 : 1700);
   });
   useEvent<boolean>("notch-expanded", (v) => setOpen(v));
+  useEvent("ocr-collapse", () => { setOpen(false); void invoke("notch_collapse").catch(() => {}); });
   const [peek, setPeek] = useState(false);
   useEvent<boolean>("notch-peek", (v) => setPeek(v));
   // User order first, hidden sections dropped: tab bar, indicator,
