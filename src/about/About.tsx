@@ -48,12 +48,11 @@ export function About() {
         <Row label={`What's new in ${CURRENT_VERSION}`} value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
-            A spotlight light follows your cursor along the border in your
-            Appearance theme colours, and you can turn it off in Settings.
-            Reorder pages in Settings, then Sections, and use undo and redo in
-            the Ask box. Paranoia uses less CPU, GPU and memory, copy and
-            pin actions give clearer feedback, and the shadow is softer.
-            Late album art is picked up, and a failed update now offers Retry.
+            Dynamic Background melts the album cover into the whole panel
+            while music plays. Clipboard moved into Shelf, Smart OCR closes
+            Paranoia before capture, and the volume bar hides until you
+            hover the speaker. Reminder Snooze is clickable, Esc closes the
+            panel, and cancelling OCR no longer freezes Paranoia.
           </div>
         )}
         <Row label="Website" value="github.com/d2rkzzz/Paranoia" onClick={() => open("https://github.com/d2rkzzz/Paranoia")} />
