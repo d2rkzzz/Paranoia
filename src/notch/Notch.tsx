@@ -373,8 +373,29 @@ export function Notch() {
   };
 
   // Dynamic cover background: any media source with a cover (Brave,
-  // Spotify, paused too), whole island, static blurred cover.
+  // Spotify, paused too), whole island. Guaranteed clip: the cover is
+  // pre-blurred on a tiny canvas and painted as the island's own
+  // background, so it can never overflow the border radius (the old
+  // blurred <img> layer squared/cut the corners in WebView2).
   const dynOn = s.dynamicBg && !s.reduceGpu && media.has && !!cover;
+  const [dynImg, setDynImg] = useState("");
+  useEffect(() => {
+    if (!dynOn || !cover) { setDynImg(""); return; }
+    let alive = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!alive) return;
+      const c = document.createElement("canvas");
+      c.width = 96; c.height = 96;
+      const g = c.getContext("2d");
+      if (!g) return;
+      g.filter = "blur(6px) saturate(1.3)";
+      g.drawImage(img, -8, -8, 112, 112);
+      setDynImg(c.toDataURL("image/jpeg", 0.8));
+    };
+    img.src = cover;
+    return () => { alive = false; };
+  }, [dynOn, cover]);
 
   const showOv = (o: Omit<Ov, "at">, ms = 1700) => {
     setOv({ ...o, at: Date.now() });
@@ -654,12 +675,9 @@ export function Notch() {
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
         className={`island s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
-        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
+        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && !s.reduceGpu) onSpotMove(e); }}
       >
-        {dynOn && cover && (
-          <div className="dyn-bg" aria-hidden="true"><img className="dyn-base" src={cover} alt="" /></div>
-        )}
         {s.spotlight && !s.reduceGpu && <span className="spot-wash" aria-hidden="true" />}
         {s.spotlight && !s.reduceGpu && <span className="spot-ring" aria-hidden="true" />}
         <div className="pill" aria-hidden={open}>

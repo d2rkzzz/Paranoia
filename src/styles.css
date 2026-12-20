@@ -636,10 +636,12 @@ html[data-widget-gradients="1"] .widget {
 
 /* About section in Settings */
 .about-page .about-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 18px 0 8px; }
+.about-icon-wrap { width: 92px; height: 92px; border-radius: 26px; display: grid; place-items: center;
   background: radial-gradient(120% 120% at 20% 0%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 60%),
               radial-gradient(120% 120% at 90% 100%, color-mix(in srgb, var(--accent2) 38%, transparent), transparent 60%),
               var(--card);
   border: 1px solid var(--line2); box-shadow: 0 12px 34px color-mix(in srgb, var(--accent) 22%, transparent); }
+.about-icon-wrap img { width: 64px; height: 64px; }
 .about-hero h1 { margin: 8px 0 0; font-size: 28px; }
 .about-tag { margin: 0; color: var(--dim); }
 .about-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; }
@@ -924,6 +926,8 @@ button.set-close:active:not(:disabled) { transform: none; }
 .content .check { border-radius: 50%; border-color: rgba(255, 255, 255, 0.3); }
 .content .check.on { background: #30d158; color: #fff; }
 .hero img { width: 150px; height: auto; }
+.about-icon-wrap { width: auto; height: auto; background: none; border: 0; box-shadow: none; }
+.about-icon-wrap img { width: 170px; height: auto; }
 .about-badge { background: var(--accent); color: #fff; }
 .about-coffee { margin-top: 12px; }
 .about-coffee svg { color: var(--accent2); }
@@ -2225,23 +2229,11 @@ html[data-reduce-gpu="1"] .acc, html[data-reduce-gpu="1"] .acc-inner { transitio
 .shelf-clip-toggle:hover .sc-label, .shelf-clip-toggle:focus-within .sc-label { max-width: 90px; opacity: 1; margin-left: 6px; transform: none; filter: none; }
 @media (prefers-reduced-motion: reduce) { .shelf-clip-toggle .sc-label { transition: none; } }
 
-/* Dynamic cover: whole island (pill + panel + head + cards), +15% opacity.
-   Static cover. Cut-off fix: layer sits INSIDE the 1px island border
-   (inset:1px, radius 1px less), no transform on the img (a transformed,
-   blurred child escapes the radius clip in WebView2 and squares the
-   corners), mask forces the rounded clip on the composited layer. */
-.dyn-bg { position: absolute; inset: 1px; overflow: hidden; border-radius: 25px; isolation: isolate; -webkit-mask-image: -webkit-radial-gradient(white, black); mask-image: radial-gradient(white, black); pointer-events: none; z-index: 0; }
-.island.s-classic .dyn-bg { border-radius: 0 0 25px 25px; }
-.island:not(.open) .dyn-bg { border-radius: 19px; }
-.island.s-classic:not(.open) .dyn-bg { border-radius: 0 0 15px 15px; }
-.island.mini .dyn-bg { border-radius: 50%; }
-.dyn-bg img { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; }
-.dyn-bg .dyn-base { opacity: 0.55; filter: blur(21px) saturate(1.3); }
-.dyn-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,10,16,0.16), rgba(10,10,16,0.40)); }
+/* Dynamic cover is the island background itself (pre-blurred in Notch.tsx):
+   no layer, nothing to overflow the radius. Cards go translucent over it. */
 .island.dyn-on > .pill, .island.dyn-on > .panel { position: relative; z-index: 2; }
 .island.dyn-on .card, .island.dyn-on .widget, .island.dyn-on .todo-card, .island.dyn-on .shelf-tile, .island.dyn-on .clip-item { background: color-mix(in srgb, var(--card) 58%, transparent); }
 .island.dyn-on .tab.on, .island.dyn-on .session-chip, .island.dyn-on .audio-toggle, .island.dyn-on .chip { background: color-mix(in srgb, var(--card2) 62%, transparent); }
-html[data-reduce-gpu="1"] .dyn-bg { display: none; }
 
 .island.dyn-on .widget, .island.dyn-on .card {
   box-shadow: 0 1px 2px rgba(0,0,0,0.10), 0 6px 16px rgba(0,0,0,0.14), 0 18px 38px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.10);
