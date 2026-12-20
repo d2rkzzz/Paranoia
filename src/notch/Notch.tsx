@@ -337,6 +337,8 @@ export function Notch() {
   const [shelfPage, setShelfPage] = useState<ShelfPage>("shelf");
   const [notes] = useKv<Note[]>("notifications", []);
   const [ov, setOv] = useState<Ov | null>(null);
+  // Snooze/update buttons live in the pill: hold it clickable (no hover-expand, no click-through) while they show.
+  useEffect(() => { void invoke("notch_set_hold", { hold: !!(ov?.snoozeTodoId || ov?.updateVersion) }).catch(() => {}); }, [ov?.snoozeTodoId, ov?.updateVersion]);
   const [dragOver, setDragOver] = useState(false);
   const { media, cover, position } = useMedia(open || (s.lyrics && s.lyricsInPill));
   const coverTint = useCoverTint(cover);

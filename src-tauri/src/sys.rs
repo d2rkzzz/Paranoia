@@ -71,11 +71,16 @@ fn open_refused(path: &str) -> Option<&'static str> {
         return Some("Network paths cannot be opened from the Shelf. Use Show in Explorer instead.");
     }
     let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    let ext = base.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    // Windows strips trailing dots/spaces and treats name:stream as ADS:
+    // normalize both away before reading the extension.
+    let base = base.trim_end_matches(['.', ' ']).split(':').next().unwrap_or(base);
+    let ext = base.rsplit_once('.').map(|(_, e)| e.trim().to_ascii_lowercase()).unwrap_or_default();
     if matches!(
         ext.as_str(),
         "exe" | "com" | "bat" | "cmd" | "ps1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "wsh"
-            | "scr" | "msi" | "msp" | "jar" | "hta" | "cpl" | "inf" | "reg" | "scf"
+            | "scr" | "msi" | "msp" | "jar" | "hta" | "cpl" | "inf" | "reg" | "scf" | "pif" | "msc" | "url"
+            | "appref-ms" | "application" | "chm" | "iso" | "img" | "settingcontent-ms" | "search-ms"
+            | "library-ms" | "diagcab" | "jnlp" | "py" | "pyw"
     ) {
         return Some("Programs and scripts do not launch from the Shelf. Shelve a shortcut (.lnk) instead.");
     }

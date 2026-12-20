@@ -2,7 +2,7 @@
 //! text offline with the built-in Windows OCR engine (Windows.Media.Ocr).
 
 use base64::Engine;
-use std::{sync::Mutex, thread};
+use std::{sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex}, thread};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder};
 use windows::{
     core::HSTRING,
@@ -31,7 +31,7 @@ pub struct Capture {
 }
 
 #[derive(Default)]
-pub struct OcrState(pub Mutex<Option<Capture>>);
+pub struct OcrState(pub Mutex<Option<Arc<Capture>>>, pub AtomicU64);
 
 fn capture_monitor_at_cursor() -> Option<Capture> {
     unsafe {
@@ -113,18 +113,20 @@ fn fail(app: &AppHandle, label: &str) {
 /// Start an OCR selection (hotkey, tray or the notch button).
 pub fn begin(app: &AppHandle) {
     let app = app.clone();
+    let gen = app.state::<OcrState>().1.fetch_add(1, Ordering::SeqCst) + 1;
     thread::spawn(move || {
         // Collapse the open panel first and let the close animation finish so
         // Paranoia itself is not frozen into the snapshot.
         let _ = app.emit_to("notch", "ocr-collapse", ());
         thread::sleep(std::time::Duration::from_millis(500));
+        if app.state::<OcrState>().1.load(Ordering::SeqCst) != gen { return; }
         let Some(cap) = capture_monitor_at_cursor() else {
             fail(&app, "OCR could not capture the screen");
             return;
         };
         let rect = cap.rect;
         if let Ok(mut s) = app.state::<OcrState>().0.lock() {
-            *s = Some(cap);
+            *s = Some(Arc::new(cap));
         }
         let win = match app.get_webview_window("ocr") {
             Some(w) => w,
@@ -153,17 +155,20 @@ pub fn begin(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn ocr_start(app: AppHandle) {
+pub fn ocr_start(app: AppHandle, window: tauri::WebviewWindow) {
+    if !matches!(window.label(), "notch" | "settings") { return; }
     begin(&app);
 }
 
 #[tauri::command]
-pub fn ocr_image(state: State<'_, OcrState>) -> Option<String> {
+pub fn ocr_image(window: tauri::WebviewWindow, state: State<'_, OcrState>) -> Option<String> {
+    if window.label() != "ocr" { return None; }
     state.0.lock().ok()?.as_ref().map(|c| c.png.clone())
 }
 
 #[tauri::command]
 pub fn ocr_cancel(app: AppHandle, state: State<'_, OcrState>) {
+    state.1.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut s) = state.0.lock() {
         *s = None;
     }
@@ -231,20 +236,26 @@ fn recognize(cap: &Capture, x: u32, y: u32, w: u32, h: u32, lang: &str) -> windo
 
 /// Read the text inside the selected box (physical pixels of the snapshot).
 #[tauri::command]
-pub async fn ocr_recognize(app: AppHandle, x: f64, y: f64, w: f64, h: f64, lang: String) -> Result<String, String> {
+pub async fn ocr_recognize(app: AppHandle, window: tauri::WebviewWindow, x: f64, y: f64, w: f64, h: f64, lang: String) -> Result<String, String> {
+    if window.label() != "ocr" { return Err("not allowed".into()); }
+    let gen = app.state::<OcrState>().1.load(Ordering::SeqCst);
     let app2 = app.clone();
     let text = tauri::async_runtime::spawn_blocking(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let st = app2.state::<OcrState>();
-        let guard = st.0.lock().map_err(|e| e.to_string())?;
-        let cap = guard.as_ref().ok_or("No snapshot")?;
-        recognize(cap, x.max(0.0) as u32, y.max(0.0) as u32, w.max(1.0) as u32, h.max(1.0) as u32, &lang)
+        // Clone the Arc and drop the lock before blocking recognition, so
+        // Esc/cancel never freezes on this mutex.
+        let cap = st.0.lock().map_err(|e| e.to_string())?.clone().ok_or("No snapshot")?;
+        recognize(&cap, x.max(0.0) as u32, y.max(0.0) as u32, w.max(1.0) as u32, h.max(1.0) as u32, &lang)
             .map_err(|e| format!("Windows OCR failed: {}", e.message()))
     })
     .await
     .map_err(|e| e.to_string())??;
+    if app.state::<OcrState>().1.load(Ordering::SeqCst) != gen {
+        return Err("cancelled".into());
+    }
     if let Ok(mut s) = app.state::<OcrState>().0.lock() {
         *s = None;
     }
@@ -266,6 +277,6 @@ pub async fn ocr_recognize(app: AppHandle, x: f64, y: f64, w: f64, h: f64, lang:
         }
     }
     crate::notch::open_panel(&app, "tools");
-    let _ = app.emit("ocr-result", serde_json::json!({ "text": text.clone(), "copied": copied }));
+    let _ = app.emit_to("notch", "ocr-result", serde_json::json!({ "text": text.clone(), "copied": copied }));
     Ok(text)
 }

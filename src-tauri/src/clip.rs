@@ -419,7 +419,8 @@ pub fn clip_clear(app: AppHandle, window: tauri::WebviewWindow, store: State<'_,
 }
 
 #[tauri::command]
-pub fn copy_text(app: AppHandle, text: String, record: Option<bool>) -> Result<(), String> {
+pub fn copy_text(app: AppHandle, window: tauri::WebviewWindow, text: String, record: Option<bool>) -> Result<(), String> {
+    if !matches!(window.label(), "notch" | "settings" | "ask") { return Err("not allowed".into()); }
     // Text copied from Paranoia itself (answers, translations) is recorded in history
     // like any other copy, unless record=false (OCR text is never recorded).
     if record == Some(false) {

@@ -11,15 +11,18 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 pub struct Kv {
     path: PathBuf,
     data: Mutex<Map<String, Value>>,
+    /// Corrupt file could not be backed up: refuse writes so the original
+    /// bytes are never overwritten.
+    blocked: bool,
 }
 
 /// Copy an unreadable/corrupt file aside before anything overwrites it, so the
 /// user's original bytes survive for manual recovery. Best effort: a failed
 /// backup must not stop the app from starting.
-pub fn backup_corrupt(path: &std::path::Path) {
+pub fn backup_corrupt(path: &std::path::Path) -> bool {
     let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let bak = path.with_extension(format!("json.corrupt-{ts}.bak"));
-    let _ = fs::copy(path, bak);
+    fs::copy(path, bak).is_ok()
 }
 
 impl Kv {
@@ -30,22 +33,23 @@ impl Kv {
             .unwrap_or_else(|_| std::env::temp_dir().join("Paranoia"));
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("data.json");
+        let mut blocked = false;
         let data = match fs::read_to_string(&path) {
             Ok(s) => match serde_json::from_str::<Map<String, Value>>(s.trim_start_matches('\u{feff}')) {
                 Ok(map) => map,
                 Err(_) => {
                     // Never let the next persist silently destroy a corrupt file.
-                    backup_corrupt(&path);
+                    blocked = !backup_corrupt(&path);
                     Map::new()
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
             Err(_) => {
-                backup_corrupt(&path);
+                blocked = !backup_corrupt(&path);
                 Map::new()
             }
         };
-        Kv { path, data: Mutex::new(data) }
+        Kv { path, data: Mutex::new(data), blocked }
     }
 
     pub fn get(&self, key: &str) -> Option<Value> {
@@ -77,6 +81,7 @@ impl Kv {
     }
 
     fn persist(&self, map: &Map<String, Value>) -> Result<(), String> {
+        if self.blocked { return Err("data file could not be backed up; writes paused to protect it".into()); }
         let s = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
         let tmp = self.path.with_extension("json.tmp");
         fs::write(&tmp, s).map_err(|e| format!("could not save data: {e}"))?;
@@ -140,7 +145,8 @@ pub fn kv_get(window: WebviewWindow, kv: State<'_, Kv>, key: String) -> Value {
 }
 
 #[tauri::command]
-pub fn kv_set(app: AppHandle, kv: State<'_, Kv>, key: String, value: Value, origin: Option<String>) -> Result<(), String> {
+pub fn kv_set(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: String, value: Value, origin: Option<String>) -> Result<(), String> {
+    if !matches!(window.label(), "notch" | "settings" | "ask") { return Err("not allowed".into()); }
     let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
     let prev = if value.is_null() {
         map.remove(&key)
@@ -160,6 +166,7 @@ pub fn kv_set(app: AppHandle, kv: State<'_, Kv>, key: String, value: Value, orig
 /// whole-blob write. Returns the merged object as stored.
 #[tauri::command]
 pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: String, patch: Value, origin: Option<String>) -> Result<Value, String> {
+    if !matches!(window.label(), "notch" | "settings" | "ask") { return Err("not allowed".into()); }
     let patch = patch.as_object().ok_or("patch must be an object")?.clone();
     let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
     let prev = map.get(&key).cloned();

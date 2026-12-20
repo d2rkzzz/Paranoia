@@ -84,6 +84,8 @@ pub struct Inner {
     /// click-through: any of those mid-OLE-drag cancels drop delivery, so
     /// the drag looks accepted (enter/over fire) but `drop` never arrives.
     dragging: bool,
+    /// Snooze/update overlay showing: pill stays clickable, no hover-expand.
+    hold_pill: bool,
     hide_fullscreen: bool,
     hidden_for_fullscreen: bool,
     /// Key that, held over the pill, fades it out so you can see and click what is behind.
@@ -500,7 +502,9 @@ pub fn start_poller(app: AppHandle) {
                         }
                     }
                 }
-                if st.dragging {
+                if st.hold_pill && !st.expanded {
+                    inside_since = None;
+                } else if st.dragging {
                     // Hold the panel open for the whole drag and keep the
                     // hover timers reset, so the 260ms collapse grace only
                     // starts once the drag ends (drop/leave), not mid-drag.
@@ -550,7 +554,7 @@ pub fn start_poller(app: AppHandle) {
                 // the button up is unchanged, and releasing the button
                 // while collapsed restores click-through next poll.
                 let drag_approach = button_down && st.pill.w > 0.0 && st.pill.contains(lx + if st.expanded { 0.0 } else { pill_shift }, ly, 140.0);
-                let want_ignore = !(st.expanded || st.dragging || drag_approach)
+                let want_ignore = !(st.expanded || st.dragging || st.hold_pill || drag_approach)
                     || st.user_hidden || st.hidden_for_fullscreen || st.peeking;
                 let next_sleep = if st.user_hidden || st.hidden_for_fullscreen {
                     300
@@ -751,3 +755,8 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
     hidden
 }
 
+
+#[tauri::command]
+pub fn notch_set_hold(state: State<'_, NotchState>, hold: bool) {
+    if let Ok(mut st) = state.0.lock() { st.hold_pill = hold; }
+}

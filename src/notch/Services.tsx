@@ -68,6 +68,9 @@ export function Services() {
         if (now - at < 6 * 3600_000) {
           flash(`Reminder · ${t.text}`, "bell", t.id);
           void pushNote("Reminder", t.text, "reminder");
+          void (async () => { try { let ok = await isPermissionGranted(); if (!ok) ok = (await requestPermission()) === "granted"; if (ok) sendNotification({ title: "Reminder", body: t.text }); } catch { /* flash + note still show */ } })();
+        } else {
+          void pushNote("Missed reminder", t.text, "reminder");
         }
         return { ...t, reminded: true };
       });

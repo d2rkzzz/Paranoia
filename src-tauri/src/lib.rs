@@ -764,6 +764,7 @@ pub fn run() {
             notch::notch_set_rects,
             notch::notch_set_pinned,
             notch::notch_set_dragging,
+            notch::notch_set_hold,
             notch::notch_set_hide_fullscreen,
             notch::notch_collapse,
             notch::notch_set_peek_key,
