@@ -27,7 +27,7 @@
 
 Move your pointer to the top center of the screen and the pill opens. Move away and it
 shrinks back to a clock, your album cover and a pair of beatwaves. Press
-**Ctrl+Shift+Space** anywhere to ask a question or translate something.
+**Ctrl+Alt+Space** anywhere to ask a question or translate something.
 
 ## What it does
 
@@ -50,7 +50,7 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
 - **Focus and water.** Pomodoro timer with an alarm when a session ends (music pauses,
   then resumes), plus a simple water tracker. The alarm fills the screen by default;
   **Settings > Notch & widgets > Fullscreen alarm** switches it to a small window that
-  still rings until you stop it.
+  still rings until you stop it. **Enter** or **Esc** stops the alarm, **S** snoozes it.
 - **Clipboard history.** Searchable and pinnable, text and images, **Ctrl+Alt+V**. Keeps
   the newest 500 items; pinned items are never trimmed. Copies that password managers
   mark as private are never recorded. **Settings > Clipboard & OCR > Keep clipboard
@@ -95,7 +95,7 @@ and size the notch from 80% to 150%.
   <img src="assets/readme/ask-settings.svg" alt="Ask and Translate window next to Paranoia Settings" />
 </p>
 
-**Ctrl+Shift+Space** opens Ask Paranoia, powered by Google Gemini with your own free
+**Ctrl+Alt+Space** opens Ask Paranoia, powered by Google Gemini with your own free
 key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End a sum
 with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers,
 no key needed.
@@ -117,8 +117,8 @@ no key needed.
 2. On first start, Settings opens on **Welcome** with three optional setup steps.
 3. That's it. Paranoia lives in the tray and the pill is at the top of your screen.
 
-Updates after this install themselves: Paranoia checks once a day and asks
-before downloading anything. Turn it off in Settings if you would rather not.
+Paranoia checks for updates once a day and asks
+before downloading or installing anything. Turn it off in Settings if you would rather not.
 
 > **SmartScreen warning?** The installer isn't code-signed yet, so Windows may show
 > "Windows protected your PC" the first time. That's expected for an unsigned build and
@@ -155,7 +155,7 @@ can read that calendar.
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Shift+Space | Ask Paranoia (toggle) |
+| Ctrl+Alt+Space | Ask Paranoia (toggle) |
 | Tab (in Ask) | Switch Ask / Translate |
 | Ctrl+Alt+O | Smart OCR |
 | Ctrl+Alt+V | Clipboard history |
@@ -195,7 +195,8 @@ applies live:
 - No account, sign-in, analytics, telemetry, license server or backend. Nothing to unlock.
 - Local data lives in `%APPDATA%\com.paranoia.desktop\` as plain JSON files: settings
   (including your Gemini key and your calendar links, which work like passwords), to-dos,
-  stored notification titles and bodies, clipboard history and clipboard images. None of
+  stored notification titles and bodies, clipboard history, clipboard images, and the
+  last OCR result (until you Clear it in Tools). None of
   it is encrypted. Anyone who can read your Windows user folder can read it, so treat a
   backup of that folder like a backup of the key itself. Clear clipboard history in
   **Settings → Clipboard & OCR** if you copied something sensitive from an app that
@@ -203,9 +204,10 @@ applies live:
 - Network calls go only to the free services you actually use: `lrclib.net`,
   `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `api.aladhan.com`,
   `open.er-api.com`, `generativelanguage.googleapis.com` (only with your key), your own
-  calendar links, and `api.github.com` for the update check (once a day, and only while
+  calendar links, and GitHub (`api.github.com` + `github.com`) for the update check (once a day, and only while
   **Settings → General → Check for updates automatically** is on; it asks GitHub for the
-  latest release and sends no data about you). The allow-list is enforced per window in
+  latest release and sends no data about you). Weather and prayer requests
+  include your coordinates, rounded to about 1 km, so the services can answer for your area. The allow-list is enforced per window in
   `src-tauri/capabilities/`.
 
 ## Light on resources

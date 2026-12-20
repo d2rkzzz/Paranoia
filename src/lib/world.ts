@@ -57,7 +57,7 @@ export async function weather(p: Place, unit: "celsius" | "fahrenheit"): Promise
       daily: { temperature_2m_max: number[]; temperature_2m_min: number[] };
     };
     const r = await getJson<R>(
-      `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}` +
+      `https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}` +
         `&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m` +
         `&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto&temperature_unit=${unit}`,
     );
@@ -174,7 +174,7 @@ async function prayerDay(p: Place, addDays: number, method: number | "auto", sch
   const key = `pr2:${dd}:${p.lat.toFixed(3)},${p.lon.toFixed(3)}:${m ?? "x"}:${school}`;
   return cached(key, 7 * 86400_000, async () => {
     type R = { data: { timings: Record<string, string>; meta: { timezone: string; method?: { name?: string } } } };
-    const q = new URLSearchParams({ latitude: String(p.lat), longitude: String(p.lon), school: String(school) });
+    const q = new URLSearchParams({ latitude: p.lat.toFixed(2), longitude: p.lon.toFixed(2), school: String(school) });
     if (m !== null) q.set("method", String(m));
     const r = await getJson<R>(`https://api.aladhan.com/v1/timings/${dd}?${q}`);
     const tz = r.data.meta.timezone;

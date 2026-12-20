@@ -1064,7 +1064,7 @@ function Prayer() {
     <>
       <h1>Location & prayer</h1>
       <p className="lead">Used by Weather and Next Prayer. Times come from the free Aladhan API; weather from Open-Meteo.</p>
-      <Opt title="Use my location" desc="Uses Windows Location services. Turn on location for desktop apps in Windows Settings if this fails.">
+      <Opt title="Use my location" desc="Uses Windows Location services. Your coordinates (rounded to about 1 km) go to Open-Meteo and Aladhan for weather and prayer times.">
         {locBusy && <span className="faint">Locating…</span>}
         <Toggle on={s.useMyLocation} onChange={useMine} />
       </Opt>
@@ -1131,7 +1131,7 @@ function Tools() {
     <>
       <h1>Clipboard & OCR</h1>
       <h2>Clipboard history</h2>
-      <p className="lead">Text and images you copy are kept on this PC only, up to the newest 500 items. Pinned items are never trimmed and survive Clear. Open it with <kbd>{keys.clipboard || "Tray > Clipboard"}</kbd>. Copies marked private by password managers, and OCR text, are never recorded.</p>
+      <p className="lead">Text and images you copy are kept on this PC only, up to the newest 500 items. Pinned items are never trimmed and survive Clear. Open it with <kbd>{keys.clipboard || "Tray > Clipboard"}</kbd>. Copies marked private by password managers are never recorded. OCR text is never recorded here either; the last OCR result stays in Tools until you Clear it.</p>
       <Opt title="Keep clipboard history" desc="Off stops recording new copies. What is already saved stays until you clear it.">
         <Toggle on={s.clipboardHistory} onChange={(v) => patch({ clipboardHistory: v })} />
       </Opt>
@@ -1230,6 +1230,11 @@ function Shortcuts() {
       parts.push(key);
       const combo = parts.join("+");
       const norm = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
+      if (["Ctrl+N", "Ctrl+Z", "Ctrl+Y", "Ctrl+Tab"].includes(combo)) {
+        setDupMsg(`${combo} is used inside Paranoia. Pick a different combination.`);
+        setCapturing(null);
+        return;
+      }
       const clash = SHORTCUT_ACTIONS.find(
         ([a]) => a !== action && norm(s.shortcuts[a] ?? SHORTCUT_DEFAULTS[a]) === norm(combo),
       );
@@ -1279,11 +1284,10 @@ function Shortcuts() {
   const peekName = s.peekKey === "off" ? "Off (General)" : `Hold ${s.peekKey[0].toUpperCase() + s.peekKey.slice(1)} over the notch`;
   const rows: [string, string][] = [
     ["Tab (in Ask)", "Switch between Ask and Translate"],
-    ["Tab (in Ask)", "Move between controls"],
     ["Enter / Shift + Enter", "Send or translate / new line"],
     ["Ctrl + N (in Ask)", "New chat"],
     ["Ctrl + Z / Ctrl + Shift + Z", "Undo / redo in Translate"],
-    ["Esc", "Close Ask, Translate or OCR"],
+    ["Esc", "Close the panel, Ask, Translate or OCR"],
     [peekName, "See and click behind it (key can be changed in General)"],
   ];
   const normCombo = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
@@ -1388,7 +1392,7 @@ export function Settings() {
           <img src={iconUrl} alt="" />
           <div>
             <div>Paranoia</div>
-            <div className="brand-sub">Version 0.3.2</div>
+            <div className="brand-sub">Version {CURRENT_VERSION}</div>
           </div>
         </div>
         <label className="side-search">

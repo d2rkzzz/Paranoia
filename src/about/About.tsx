@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { CURRENT_VERSION } from "../lib/update";
 import { useState } from "react";
 import iconUrl from "../../assets/icon.svg";
 import { Icon } from "../ui/Icon";
@@ -28,7 +29,7 @@ export function About() {
       <div className="about-hero">
         <div className="about-icon-wrap"><img src={iconUrl} alt="" /></div>
         <h1>Paranoia</h1>
-        <div className="faint">Version 0.3.2</div>
+        <div className="faint">Version {CURRENT_VERSION}</div>
         <p className="about-tag">A living notch for Windows</p>
         <div className="about-chips">
           {["Music", "Lyrics", "Ask", "Focus", "Shelf", "Clipboard", "OCR", "Prayer"].map((c) => (
@@ -44,7 +45,7 @@ export function About() {
 
       <h2>Info</h2>
       <div className="list">
-        <Row label="What's new in 0.3.2" value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
+        <Row label={`What's new in ${CURRENT_VERSION}`} value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
             A spotlight light follows your cursor along the border in your
@@ -67,7 +68,9 @@ export function About() {
         <li>Your data (settings, to-dos, clipboard history, Gemini key) is stored only on this PC.</li>
         <li>
           Network requests go only to the free services you use: LRCLIB, Open-Meteo, Aladhan,
-          open.er-api.com (currency), Google Gemini with your key, and your own calendar iCal link.
+          open.er-api.com (currency), Google Gemini with your key, your own calendar iCal link,
+          and GitHub for the daily update check. Weather and prayer requests include your
+          coordinates, rounded to about 1 km.
         </li>
         <li>For Windows 10 (1809 or later) and Windows 11, 64-bit. MIT licensed.</li>
       </ul>
@@ -84,7 +87,7 @@ export function AboutDialog() {
     <div className="about-native">
       <div className="about-native-head">
         <span className="about-native-info" aria-hidden>i</span>
-        <strong>Paranoia 0.3.2</strong>
+        <strong>Paranoia {CURRENT_VERSION}</strong>
       </div>
       <p>A living notch for Windows. Music, lyrics, focus timer, water reminder, to-do and file shelf.</p>
       <p>Made by d2rkzzz.</p>

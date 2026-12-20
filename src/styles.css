@@ -440,7 +440,6 @@ button:active { transform: scale(0.96); }
 .controls .sec:hover { transform: scale(1.15); }
 .controls .sec:active { transform: scale(0.9); }
 .ctl-pop { display: grid; place-items: center; animation: ctl-pop 0.28s var(--ease-spring); }
-.controls-spacer { width: 19px; }
 .lyrics-btn.on { color: var(--accent-text, var(--accent)); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 80%, transparent)); }
 .track { height: 6px; transition: height 0.18s var(--ease); }
 .track:hover { height: 9px; }
@@ -623,13 +622,7 @@ html.doc-hidden *, html.doc-hidden *::before, html.doc-hidden *::after {
 .eq.paused i { will-change: auto; }
 
 /* About dialog (tray > About Paranoia) */
-.about-dialog { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 28px 36px; gap: 10px; background: var(--bg, #0c0b12); }
-.about-icon { width: 72px; height: 72px; border-radius: 18px; }
-.about-dialog h1 { margin: 4px 0 0; font-size: 24px; }
 .about-tag { margin: 0; color: var(--dim); font-size: 14px; }
-.about-features { margin: 6px 0 0; line-height: 1.55; color: var(--text); }
-.about-credits, .about-privacy { margin: 0; font-size: 12px; line-height: 1.55; color: var(--faint); }
-.about-ok { margin-top: 14px; min-width: 110px; justify-content: center; }
 
 /* Widget squares: static warm-to-cool gradient (Settings > Appearance
    toggle, default on). Painted once, no animation, no blur: zero idle GPU. */
@@ -643,12 +636,10 @@ html[data-widget-gradients="1"] .widget {
 
 /* About section in Settings */
 .about-page .about-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 18px 0 8px; }
-.about-icon-wrap { width: 92px; height: 92px; border-radius: 26px; display: grid; place-items: center;
   background: radial-gradient(120% 120% at 20% 0%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 60%),
               radial-gradient(120% 120% at 90% 100%, color-mix(in srgb, var(--accent2) 38%, transparent), transparent 60%),
               var(--card);
   border: 1px solid var(--line2); box-shadow: 0 12px 34px color-mix(in srgb, var(--accent) 22%, transparent); }
-.about-icon-wrap img { width: 64px; height: 64px; }
 .about-hero h1 { margin: 8px 0 0; font-size: 28px; }
 .about-tag { margin: 0; color: var(--dim); }
 .about-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; }
@@ -687,7 +678,6 @@ button.about-row:hover { background: rgba(255,255,255,0.04); }
     opacity 0.45s var(--ease), transform 0.45s var(--ease);
   contain: layout style;
 }
-.island.resizing { will-change: width, height; }
 .island.mini:hover { transform: translateX(-50%) scale(calc(var(--notch-scale, 1) * 1.08)); }
 .pill { transition: opacity 0.16s var(--ease); }
 .panel { transform: translateY(8px) scale(0.99); transition: opacity 0.24s var(--ease), transform 0.38s var(--ease-spring); }
@@ -934,8 +924,6 @@ button.set-close:active:not(:disabled) { transform: none; }
 .content .check { border-radius: 50%; border-color: rgba(255, 255, 255, 0.3); }
 .content .check.on { background: #30d158; color: #fff; }
 .hero img { width: 150px; height: auto; }
-.about-icon-wrap { width: auto; height: auto; background: none; border: 0; box-shadow: none; }
-.about-icon-wrap img { width: 170px; height: auto; }
 .about-badge { background: var(--accent); color: #fff; }
 .about-coffee { margin-top: 12px; }
 .about-coffee svg { color: var(--accent2); }
@@ -965,7 +953,6 @@ button.set-close:active:not(:disabled) { transform: none; }
 .title-gradient { animation-timing-function: steps(48, end); }
 .mini-dot.pulse { animation-timing-function: steps(18, end); }
 .ambient-bg { will-change: auto; }
-.island.resizing { will-change: auto; }
 /* Isolate the tiny animated clusters so their repaint cannot spread. */
 .bars, .eq { contain: layout paint; }
 /* Progress fill updates twice a second; transitioning its width painted
