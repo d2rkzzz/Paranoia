@@ -373,13 +373,48 @@ const MAP: Record<WidgetId, () => React.ReactNode> = {
 };
 
 // Memoised: Home re-renders on the 500ms position tick; widgets must not.
-export const Widget = memo(function Widget({ id, onSwap }: { id: WidgetId; onSwap?: () => void }) {
+export const Widget = memo(function Widget({ id, other, onSwap, onSelect }: { id: WidgetId; other?: WidgetId; onSwap?: () => void; onSelect?: (id: WidgetId) => void }) {
   const C = MAP[id] ?? WeatherW;
+  const pages = WIDGETS.filter((w) => w.id !== other);
+  const idx = Math.max(0, pages.findIndex((w) => w.id === id));
+  const wheelAt = useRef(0);
+  const dragX = useRef<number | null>(null);
+  const step = (dir: 1 | -1) => onSelect?.(pages[(idx + dir + pages.length) % pages.length].id);
   return (
-    <div className="widget">
+    <div
+      className="widget"
+      onWheel={(e) => {
+        if (!onSelect || Math.abs(e.deltaY) < 24 || Date.now() - wheelAt.current < 350) return;
+        e.stopPropagation();
+        wheelAt.current = Date.now();
+        step(e.deltaY > 0 ? 1 : -1);
+      }}
+      onPointerDown={(e) => { dragX.current = e.clientX; }}
+      onPointerUp={(e) => {
+        if (dragX.current == null) return;
+        const dx = e.clientX - dragX.current;
+        dragX.current = null;
+        if (Math.abs(dx) > 42) step(dx < 0 ? 1 : -1);
+      }}
+    >
       <div key={id} className="w-body">
         <C />
       </div>
+      {onSelect && (
+        <div className="w-dots" role="tablist" aria-label="Widget pages">
+          {pages.map((w, i) => (
+            <button
+              key={w.id}
+              role="tab"
+              aria-selected={i === idx}
+              aria-label={w.name}
+              title={w.name}
+              className={`w-dot ${i === idx ? "on" : ""}`}
+              onClick={() => onSelect(w.id)}
+            />
+          ))}
+        </div>
+      )}
       {onSwap && (
         <button className="icon-btn w-swap" onClick={onSwap} aria-label="Show the next widget" title="Show the next widget">
           <Icon name="swap" size={13} />

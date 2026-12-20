@@ -2371,3 +2371,10 @@ html[data-color-mode="light"] .island.dyn-on .widget, html[data-color-mode="ligh
   box-shadow: 0 1px 2px rgba(30,25,60,0.06), 0 6px 16px rgba(30,25,60,0.08), 0 18px 38px rgba(30,25,60,0.10), inset 0 1px 0 rgba(255,255,255,0.55);
   border-color: rgba(20,20,35,0.08);
 }
+/* Widget carousel dots: bottom centre, active expands; body keeps room */
+.widget .w-body { padding-bottom: 14px; }
+.w-dots { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; z-index: 3; }
+.w-dot { width: 5px; height: 5px; padding: 0; border-radius: 999px; background: color-mix(in srgb, var(--dim) 45%, transparent); transition: width 0.32s var(--ease-spring), background 0.22s var(--ease), transform 0.22s var(--ease-pop); }
+.w-dot:hover { background: var(--dim); transform: scale(1.35); }
+.w-dot.on { width: 16px; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .w-dot { transition: none; } }

@@ -166,6 +166,12 @@ function AudioToggles() {
 export const Home = memo(function Home({ media, cover, position }: { media: Media; cover: string | null; position: number }) {
   const [s, patch] = useSettings();
   const { ly, idx } = useLyrics(media, position, s.lyrics);
+  const selectWidget = (slot: 0 | 1, id: WidgetId) => {
+    if (s.widgets[slot === 0 ? 1 : 0] === id) return;
+    const w: [WidgetId, WidgetId] = [...s.widgets];
+    w[slot] = id;
+    patch({ widgets: w });
+  };
   const swap = (slot: 0 | 1) => {
     const ids = WIDGETS.map((w) => w.id);
     const other = s.widgets[slot === 0 ? 1 : 0];
@@ -420,8 +426,8 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
         )}
       </div>
       <div className="widgets">
-        <Widget id={s.widgets[0]} onSwap={() => swap(0)} />
-        <Widget id={s.widgets[1]} onSwap={() => swap(1)} />
+        <Widget id={s.widgets[0]} other={s.widgets[1]} onSwap={() => swap(0)} onSelect={(id) => selectWidget(0, id)} />
+        <Widget id={s.widgets[1]} other={s.widgets[0]} onSwap={() => swap(1)} onSelect={(id) => selectWidget(1, id)} />
       </div>
     </div>
   );
