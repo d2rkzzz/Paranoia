@@ -145,7 +145,12 @@ export function fmtDur(sec: number) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export function fmtTime(d: Date, use24h: boolean, tz?: string) {
+export function fmtTime(d: Date, use24h: boolean, tz?: string, offMin?: number) {
+  // Fixed offset (prayer times): format in that offset, not via the IANA
+  // name — ICU tz data can disagree with the place's real clock.
+  if (offMin !== undefined) {
+    return new Date(d.getTime() + offMin * 60000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: "UTC" });
+  }
   return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: tz });
 }
 

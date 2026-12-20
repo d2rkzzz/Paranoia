@@ -1193,7 +1193,7 @@ function Prayer() {
             {day.times.map((t) => (
               <div key={t.name} className="card" style={{ padding: 10, textAlign: "center" }}>
                 <div className="faint" style={{ fontSize: 11 }}>{t.name}</div>
-                <div className="tnum" style={{ fontWeight: 600 }}>{fmtTime(t.at, s.use24h, day.tz)}</div>
+                <div className="tnum" style={{ fontWeight: 600 }}>{fmtTime(t.at, s.use24h, day.tz, day.off)}</div>
               </div>
             ))}
           </div>

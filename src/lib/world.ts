@@ -140,7 +140,7 @@ export function methodFor(country: string): number | null {
   return country ? METHOD_BY_COUNTRY[country.toUpperCase()] ?? 3 : null;
 }
 
-export type PrayerDay = { times: { name: string; at: Date }[]; tz: string; method: string };
+export type PrayerDay = { times: { name: string; at: Date }[]; tz: string; method: string; off: number };
 
 const NAMES = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"];
 
@@ -148,7 +148,9 @@ const NAMES = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"];
  * clock in another timezone does not shift "today" near midnight. */
 function placeDate(p: Place, addDays: number): { y: number; m: number; d: number } {
   const base = new Date(Date.now() + addDays * 86400_000);
-  if (p.tz) {
+  // Same zone as the PC: the Windows clock is authoritative. ICU tz data can
+  // disagree with it (Africa/Casablanca), shifting "today" near midnight.
+  if (p.tz && p.tz !== Intl.DateTimeFormat().resolvedOptions().timeZone) {
     try {
       const parts = Object.fromEntries(
         new Intl.DateTimeFormat("en-US", { timeZone: p.tz, year: "numeric", month: "2-digit", day: "2-digit" })
@@ -161,24 +163,29 @@ function placeDate(p: Place, addDays: number): { y: number; m: number; d: number
   return { y: base.getFullYear(), m: base.getMonth() + 1, d: base.getDate() };
 }
 
-/** Instant for one Aladhan timing. Aladhan appends the UTC offset it used,
- *  e.g. "17:16 (+00)" — that suffix is authoritative. Recomputing the offset
- *  from the IANA zone name instead breaks when tz databases disagree about
- *  the zone (Africa/Casablanca: Aladhan/ICU say +00 in Dec 2026 while
- *  Windows clocks in Morocco run +01), which shifted every prayer an hour
- *  early and made Next Prayer skip Maghrib. Fall back to the zone offset
- *  only when the suffix is missing. */
+/** UTC offset (minutes) Aladhan used for a timing, or null if it sent none.
+ *  With iso8601=true timings look like "2026-12-20T05:52:00+00:00". That
+ *  offset is authoritative: recomputing it from the IANA zone name breaks
+ *  when tz databases disagree (Africa/Casablanca in Dec 2026: Aladhan and
+ *  Moroccan clocks run +00, ICU still says +01), which shifted every prayer
+ *  an hour early — Fajr 05:52 notified at 04:52. */
+export function prayerOffset(timing: string): number | null {
+  const m = timing.trim().match(/(?:T\d{2}:\d{2}(?::\d{2})?|\s\()([+-])(\d{2}):?(\d{2})\)?$/);
+  if (!m) return /Z$/.test(timing.trim()) ? 0 : null;
+  return (m[1] === "-" ? -1 : 1) * (+m[2] * 60 + +m[3]);
+}
+
+/** Instant for one Aladhan timing (ISO8601 with offset, legacy "17:16 (+00)",
+ *  or bare "17:16" falling back to the zone offset). */
 export function prayerInstant(day: { y: number; m: number; d: number }, timing: string, tz: string): Date {
-  const m = timing.trim().match(/^(\d{1,2}):(\d{2})(?:\s*\(([+-])(\d{2})(?::?(\d{2}))?\))?/);
+  const m = timing.trim().match(/(?:^|T)(\d{1,2}):(\d{2})/);
   if (!m) return new Date(NaN);
   const guess = Date.UTC(day.y, day.m - 1, day.d, +m[1], +m[2]);
-  if (m[3]) {
-    const off = (m[3] === "-" ? -1 : 1) * (+m[4] * 60 + +(m[5] ?? 0));
-    return new Date(guess - off * 60000);
-  }
-  let off = zoneOffset(tz, guess);
-  off = zoneOffset(tz, guess - off * 60000);
-  return new Date(guess - off * 60000);
+  const off = prayerOffset(timing);
+  if (off !== null) return new Date(guess - off * 60000);
+  let zoff = zoneOffset(tz, guess);
+  zoff = zoneOffset(tz, guess - zoff * 60000);
+  return new Date(guess - zoff * 60000);
 }
 
 /** First prayer (Sunrise excluded) strictly after `nowMs`. */
@@ -190,11 +197,12 @@ async function prayerDay(p: Place, addDays: number, method: number | "auto", sch
   const day = placeDate(p, addDays);
   const dd = `${String(day.d).padStart(2, "0")}-${String(day.m).padStart(2, "0")}-${day.y}`;
   const m = method === "auto" ? methodFor(p.country) : method;
-  // pr2: v1 cached instants computed without the Aladhan offset suffix.
-  const key = `pr2:${dd}:${p.lat.toFixed(3)},${p.lon.toFixed(3)}:${m ?? "x"}:${school}`;
+  // pr3: pr2 cached instants recomputed the offset from ICU tz data, which
+  // disagrees with Aladhan for Africa/Casablanca (prayers an hour early).
+  const key = `pr3:${dd}:${p.lat.toFixed(3)},${p.lon.toFixed(3)}:${m ?? "x"}:${school}`;
   return cached(key, 7 * 86400_000, async () => {
     type R = { data: { timings: Record<string, string>; meta: { timezone: string; method?: { name?: string } } } };
-    const q = new URLSearchParams({ latitude: p.lat.toFixed(2), longitude: p.lon.toFixed(2), school: String(school) });
+    const q = new URLSearchParams({ latitude: p.lat.toFixed(2), longitude: p.lon.toFixed(2), school: String(school), iso8601: "true" });
     if (m !== null) q.set("method", String(m));
     const r = await getJson<R>(`https://api.aladhan.com/v1/timings/${dd}?${q}`);
     const tz = r.data.meta.timezone;
@@ -202,7 +210,10 @@ async function prayerDay(p: Place, addDays: number, method: number | "auto", sch
       name,
       at: prayerInstant(day, r.data.timings[name], tz).toISOString() as unknown as Date,
     }));
-    return { times, tz, method: r.data.meta.method?.name ?? "" };
+    // Display offset from the API too: formatting via the IANA name in ICU
+    // would re-shift the shown time even with the instant fixed.
+    const off = prayerOffset(r.data.timings.Fajr) ?? zoneOffset(tz, Date.parse(times[0].at as unknown as string));
+    return { times, tz, method: r.data.meta.method?.name ?? "", off };
   }).then((d) => ({ ...d, times: d.times.map((t) => ({ name: t.name, at: new Date(t.at) })) }));
 }
 

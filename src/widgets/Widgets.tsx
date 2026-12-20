@@ -112,7 +112,7 @@ function PrayerW() {
   const [s] = useSettings();
   const [place, perr] = usePlace();
   const now = useNow(15_000);
-  const [np, setNp] = useState<{ name: string; at: Date; tz: string } | null>(null);
+  const [np, setNp] = useState<{ name: string; at: Date; tz: string; off: number } | null>(null);
   const [err, setErr] = useState("");
   const minute = Math.floor(now.getTime() / 60_000);
   const panelOpen = usePanelOpen();
@@ -120,7 +120,7 @@ function PrayerW() {
     if (!place || !panelOpen) return;
     let alive = true;
     const load = () => nextPrayer(place, s.prayerMethod, s.prayerSchool)
-      .then((r) => alive && (setNp({ ...r.next, tz: r.day.tz }), setErr("")))
+      .then((r) => alive && (setNp({ ...r.next, tz: r.day.tz, off: r.day.off }), setErr("")))
       .catch((e) => alive && setErr(String(e.message ?? e)));
     void load();
     // Retry a failed first load instead of showing the error until reopen.
@@ -139,7 +139,7 @@ function PrayerW() {
         <>
           <div key={np.name} className="w-big w-val">{np.name}</div>
           <div className="w-sub tnum">
-            {fmtTime(np.at, s.use24h, np.tz)} · in <AnimatedNumber value={h * 60 + m} format={(n) => { const v = Math.round(n); return v >= 60 ? `${Math.floor(v / 60)}h ${v % 60}m` : `${v}m`; }} />
+            {fmtTime(np.at, s.use24h, np.tz, np.off)} · in <AnimatedNumber value={h * 60 + m} format={(n) => { const v = Math.round(n); return v >= 60 ? `${Math.floor(v / 60)}h ${v % 60}m` : `${v}m`; }} />
           </div>
         </>
       ) : (

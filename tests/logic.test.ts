@@ -4,7 +4,7 @@ import { parseLrc, lineAt, cleanTitle, lyricsKey, lyricsFresh, LYRICS_MISS_TTL }
 import { sanitizeSettings, DEFAULT_SETTINGS, readableAccent } from "../src/lib/store";
 import { sanitizeFocus, sanitizeWater } from "../src/lib/data";
 import { parseIcs } from "../src/lib/ical";
-import { moon, methodFor, prayerInstant, pickNextPrayer } from "../src/lib/world";
+import { moon, methodFor, prayerInstant, prayerOffset, pickNextPrayer } from "../src/lib/world";
 import { isNewer } from "../src/lib/update";
 
 let fail = 0;
@@ -64,13 +64,17 @@ eq("method unknown", methodFor("ZZ"), 3);
 eq("method none", methodFor(""), null);
 
 
-// Prayer instants: Aladhan offset suffix is authoritative (Africa/Casablanca
-// tz databases disagree for Dec 2026 — suffix +00 vs Windows clock +01).
+// Prayer instants: the offset Aladhan sends is authoritative. Africa/
+// Casablanca Dec 2026: Aladhan + Moroccan clocks +00, ICU tz data +01 —
+// recomputing from the zone name notified Fajr 05:52 at 04:52.
 const pday = { y: 2026, m: 12, d: 13 };
 eq("prayer suffix +00", prayerInstant(pday, "17:16 (+00)", "Africa/Casablanca").toISOString(), "2026-12-13T17:16:00.000Z");
 eq("prayer suffix +01", prayerInstant(pday, "18:16 (+01)", "Africa/Casablanca").toISOString(), "2026-12-13T17:16:00.000Z");
 eq("prayer suffix -05", prayerInstant(pday, "17:16 (-05)", "America/New_York").toISOString(), "2026-12-13T22:16:00.000Z");
 eq("prayer suffix no colon", prayerInstant(pday, "17:16 (+0530)", "Asia/Kolkata").toISOString(), "2026-12-13T11:46:00.000Z");
+eq("prayer iso8601 +00", prayerInstant({ y: 2026, m: 12, d: 20 }, "2026-12-20T05:52:00+00:00", "Africa/Casablanca").toISOString(), "2026-12-20T05:52:00.000Z");
+eq("prayer offset iso", prayerOffset("2026-12-20T05:52:00+00:00"), 0);
+eq("prayer offset none", prayerOffset("05:52"), null);
 eq("prayer no suffix zone fallback", prayerInstant(pday, "20:00", "Asia/Dubai").toISOString(), "2026-12-13T16:00:00.000Z");
 const tangier = ["Fajr 05:48 (+00)", "Sunrise 07:24 (+00)", "Dhuhr 12:22 (+00)", "Asr 14:53 (+00)", "Maghrib 17:16 (+00)", "Isha 18:37 (+00)"]
   .map((x) => { const [name, ...rest] = x.split(" "); return { name, at: prayerInstant(pday, rest.join(" "), "Africa/Casablanca") }; });
