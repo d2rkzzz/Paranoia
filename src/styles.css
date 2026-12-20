@@ -2378,3 +2378,15 @@ html[data-color-mode="light"] .island.dyn-on .widget, html[data-color-mode="ligh
 .w-dot:hover { background: var(--dim); transform: scale(1.35); }
 .w-dot.on { width: 16px; background: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .w-dot { transition: none; } }
+/* Volume: speaker only, bar slides out left on hover/focus, no layout jump */
+.volume-bar { position: relative; display: inline-flex; align-items: center; }
+.volume-bar .volume-slider {
+  position: absolute; right: calc(100% + 8px); top: 50%; width: 86px; z-index: 5;
+  transform: translateY(-50%) translateX(10px) scaleX(0.55); transform-origin: right center;
+  opacity: 0; pointer-events: none; filter: blur(2px);
+  transition: transform 0.34s var(--ease-spring), opacity 0.22s var(--ease), filter 0.22s var(--ease);
+}
+.volume-bar:hover .volume-slider, .volume-bar:focus-within .volume-slider {
+  transform: translateY(-50%) translateX(0) scaleX(1); opacity: 1; pointer-events: auto; filter: none;
+}
+@media (prefers-reduced-motion: reduce) { .volume-bar .volume-slider { transition: none; } }

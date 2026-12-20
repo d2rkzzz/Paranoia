@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtDur, mediaControl, mediaSelect, useEvent, usePanelOpen, type Media } from "../lib/hooks";
 import { useLyrics, type Lyrics } from "../lib/lyrics";
