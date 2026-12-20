@@ -378,8 +378,11 @@ export const Widget = memo(function Widget({ id, other, onSwap, onSelect }: { id
   const pages = WIDGETS.filter((w) => w.id !== other);
   const idx = Math.max(0, pages.findIndex((w) => w.id === id));
   const wheelAt = useRef(0);
+  const [dotsOn, setDotsOn] = useState(false);
+  const dotsTimer = useRef(0);
+  const pokeDots = () => { setDotsOn(true); window.clearTimeout(dotsTimer.current); dotsTimer.current = window.setTimeout(() => setDotsOn(false), 1400); };
   const dragX = useRef<number | null>(null);
-  const step = (dir: 1 | -1) => onSelect?.(pages[(idx + dir + pages.length) % pages.length].id);
+  const step = (dir: 1 | -1) => { pokeDots(); onSelect?.(pages[(idx + dir + pages.length) % pages.length].id); };
   return (
     <div
       className="widget"
@@ -401,7 +404,7 @@ export const Widget = memo(function Widget({ id, other, onSwap, onSelect }: { id
         <C />
       </div>
       {onSelect && (
-        <div className="w-dots" role="tablist" aria-label="Widget pages">
+        <div className={`w-dots ${dotsOn ? "show" : ""}`} role="tablist" aria-label="Widget pages">
           {pages.map((w, i) => (
             <button
               key={w.id}
@@ -410,7 +413,7 @@ export const Widget = memo(function Widget({ id, other, onSwap, onSelect }: { id
               aria-label={w.name}
               title={w.name}
               className={`w-dot ${i === idx ? "on" : ""}`}
-              onClick={() => onSelect(w.id)}
+              onClick={() => { pokeDots(); onSelect(w.id); }}
             />
           ))}
         </div>

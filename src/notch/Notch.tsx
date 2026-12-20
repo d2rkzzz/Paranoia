@@ -371,42 +371,8 @@ export function Notch() {
   };
 
   // Dynamic cover background: any media source with a cover (Brave,
-  // Spotify, paused too), whole island. Cursor stirs it like water:
-  // pointer velocity feeds an SVG displacement (liquid ripple) that
-  // decays smoothly; the reveal follows with lag. Loop stops at rest.
+  // Spotify, paused too), whole island, static blurred cover.
   const dynOn = s.dynamicBg && !s.reduceGpu && media.has && !!cover;
-  const melt = useRef({ x: 50, y: 50, tx: 50, ty: 50, energy: 0, raf: 0, lastX: 0, lastY: 0, phase: 0 });
-  const meltRefs = useRef<{ island: HTMLElement | null; disp: SVGFEDisplacementMapElement | null; turb: SVGFETurbulenceElement | null }>({ island: null, disp: null, turb: null });
-  const meltStep = () => {
-    const m = melt.current;
-    m.raf = 0;
-    m.x += (m.tx - m.x) * 0.14;
-    m.y += (m.ty - m.y) * 0.14;
-    m.energy *= 0.94;
-    m.phase += 0.045 + m.energy * 0.004;
-    const { island, disp, turb } = meltRefs.current;
-    if (island) {
-      island.style.setProperty("--mx", `${m.x}%`);
-      island.style.setProperty("--my", `${m.y}%`);
-    }
-    if (disp) disp.setAttribute("scale", String(Math.min(34, m.energy)));
-    if (turb) turb.setAttribute("baseFrequency", `${0.012 + Math.sin(m.phase) * 0.004} ${0.02 + Math.cos(m.phase * 0.8) * 0.006}`);
-    if (m.energy > 0.4 || Math.abs(m.tx - m.x) > 0.2 || Math.abs(m.ty - m.y) > 0.2) m.raf = requestAnimationFrame(meltStep);
-    else if (disp) disp.setAttribute("scale", "0");
-  };
-  const onMeltMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dynOn) return;
-    const el = e.currentTarget;
-    meltRefs.current.island = el;
-    const r = el.getBoundingClientRect();
-    const m = melt.current;
-    m.tx = ((e.clientX - r.left) / r.width) * 100;
-    m.ty = ((e.clientY - r.top) / r.height) * 100;
-    const v = Math.hypot(e.clientX - m.lastX, e.clientY - m.lastY);
-    m.lastX = e.clientX; m.lastY = e.clientY;
-    m.energy = Math.min(34, m.energy + v * 0.55);
-    if (!m.raf) m.raf = requestAnimationFrame(meltStep);
-  };
 
   const showOv = (o: Omit<Ov, "at">, ms = 1700) => {
     setOv({ ...o, at: Date.now() });
@@ -686,19 +652,10 @@ export function Notch() {
         data-playing={media.playing ? "1" : "0"}
         className={`island s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}) } as CSSProperties}
-        onPointerMove={(e) => { if (s.spotlight && !s.reduceGpu) onSpotMove(e); onMeltMove(e); }}
+        onPointerMove={(e) => { if (s.spotlight && !s.reduceGpu) onSpotMove(e); }}
       >
         {dynOn && cover && (
-          <div className="dyn-bg" aria-hidden="true">
-            <svg width="0" height="0" style={{ position: "absolute" }}>
-              <filter id="dyn-melt" x="-20%" y="-20%" width="140%" height="140%">
-                <feTurbulence ref={(n) => { meltRefs.current.turb = n; }} type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="2" seed="7" result="n" />
-                <feDisplacementMap ref={(n) => { meltRefs.current.disp = n; }} in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G" />
-              </filter>
-            </svg>
-            <img className="dyn-base" src={cover} alt="" />
-            <img className="dyn-reveal" src={cover} alt="" />
-          </div>
+          <div className="dyn-bg" aria-hidden="true"><img className="dyn-base" src={cover} alt="" /></div>
         )}
         {s.spotlight && !s.reduceGpu && <span className="spot-wash" aria-hidden="true" />}
         {s.spotlight && !s.reduceGpu && <span className="spot-ring" aria-hidden="true" />}

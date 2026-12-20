@@ -692,15 +692,7 @@ function Appearance() {
     <>
       <h1>Appearance</h1>
       <p className="lead">Accent colours and font for the notch and settings. Changes apply live.</p>
-      <h2>Mode</h2>
-      <div className="segmented">
-        {(["dark", "light"] as const).map((id) => (
-          <button key={id} className={`wopt ${s.colorMode === id ? "on" : ""}`} aria-pressed={s.colorMode === id} onClick={() => patch({ colorMode: id })}>
-            <span>{id === "dark" ? "Dark mode" : "Light mode"}</span>
-          </button>
-        ))}
-      </div>
-      <Opt title="Dynamic background" desc="While music plays, the Home background melts into the album cover and follows your cursor. Off, or Reduce GPU, removes it completely.">
+      <Opt title="Dynamic background" desc="While media plays, the panel background uses its cover art. Off, or Reduce GPU, removes it completely.">
         <Toggle on={s.dynamicBg} onChange={(v) => patch({ dynamicBg: v })} />
       </Opt>
       <h2>Theme</h2>

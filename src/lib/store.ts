@@ -224,7 +224,6 @@ export type Settings = {
   /** Panel tab order; always a permutation of SECTION_IDS after sanitize. */
   sectionOrder: SectionId[];
   theme: { mode: "preset" | "solid" | "gradient"; preset: string; solid: string; gradA: string; gradB: string };
-  colorMode: "dark" | "light";
   dynamicBg: boolean;
   font: string;
   customFonts: { id: string; name: string; dataUrl: string }[];
@@ -291,7 +290,6 @@ export const DEFAULT_SETTINGS: Settings = {
   sections: { home: true, calendar: true, tasks: true, tools: true, shelf: true },
   sectionOrder: [...SECTION_IDS],
   theme: { mode: "preset", preset: "sunset", solid: "#ff7aa8", gradA: "#ffb06b", gradB: "#8a7dff" },
-  colorMode: "dark",
   dynamicBg: true,
   font: "segoe",
   customFonts: [],
@@ -455,7 +453,6 @@ export function sanitizeSettings(raw: unknown): Settings {
     sections,
     sectionOrder,
     theme,
-    colorMode: s.colorMode === "light" ? "light" : "dark",
     dynamicBg: bool(s.dynamicBg, d.dynamicBg),
     font: str(s.font) || d.font,
     customFonts: (Array.isArray(s.customFonts) ? s.customFonts : [])
@@ -479,7 +476,7 @@ export function sanitizeSettings(raw: unknown): Settings {
 export function useSettings(): [Settings, (patch: Partial<Settings>) => void, boolean] {
   const [s, , ready] = useKv<Partial<Settings>>("settings", {});
   const merged = sanitizeSettings(s);
-  useEffect(() => { applyAppearance(merged); }, [JSON.stringify(merged.theme), merged.font, merged.widgetGradients, merged.spotlight, merged.reduceGpu, merged.colorMode, merged.dynamicBg, JSON.stringify(merged.customFonts.map((f) => f.id))]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { applyAppearance(merged); }, [JSON.stringify(merged.theme), merged.font, merged.widgetGradients, merged.spotlight, merged.reduceGpu, merged.dynamicBg, JSON.stringify(merged.customFonts.map((f) => f.id))]); // eslint-disable-line react-hooks/exhaustive-deps
   const patch = useCallback((p: Partial<Settings>) => {
     void kvPatch("settings", p as Record<string, unknown>).catch((e) => console.error("settings save failed", e));
   }, []);
@@ -566,7 +563,7 @@ export function applyAppearance(s: Settings) {
   root.style.setProperty("--grad", `linear-gradient(120deg, ${a}, ${b} 45%, ${c})`);
   root.dataset.widgetGradients = s.widgetGradients ? "1" : "0";
   root.dataset.spotlight = s.spotlight ? "1" : "0";
-  root.dataset.colorMode = s.colorMode;
+  delete root.dataset.colorMode;
   root.dataset.dynamicBg = s.dynamicBg ? "1" : "0";
   root.dataset.reduceGpu = s.reduceGpu ? "1" : "0";
   const custom = s.customFonts.find((x) => `custom:${x.id}` === s.font);
