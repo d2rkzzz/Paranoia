@@ -17,7 +17,8 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-fn toggle_ask(app: &AppHandle, mode: &str) {
+fn toggle_ask(app: &AppHandle, mode: &str) { toggle_ask_prefill(app, mode, None) }
+fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
     // Ask window is created lazily on first open: a hidden 760x560 WebView
     // created up front cost a whole renderer process + GPU surface forever
     // for a window most sessions never open. Mode rides in the URL hash so
@@ -70,12 +71,13 @@ fn toggle_ask(app: &AppHandle, mode: &str) {
     }
     let _ = w.show();
     let _ = w.set_focus();
-    let _ = app.emit_to("ask", "ask-open", if mode == "toggle" { "ask" } else { mode }.to_string());
+    let m = if mode == "toggle" { "ask" } else { mode };
+    match prefill { Some(p) => { let _ = app.emit_to("ask", "ask-open", serde_json::json!({ "mode": m, "prefill": p })); } None => { let _ = app.emit_to("ask", "ask-open", m.to_string()); } }
 }
 
 #[tauri::command]
-fn ask_open(app: AppHandle, mode: String) {
-    toggle_ask(&app, &mode);
+fn ask_open(app: AppHandle, mode: String, prefill: Option<String>) {
+    toggle_ask_prefill(&app, &mode, prefill);
 }
 
 #[tauri::command]

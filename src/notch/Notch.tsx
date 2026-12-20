@@ -410,7 +410,8 @@ export function Notch() {
     const f = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el.closest("input, textarea, select, [contenteditable]")) return;
-      if (e.key === "ArrowRight") cycleTab(1);
+      if (e.key === "Escape") { setOpen(false); void invoke("notch_collapse").catch(() => {}); }
+      else if (e.key === "ArrowRight") cycleTab(1);
       else if (e.key === "ArrowLeft") cycleTab(-1);
     };
     window.addEventListener("keydown", f);

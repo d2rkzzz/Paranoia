@@ -15,7 +15,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, State};
 use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 
-const MAX_TEXT: usize = 200_000;
+const MAX_TEXT: usize = 20_000;
 /// History cap. Pinned items are exempt and never trimmed.
 const MAX_ITEMS: usize = 500;
 
@@ -133,12 +133,16 @@ impl ClipStore {
 fn trim(items: &mut Vec<ClipItem>) -> Vec<ClipItem> {
     let mut removed = Vec::new();
     let mut unpinned = items.iter().filter(|x| !x.pinned).count();
+    let mut pinned = items.iter().filter(|x| x.pinned).count();
     let mut i = items.len();
-    while unpinned > MAX_ITEMS && i > 0 {
+    while (unpinned > MAX_ITEMS || pinned > MAX_ITEMS) && i > 0 {
         i -= 1;
-        if !items[i].pinned {
+        if !items[i].pinned && unpinned > MAX_ITEMS {
             removed.push(items.remove(i));
             unpinned -= 1;
+        } else if items[i].pinned && pinned > MAX_ITEMS {
+            removed.push(items.remove(i));
+            pinned -= 1;
         }
     }
     removed

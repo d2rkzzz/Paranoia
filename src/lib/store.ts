@@ -105,10 +105,30 @@ export async function kvSet<T>(key: string, value: T): Promise<void> {
 
 /** Merge fields into a stored object in Rust (under its lock), so windows
  *  patching different fields cannot clobber each other with stale blobs. */
+let pendingPatch: Record<string, unknown> | null = null;
+let patchTimer = 0;
+let patchWaiters: { ok: () => void; bad: (e: unknown) => void }[] = [];
 export async function kvPatch(key: string, patch: Record<string, unknown>): Promise<void> {
   const base = cache.get(key);
   const optimistic = { ...(base && typeof base === "object" ? (base as object) : {}), ...patch };
-  await enqueueWrite(key, optimistic, (origin) => invoke<unknown>("kv_patch", { key, patch, origin }));
+  if (key !== "settings") {
+    await enqueueWrite(key, optimistic, (origin) => invoke<unknown>("kv_patch", { key, patch, origin }));
+    return;
+  }
+  // Coalesce slider/typing bursts: optimistic now, one disk write per 250ms.
+  bump(key); cache.set(key, optimistic); notify(key, optimistic);
+  pendingPatch = { ...(pendingPatch ?? {}), ...patch };
+  window.clearTimeout(patchTimer);
+  return new Promise<void>((ok, bad) => {
+    patchWaiters.push({ ok, bad });
+    patchTimer = window.setTimeout(() => {
+      const merged = pendingPatch ?? {}; pendingPatch = null;
+      const waiters = patchWaiters; patchWaiters = [];
+      const opt = cache.get(key);
+      enqueueWrite(key, opt, (origin) => invoke<unknown>("kv_patch", { key, patch: merged, origin }))
+        .then(() => waiters.forEach((w) => w.ok()), (e) => waiters.forEach((w) => w.bad(e)));
+    }, 250);
+  });
 }
 
 /** React state backed by the shared store. */
@@ -313,6 +333,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
 };
 
+const validDate = (v: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); if (!m) return false; const dt = new Date(+m[1], +m[2] - 1, +m[3]); return dt.getFullYear() === +m[1] && dt.getMonth() === +m[2] - 1 && dt.getDate() === +m[3]; };
 const WIDGET_IDS: WidgetId[] = ["weather", "prayer", "clock", "moon", "focus", "battery", "countdown", "week", "water"];
 const clampNum = (v: unknown, min: number, max: number, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
@@ -418,7 +439,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     prayerSchool: s.prayerSchool === 1 ? 1 : 0,
     tempUnit: oneOf(s.tempUnit, ["celsius", "fahrenheit"] as const, d.tempUnit),
     clocks: [...new Set((Array.isArray(s.clocks) ? s.clocks : d.clocks).filter(isTimeZone))].slice(0, 12),
-    countdown: { label: str(rawCountdown.label, d.countdown.label), date: str(rawCountdown.date, d.countdown.date) },
+    countdown: { label: str(rawCountdown.label, d.countdown.label), date: validDate(str(rawCountdown.date)) ? str(rawCountdown.date) : d.countdown.date },
     waterGoal: clampNum(s.waterGoal, 1, 30, d.waterGoal),
     waterGlassMl: clampNum(s.waterGlassMl, 50, 1000, d.waterGlassMl),
     focusMinutes: clampNum(s.focusMinutes, 1, 180, d.focusMinutes),
@@ -478,7 +499,7 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void, bo
   const merged = sanitizeSettings(s);
   useEffect(() => { applyAppearance(merged); }, [JSON.stringify(merged.theme), merged.font, merged.widgetGradients, merged.spotlight, merged.reduceGpu, merged.dynamicBg, JSON.stringify(merged.customFonts.map((f) => f.id))]); // eslint-disable-line react-hooks/exhaustive-deps
   const patch = useCallback((p: Partial<Settings>) => {
-    void kvPatch("settings", p as Record<string, unknown>).catch((e) => console.error("settings save failed", e));
+    void kvPatch("settings", p as Record<string, unknown>).catch(() => window.dispatchEvent(new CustomEvent("paranoia-overlay", { detail: { kind: "note", value: 0, on: true, label: "Settings could not be saved", icon: "bell" } })));
   }, []);
   return [merged, patch, ready];
 }

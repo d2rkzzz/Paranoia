@@ -15,6 +15,7 @@ function when(ts: number) {
 
 export function Clipboard() {
   const [q, setQ] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
   const [limit, setLimit] = useState(60);
@@ -67,8 +68,8 @@ export function Clipboard() {
     <div className="col" style={{ height: "100%" }}>
       <div className="row">
         <span className="clip-search grow"><Icon name="search" size={13} /><input className="field" aria-label="Search clipboard history" placeholder={`Search ${total} item${total === 1 ? "" : "s"}…`} value={q} onChange={(e) => setQ(e.target.value)} />{q && <button className="side-search-clear" onClick={() => setQ("")} aria-label="Clear search"><Icon name="x" size={11} /></button>}</span>
-        <button className="btn sm ghost" onClick={() => act("clip_clear")} aria-label="Clear everything except pinned items" title="Clear everything except pinned items">
-          Clear
+        <button className="btn sm ghost" onClick={() => { if (confirmClear) { setConfirmClear(false); act("clip_clear"); } else { setConfirmClear(true); window.setTimeout(() => setConfirmClear(false), 3000); } }} aria-label="Clear everything except pinned items" title="Clear everything except pinned items">
+          {confirmClear ? "Sure?" : "Clear"}
         </button>
       </div>
       <div

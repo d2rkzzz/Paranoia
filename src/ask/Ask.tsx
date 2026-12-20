@@ -78,6 +78,7 @@ export function Ask() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [qr, setQr] = useState<QuickResult>(null);
+  const [qrFor, setQrFor] = useState("");
   const [copied, setCopied] = useState("");
   const abort = useRef<AbortController | null>(null);
   // Ask input undo history, same pattern as Translate below: the controlled
@@ -103,10 +104,12 @@ export function Ask() {
       el?.select();
     });
 
-  useEvent<string>("ask-open", (m) => {
+  useEvent<string | { mode: string; prefill?: string }>("ask-open", (m) => {
     window.clearTimeout(closeTimer.current);
     setClosing(false);
-    const next = m === "translate" ? "translate" : "ask";
+    const modeStr = typeof m === "string" ? m : m.mode;
+    if (typeof m !== "string" && m.prefill) resetAskHist(m.prefill);
+    const next = modeStr === "translate" ? "translate" : "ask";
     setMode(next);
     requestAnimationFrame(() => {
       const el = next === "ask" ? inputRef.current : srcRef.current;
@@ -161,7 +164,7 @@ export function Ask() {
     let alive = true;
     const t = setTimeout(() => {
       quick(input)
-        .then((r) => alive && setQr(r))
+        .then((r) => { if (alive) { setQr(r); setQrFor(input.trim()); } })
         .catch(() => alive && setQr(null));
     }, 120);
     return () => {
@@ -184,7 +187,7 @@ export function Ask() {
   const send = async () => {
     const q = input.trim();
     if (!q || busy) return;
-    if (qr) {
+    if (qr && qrFor === q) {
       copy(qr.value.replace(/[^\d.,\-eE+]/g, "").replace(/,/g, ""), "quick");
       return;
     }
@@ -467,7 +470,7 @@ export function Ask() {
         <div className="ask-foot" key={mode}>
           {mode === "ask" ? (
             <>
-              <span><kbd>Enter</kbd> {qr ? "copy result" : "send"}</span>
+              <span><kbd>Enter</kbd> {qr && qrFor === input.trim() ? "copy result" : "send"}</span>
               <span><kbd>Shift+Enter</kbd> new line</span>
               <span><kbd>Tab</kbd> translate</span>
               <span className="grow" />

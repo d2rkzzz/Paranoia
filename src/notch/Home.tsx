@@ -407,7 +407,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                     <button className="btn sm" onClick={() => patch({ lyrics: true })}>
                       <Icon name="lyrics" size={14} /> Turn lyrics on
                     </button>
-                    <button className="btn sm primary" onClick={() => invoke("ask_open", { mode: "ask" })}>
+                    <button className="btn sm primary" onClick={() => invoke("ask_open", { mode: "ask", prefill: `Tell me about "${media.title}"${media.artist ? ` by ${media.artist}` : ""}` })}>
                       <Icon name="spark" size={14} /> Ask about this song
                     </button>
                   </div>

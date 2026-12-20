@@ -122,6 +122,19 @@ fn redacted(key: &str, value: &Value, label: &str) -> Value {
         if label != "notch" && label != "settings" {
             obj.insert("icalUrls".into(), Value::Array(Vec::new()));
         }
+        // Font dataUrls are megabytes: only Settings (manage) and the
+        // window using the selected font need them.
+        if label != "settings" {
+            let selected = obj.get("font").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if let Some(fonts) = obj.get_mut("customFonts").and_then(|v| v.as_array_mut()) {
+                for f in fonts.iter_mut() {
+                    let keep = f.get("id").and_then(|v| v.as_str()).map(|id| format!("custom:{id}") == selected).unwrap_or(false);
+                    if !keep {
+                        if let Some(o) = f.as_object_mut() { o.insert("dataUrl".into(), Value::String(String::new())); }
+                    }
+                }
+            }
+        }
     }
     v
 }
