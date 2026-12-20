@@ -48,11 +48,12 @@ export function About() {
         <Row label={`What's new in ${CURRENT_VERSION}`} value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
-            Dynamic Background melts the album cover into the whole panel
-            while music plays. Clipboard moved into Shelf, Smart OCR closes
-            Paranoia before capture, and the volume bar hides until you
-            hover the speaker. Reminder Snooze is clickable, Esc closes the
-            panel, and cancelling OCR no longer freezes Paranoia.
+            Calendar now takes your own items: pick a day, hit + Add, set
+            a time and reminder, then edit, delete or clear them later.
+            Prayer times show the right hour in Morocco again, Clipboard
+            thumbnails are back, and a pile of small fixes landed for Ask,
+            currency copy, the song bar, seek keys, Shelf drops and
+            Reduce GPU.
           </div>
         )}
         <Row label="Website" value="github.com/d2rkzzz/Paranoia" onClick={() => open("https://github.com/d2rkzzz/Paranoia")} />
