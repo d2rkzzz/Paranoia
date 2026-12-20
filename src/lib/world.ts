@@ -170,9 +170,9 @@ function placeDate(p: Place, addDays: number): { y: number; m: number; d: number
  *  Moroccan clocks run +00, ICU still says +01), which shifted every prayer
  *  an hour early — Fajr 05:52 notified at 04:52. */
 export function prayerOffset(timing: string): number | null {
-  const m = timing.trim().match(/(?:T\d{2}:\d{2}(?::\d{2})?|\s\()([+-])(\d{2}):?(\d{2})\)?$/);
+  const m = timing.trim().match(/(?:T\d{2}:\d{2}(?::\d{2})?|\s\()([+-])(\d{2})(?::?(\d{2}))?\)?$/);
   if (!m) return /Z$/.test(timing.trim()) ? 0 : null;
-  return (m[1] === "-" ? -1 : 1) * (+m[2] * 60 + +m[3]);
+  return (m[1] === "-" ? -1 : 1) * (+m[2] * 60 + +(m[3] ?? 0));
 }
 
 /** Instant for one Aladhan timing (ISO8601 with offset, legacy "17:16 (+00)",
