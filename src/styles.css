@@ -2213,3 +2213,14 @@ html[data-reduce-gpu="1"] .acc, html[data-reduce-gpu="1"] .acc-inner { transitio
   .tab-badge { animation: none !important; }
   .acc, .acc-inner { transition: none !important; }
 }
+
+/* Shelf + Clipboard merged section */
+.shelf-clip { height: 100%; display: flex; flex-direction: column; gap: 8px; }
+.shelf-clip-page { flex: 1; min-height: 0; }
+.shelf-clip-page.slide-l { animation: slide-in-l 0.36s var(--ease-spring); }
+.shelf-clip-page.slide-r { animation: slide-in-r 0.36s var(--ease-spring); }
+.shelf-clip-toggle { align-self: flex-end; display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); }
+.shelf-clip-toggle button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--dim); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background 0.25s var(--ease), color 0.25s var(--ease), transform 0.2s var(--ease-pop); }
+.shelf-clip-toggle button:hover { color: var(--text); }
+.shelf-clip-toggle button:active { transform: scale(0.96); }
+.shelf-clip-toggle button.on { background: var(--accent); color: #fff; }

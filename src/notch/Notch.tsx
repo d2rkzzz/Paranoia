@@ -24,14 +24,14 @@ const winW = (scale: number) => (scale <= 1.05 ? 760 : 680 * scale + 46);
 const OPEN_W = 680;
 const OPEN_H = 440; // fits Home incl. session chips row; window height grows past 105% scale (dims in notch.rs)
 
-type Tab = "home" | "calendar" | "tasks" | "tools" | "shelf" | "clipboard";
+type Tab = "home" | "calendar" | "tasks" | "tools" | "shelf";
+type ShelfPage = "shelf" | "clipboard";
 const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: "home", name: "Home", icon: "home" },
   { id: "calendar", name: "Calendar", icon: "today" },
   { id: "tasks", name: "To-do", icon: "tasks" },
   { id: "tools", name: "Tools", icon: "tools" },
   { id: "shelf", name: "Shelf", icon: "shelf" },
-  { id: "clipboard", name: "Clipboard", icon: "clip" },
 ];
 
 function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void; onHold: () => void }) {
@@ -287,12 +287,35 @@ function useIdleData(s: Settings, active: boolean): IdleData {
 
 const sectionsKeyOf = (x: unknown) => JSON.stringify(x);
 
+
+/** Shelf section with Clipboard merged in: bottom-right toggle swaps the
+ *  two pages in a reserved row, so it never covers tiles or the list. */
+function ShelfSection({ page, setPage, dragOver }: { page: ShelfPage; setPage: (p: ShelfPage) => void; dragOver: boolean }) {
+  const shown: ShelfPage = dragOver ? "shelf" : page;
+  return (
+    <div className="shelf-clip">
+      <div key={shown} className={`shelf-clip-page ${shown === "clipboard" ? "slide-l" : "slide-r"}`}>
+        {shown === "shelf" ? <Shelf dragOver={dragOver} /> : <Clipboard />}
+      </div>
+      <div className="shelf-clip-toggle" role="tablist" aria-label="Shelf or Clipboard">
+        <button role="tab" aria-selected={shown === "shelf"} className={shown === "shelf" ? "on" : ""} onClick={() => setPage("shelf")}>
+          <Icon name="shelf" size={13} /> Shelf
+        </button>
+        <button role="tab" aria-selected={shown === "clipboard"} className={shown === "clipboard" ? "on" : ""} onClick={() => setPage("clipboard")}>
+          <Icon name="clip" size={13} /> Clipboard
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Panel page, memoised: the lyric-pill position tick re-renders Notch
  *  twice a second while music plays, and the invisible panel page must
  *  not re-render with it. Callers freeze `position` while closed, so the
  *  props only change when something the page shows actually changes. */
-const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, dragOver }: {
+const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, dragOver, shelfPage, setShelfPage }: {
   tab: Tab; open: boolean; media: Media; cover: string | null; position: number; dragOver: boolean;
+  shelfPage: ShelfPage; setShelfPage: (p: ShelfPage) => void;
 }) {
   return (
     <PanelOpen.Provider value={open}>
@@ -301,8 +324,7 @@ const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, d
         {tab === "calendar" && <Calendar />}
         {tab === "tasks" && <Tasks />}
         {tab === "tools" && <Tools />}
-        {tab === "shelf" && <Shelf dragOver={dragOver} />}
-        {tab === "clipboard" && <Clipboard />}
+        {tab === "shelf" && <ShelfSection page={shelfPage} setPage={setShelfPage} dragOver={dragOver} />}
       </div>
     </PanelOpen.Provider>
   );
@@ -312,6 +334,7 @@ export function Notch() {
   const [s, patch] = useSettings();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
+  const [shelfPage, setShelfPage] = useState<ShelfPage>("shelf");
   const [notes] = useKv<Note[]>("notifications", []);
   const [ov, setOv] = useState<Ov | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -403,6 +426,8 @@ export function Notch() {
   useEvent<unknown>("toggle-minimized", () => patch({ minimized: !s.minimized }));
   useEffect(() => { void emit("minimized-changed", s.minimized); }, [s.minimized]);
   useEvent<string>("notch-open", (t) => {
+    if (t === "clipboard") { setShelfPage("clipboard"); setTab("shelf"); return; }
+    if (t === "shelf") setShelfPage("shelf");
     const want = TABS.find((x) => x.id === t);
     if (!want) return;
     // Generic "open panel" (tray / panel shortcut) lands on the first visible
@@ -802,7 +827,7 @@ export function Notch() {
             <span className="panel-clock tnum">{fmtTime(now, s.use24h)}</span>
           </div>
           <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
-            <PanelPage tab={shownTab} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} />
+            <PanelPage tab={shownTab} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} shelfPage={shelfPage} setShelfPage={setShelfPage} />
           </div>
          </div>
         </div>

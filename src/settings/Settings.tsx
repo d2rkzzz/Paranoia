@@ -825,7 +825,7 @@ function Sections() {
   const [s, patch] = useSettings();
   const names: Record<keyof S["sections"], string> = {
     home: "Home", calendar: "Calendar", tasks: "To-do",
-    tools: "Tools", shelf: "Shelf", clipboard: "Clipboard",
+    tools: "Tools", shelf: "Shelf",
   };
   const rows = s.sectionOrder;
   const visible = rows.filter((id) => s.sections[id]).length;

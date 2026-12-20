@@ -174,8 +174,8 @@ export type IdleItemId = "time" | "prayer" | "focus" | "weather" | "moon" | "wor
 export type IdleTransition = "fade" | "slide-lr" | "slide-rl" | "slide-du" | "slide-ud" | "zoom";
 export const IDLE_ITEMS: IdleItemId[] = ["time", "prayer", "focus", "weather", "moon", "world", "logo"];
 
-export type SectionId = "home" | "calendar" | "tasks" | "tools" | "shelf" | "clipboard";
-export const SECTION_IDS: SectionId[] = ["home", "calendar", "tasks", "tools", "shelf", "clipboard"];
+export type SectionId = "home" | "calendar" | "tasks" | "tools" | "shelf";
+export const SECTION_IDS: SectionId[] = ["home", "calendar", "tasks", "tools", "shelf"];
 
 export type Settings = {
   notchStyle: "classic" | "floating" | "glass";
@@ -286,7 +286,7 @@ export const DEFAULT_SETTINGS: Settings = {
   minimized: false,
   followPlayingApp: true,
   preferredMediaApp: "",
-  sections: { home: true, calendar: true, tasks: true, tools: true, shelf: true, clipboard: true },
+  sections: { home: true, calendar: true, tasks: true, tools: true, shelf: true },
   sectionOrder: [...SECTION_IDS],
   theme: { mode: "preset", preset: "sunset", solid: "#ff7aa8", gradA: "#ffb06b", gradB: "#8a7dff" },
   font: "segoe",
@@ -364,20 +364,22 @@ export function sanitizeSettings(raw: unknown): Settings {
   const d = DEFAULT_SETTINGS;
   // Compat: the old "Today" section is now "Calendar"; a stored sections.today
   // carries over when sections.calendar was never written.
-  const storedSections = (s.sections && typeof s.sections === "object" ? s.sections : {}) as Partial<Settings["sections"]> & { today?: unknown };
+  const storedSections = (s.sections && typeof s.sections === "object" ? s.sections : {}) as Partial<Settings["sections"]> & { today?: unknown; clipboard?: unknown };
   const sections: Settings["sections"] = {
     home: bool(storedSections.home, d.sections.home),
     calendar: bool(storedSections.calendar, bool(storedSections.today, d.sections.calendar)),
     tasks: bool(storedSections.tasks, d.sections.tasks),
     tools: bool(storedSections.tools, d.sections.tools),
-    shelf: bool(storedSections.shelf, d.sections.shelf),
-    clipboard: bool(storedSections.clipboard, d.sections.clipboard),
+    // Clipboard merged into Shelf: visible if either old section was.
+    shelf: bool(storedSections.shelf, d.sections.shelf) || bool(storedSections.clipboard, false),
   };
   if (!Object.values(sections).some(Boolean)) sections.home = true;
   // Order from older/corrupt settings: keep known ids once, append any
   // missing (new sections land at the end instead of vanishing).
   const rawOrder = Array.isArray(s.sectionOrder) ? s.sectionOrder : [];
-  const sectionOrder: SectionId[] = [...new Set(rawOrder.filter((id): id is SectionId => SECTION_IDS.includes(id as SectionId)))];
+  // Old "clipboard" order slot maps onto the merged Shelf section.
+  const mappedOrder = rawOrder.map((id) => (id === "clipboard" ? "shelf" : id));
+  const sectionOrder: SectionId[] = [...new Set(mappedOrder.filter((id): id is SectionId => SECTION_IDS.includes(id as SectionId)))];
   for (const id of SECTION_IDS) if (!sectionOrder.includes(id)) sectionOrder.push(id);
   const rawWidgets = Array.isArray(s.widgets) ? s.widgets.filter((w) => WIDGET_IDS.includes(w)) : [];
   const widgets: [WidgetId, WidgetId] = [

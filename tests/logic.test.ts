@@ -96,7 +96,9 @@ eq("sanitize spotlight type", sanitizeSettings({ spotlight: "no" as never }).spo
 eq("sanitize defaults intact", sanitizeSettings({}).prayerMethod, "auto");
 eq("sanitize sectionOrder default", sanitizeSettings({}).sectionOrder, DEFAULT_SETTINGS.sectionOrder);
 eq("sanitize sectionOrder dedupe+append", sanitizeSettings({ sectionOrder: ["shelf", "bogus", "shelf", "home"] as never }).sectionOrder,
-  ["shelf", "home", "calendar", "tasks", "tools", "clipboard"]);
+  ["shelf", "home", "calendar", "tasks", "tools"]);
+eq("sanitize clipboard merges into shelf", sanitizeSettings({ sections: { shelf: false, clipboard: true } as never, sectionOrder: ["clipboard", "home"] as never }).sectionOrder, ["shelf", "home", "calendar", "tasks", "tools"]);
+eq("sanitize merged shelf visible", sanitizeSettings({ sections: { shelf: false, clipboard: true } as never }).sections.shelf, true);
 eq("sanitize sectionOrder corrupt", sanitizeSettings({ sectionOrder: "shelf" as never }).sectionOrder, DEFAULT_SETTINGS.sectionOrder);
 eq("sanitize place ok", sanitizeSettings({ place: { name: "Tangier", lat: 35.7, lon: -5.8, country: "MA", tz: "Africa/Casablanca" } }).place?.tz, "Africa/Casablanca");
 eq("sanitize place lat range", sanitizeSettings({ place: { name: "X", lat: 999, lon: 0, country: "" } }).place, null);
