@@ -108,14 +108,17 @@ export function useMedia(tickActive = true) {
     });
   };
   const [tick, setTick] = useState(0);
+  const gotEvent = useRef(false);
   useEffect(() => {
     invoke<[Media, string | null]>("media_get").then(([m, c]) => {
+      // A live event that landed first is newer than this initial read.
+      if (gotEvent.current) return;
       setMedia(m);
       setCover(c);
-    });
+    }).catch(() => { /* events will fill it in */ });
   }, []);
-  useEvent<Media>("media", setMedia);
-  useEvent<string | null>("media-cover", setCover);
+  useEvent<Media>("media", (m) => { gotEvent.current = true; setMedia(m); });
+  useEvent<string | null>("media-cover", (c) => { gotEvent.current = true; setCover(c); });
   useEffect(() => {
     // Collapsed pill with no lyrics on screen needs no position updates:
     // ticking re-rendered the whole notch twice a second for a clock that
@@ -165,7 +168,7 @@ export function startOfWeek(d = new Date()) {
   return s;
 }
 
-const HOTKEY_DEFAULTS: Record<string, string> = { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H" };
+const HOTKEY_DEFAULTS: Record<string, string> = { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T" };
 
 /** The global hotkeys that are actually active (another app may own the default ones). */
 export function useHotkeys() {

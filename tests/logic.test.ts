@@ -5,6 +5,7 @@ import { sanitizeSettings, DEFAULT_SETTINGS, readableAccent } from "../src/lib/s
 import { sanitizeFocus, sanitizeWater } from "../src/lib/data";
 import { parseIcs } from "../src/lib/ical";
 import { moon, methodFor, prayerInstant, pickNextPrayer } from "../src/lib/world";
+import { isNewer } from "../src/lib/update";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -25,6 +26,13 @@ eq("-3*-2", evaluate("-3*-2"), 6);
 eq("2(3+1)", evaluate("2(3+1)"), 8);
 eq("hello", evaluate("hello"), null);
 eq("1/0", evaluate("1/0"), null);
+eq("unclosed paren", evaluate("(2+3"), null);
+eq("200+(10%)", evaluate("200+(10%)"), 220);
+eq("200+10%*2", evaluate("200+10%*2"), 240);
+eq("isNewer release>prerelease", isNewer("0.3.4", "0.3.4-beta.1"), true);
+eq("isNewer prerelease<release", isNewer("0.3.4-beta.1", "0.3.4"), false);
+eq("isNewer prerelease order", isNewer("v0.3.4-beta.2", "0.3.4-beta.10"), false);
+eq("isNewer same", isNewer("0.3.3", "0.3.3"), false);
 
 const lrc = parseLrc("[00:01.50]First\n[00:05.00]Second\n[01:02.25][01:10.00]Chorus\nnoise");
 eq("lrc count", lrc.length, 4);

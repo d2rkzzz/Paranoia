@@ -12,11 +12,27 @@ export type UpdateResult =
   | { state: "update"; version: string; url: string }
   | { state: "current" | "none" | "error" };
 
-const parts = (v: string) => v.replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
+const parseVer = (v: string) => {
+  const [core, pre = ""] = v.replace(/^v/, "").split("+")[0].split(/-(.*)/s).filter((x) => x !== undefined) as [string, string?];
+  return { core: core.split(".").map((n) => parseInt(n, 10) || 0), pre: pre ? pre.split(".") : [] };
+};
 export function isNewer(remote: string, local: string): boolean {
-  const a = parts(remote), b = parts(local);
+  const a = parseVer(remote), b = parseVer(local);
   for (let i = 0; i < 3; i++) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+    if ((a.core[i] ?? 0) !== (b.core[i] ?? 0)) return (a.core[i] ?? 0) > (b.core[i] ?? 0);
+  }
+  // Same core: a release beats its prereleases (0.3.4 > 0.3.4-beta).
+  if (!a.pre.length && b.pre.length) return true;
+  if (a.pre.length && !b.pre.length) return false;
+  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+    const x = a.pre[i], y = b.pre[i];
+    if (x === undefined) return false;
+    if (y === undefined) return true;
+    const nx = /^\d+$/.test(x) ? +x : null, ny = /^\d+$/.test(y) ? +y : null;
+    if (nx !== null && ny !== null) { if (nx !== ny) return nx > ny; }
+    else if (nx !== null) return false;
+    else if (ny !== null) return true;
+    else if (x !== y) return x > y;
   }
   return false;
 }

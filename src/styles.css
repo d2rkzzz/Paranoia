@@ -2122,7 +2122,7 @@ html[data-reduce-gpu="1"] .error { animation: none; }
 html[data-reduce-gpu="1"] .shelf-tile.just-added,
 html[data-reduce-gpu="1"] .icon-btn.pin-pulse svg { animation: none; }
 
-/* Spotlight border (Gemini spec from reel): cursor-tracked light in the
+/* Spotlight border: cursor-tracked light in the
    user's Appearance theme colours (--accent core, --accent2 falloff,
    readable variants so dark custom colours stay visible; vars update
    live on theme change) masked to the 1px perimeter + faint inner wash.

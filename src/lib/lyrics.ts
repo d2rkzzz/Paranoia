@@ -79,7 +79,9 @@ export function fetchLyrics(title: string, artist: string, album: string, durati
     } catch {
       /* not an exact match: fall back to search */
     }
-    if (!result || (!result.synced.length && !result.plain)) {
+    // An instrumental exact match is an answer, not a miss: do not let the
+    // search fallback replace it with another track's lyrics.
+    if (!result?.instrumental && (!result || (!result.synced.length && !result.plain))) {
       try {
         const p = new URLSearchParams({ track_name: c.title });
         if (c.artist) p.set("artist_name", c.artist);
@@ -128,11 +130,13 @@ import type { Media } from "./hooks";
 export function useLyrics(media: Media, position: number, enabled: boolean) {
   const [ly, setLy] = useState<Lyrics | undefined>(undefined);
   useEffect(() => {
-    if (!enabled || !media.has) return;
+    if (!enabled || !media.has) { setLy(undefined); return; }
     let alive = true;
     setLy(undefined);
     const t = setTimeout(() => {
-      fetchLyrics(media.title, media.artist, media.album, media.duration).then((r) => alive && setLy(r));
+      fetchLyrics(media.title, media.artist, media.album, media.duration)
+        .then((r) => alive && setLy(r))
+        .catch(() => alive && setLy(null));
     }, 300);
     return () => {
       alive = false;

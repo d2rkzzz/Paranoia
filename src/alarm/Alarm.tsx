@@ -98,7 +98,8 @@ export function Alarm() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info, busy]);
 
   const time = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !s.use24h }).replace(/\s?[ap]m$/i, "");
   const ampm = s.use24h ? "" : now.getHours() < 12 ? "AM" : "PM";

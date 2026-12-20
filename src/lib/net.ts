@@ -16,18 +16,24 @@ export async function fetch(url: string, init: NetInit = {}): Promise<Response> 
   const onAbort = () => ctl.abort(signal?.reason);
   if (signal?.aborted) onAbort();
   else signal?.addEventListener("abort", onAbort, { once: true });
+  // Timer and caller-abort stay attached after headers arrive: both must
+  // also bound reading the body, which happens after this returns. They
+  // detach when the timeout/abort fires, so nothing leaks past it.
+  ctl.signal.addEventListener("abort", () => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }, { once: true });
   try {
     return await pluginFetch(url, { ...rest, signal: ctl.signal, connectTimeout: 15000 } as RequestInit);
-  } finally {
-    // Timer intentionally not cleared: it must also bound reading the body,
-    // which happens after this returns. Aborting a finished request is a no-op.
-    void timer;
+  } catch (e) {
+    clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
+    throw e;
   }
 }
 
 /** Read a body with a hard size cap, streaming when the platform allows it. */
-async function readCapped(r: Response, maxBytes: number): Promise<string> {
+export async function readCapped(r: Response, maxBytes: number): Promise<string> {
   const declared = Number(r.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) throw new Error("response too large");
   if (!r.body?.getReader) {

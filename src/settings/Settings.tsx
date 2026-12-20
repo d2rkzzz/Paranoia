@@ -1131,7 +1131,7 @@ function Tools() {
     <>
       <h1>Clipboard & OCR</h1>
       <h2>Clipboard history</h2>
-      <p className="lead">Text and images you copy are kept on this PC only, up to the newest 500 items. Pinned items are never trimmed and survive Clear. Open it with <kbd>{keys.clipboard || "Tray > Clipboard"}</kbd>. Copies marked private by password managers are never recorded. OCR text is never recorded here either; the last OCR result stays in Tools until you Clear it.</p>
+      <p className="lead">Text and images you copy are kept on this PC only, up to the newest 500 unpinned and 500 pinned items. Pinned items survive Clear. Open it with <kbd>{keys.clipboard || "Tray > Clipboard"}</kbd>. Copies marked private by password managers are never recorded. OCR text is never recorded here either; the last OCR result stays in Tools until you Clear it.</p>
       <Opt title="Keep clipboard history" desc="Off stops recording new copies. What is already saved stays until you clear it.">
         <Toggle on={s.clipboardHistory} onChange={(v) => patch({ clipboardHistory: v })} />
       </Opt>

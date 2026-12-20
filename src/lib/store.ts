@@ -60,9 +60,12 @@ export async function kvGet<T>(key: string, fallback: T): Promise<T> {
  *  value rolls back to the last persisted one (unless a newer set already
  *  superseded it) and the error is thrown, never reported as success. */
 function enqueueWrite(key: string, optimistic: unknown, write: (origin: string) => Promise<unknown>): Promise<unknown> {
-  bump(key);
-  cache.set(key, optimistic);
-  notify(key, optimistic);
+  // Debounced patches already notified optimistically; do not notify twice.
+  if (cache.get(key) !== optimistic) {
+    bump(key);
+    cache.set(key, optimistic);
+    notify(key, optimistic);
+  }
   const origin = `${Math.random().toString(36).slice(2)}-${++writeSeq}`;
   ownWrites.add(origin);
   pendingWrites.set(key, (pendingWrites.get(key) ?? 0) + 1);
@@ -109,6 +112,9 @@ let pendingPatch: Record<string, unknown> | null = null;
 let patchTimer = 0;
 let patchWaiters: { ok: () => void; bad: (e: unknown) => void }[] = [];
 export async function kvPatch(key: string, patch: Record<string, unknown>): Promise<void> {
+  // Cold cache: load first, or the optimistic value is a partial object
+  // that blanks every other field until the merged reply lands.
+  if (!cache.has(key)) await kvGet(key, {}).catch(() => {});
   const base = cache.get(key);
   const optimistic = { ...(base && typeof base === "object" ? (base as object) : {}), ...patch };
   if (key !== "settings") {
@@ -117,12 +123,16 @@ export async function kvPatch(key: string, patch: Record<string, unknown>): Prom
   }
   // Coalesce slider/typing bursts: optimistic now, one disk write per 250ms.
   bump(key); cache.set(key, optimistic); notify(key, optimistic);
+  // Count as a pending write during the debounce too, or a remote
+  // broadcast in that window rolls the optimistic value back.
+  if (!pendingPatch) pendingWrites.set(key, (pendingWrites.get(key) ?? 0) + 1);
   pendingPatch = { ...(pendingPatch ?? {}), ...patch };
   window.clearTimeout(patchTimer);
   return new Promise<void>((ok, bad) => {
     patchWaiters.push({ ok, bad });
     patchTimer = window.setTimeout(() => {
       const merged = pendingPatch ?? {}; pendingPatch = null;
+      pendingWrites.set(key, (pendingWrites.get(key) ?? 1) - 1);
       const waiters = patchWaiters; patchWaiters = [];
       const opt = cache.get(key);
       enqueueWrite(key, opt, (origin) => invoke<unknown>("kv_patch", { key, patch: merged, origin }))

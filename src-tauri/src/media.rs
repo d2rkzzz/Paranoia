@@ -408,14 +408,16 @@ pub fn start(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn media_get(ctl: State<'_, MediaCtl>) -> (MediaState, Option<String>) {
+pub fn media_get(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>) -> (MediaState, Option<String>) {
+    if window.label() != "notch" { return Default::default(); }
     let s = ctl.last.lock().map(|s| s.clone()).unwrap_or_default();
     let c = ctl.cover.lock().map(|c| c.clone()).unwrap_or_default();
     (s, c)
 }
 
 #[tauri::command]
-pub fn media_control(ctl: State<'_, MediaCtl>, action: String, value: Option<f64>) {
+pub fn media_control(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>, action: String, value: Option<f64>) {
+    if window.label() != "notch" { return; }
     let cmd = match action.as_str() {
         "toggle" => Cmd::Toggle,
         "play" => Cmd::Play,
@@ -433,7 +435,8 @@ pub fn media_control(ctl: State<'_, MediaCtl>, action: String, value: Option<f64
 }
 
 #[tauri::command]
-pub fn media_select(ctl: State<'_, MediaCtl>, id: String) {
+pub fn media_select(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>, id: String) {
+    if window.label() != "notch" { return; }
     if let Ok(mut s) = ctl.selected.lock() { *s = id.clone(); }
     if let Ok(tx) = ctl.tx.lock() {
         if let Some(tx) = tx.as_ref() { let _ = tx.try_send(Cmd::Select(id)); }
@@ -441,7 +444,8 @@ pub fn media_select(ctl: State<'_, MediaCtl>, id: String) {
 }
 
 #[tauri::command]
-pub fn media_set_follow(ctl: State<'_, MediaCtl>, follow: bool) {
+pub fn media_set_follow(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>, follow: bool) {
+    if window.label() != "notch" { return; }
     if let Ok(mut f) = ctl.follow.lock() { *f = follow; }
     if let Ok(tx) = ctl.tx.lock() {
         if let Some(tx) = tx.as_ref() { let _ = tx.try_send(Cmd::SetFollow(follow)); }

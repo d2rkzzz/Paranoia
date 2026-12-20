@@ -32,7 +32,7 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
 ## What it does
 
 <p align="center">
-  <img src="assets/readme/sections.svg" alt="Paranoia sections: Home, Calendar, To-do, Tools, Shelf and Clipboard" />
+  <img src="assets/readme/sections.svg" alt="Paranoia sections: Home, Calendar, To-do, Tools and Shelf (Clipboard inside Shelf)" />
 </p>
 
 - **Music.** Now Playing from Windows media controls: Spotify, Apple Music, YouTube,
@@ -52,7 +52,8 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
   **Settings > Notch & widgets > Fullscreen alarm** switches it to a small window that
   still rings until you stop it. **Enter** or **Esc** stops the alarm, **S** snoozes it.
 - **Clipboard history.** Searchable and pinnable, text and images, **Ctrl+Alt+V**. Keeps
-  the newest 500 items; pinned items are never trimmed. Copies that password managers
+  the newest 500 unpinned and 500 pinned items (oldest trimmed first in each).
+  Copies that password managers
   mark as private are never recorded. **Settings > Clipboard & OCR > Keep clipboard
   history** stops recording new copies; what is saved stays until you clear it.
 - **Smart OCR.** **Ctrl+Alt+O**, drag a box over anything on screen, the text is read
@@ -192,7 +193,8 @@ applies live:
   the notch lives on (primary by default; unplug it and the notch falls back to the
   primary screen, then returns when you plug it back in), your 2 Home widgets, weather
   units, world clocks, countdown, focus/water lengths.
-- **Sections:** show or hide the panel tabs (Home, Calendar, To-do, Tools, Shelf, Clipboard).
+- **Sections:** show or hide and reorder the panel tabs (Home, Calendar, To-do, Tools,
+  Shelf — Clipboard lives inside Shelf, switch with the icons at its bottom).
 
 ## Privacy
 

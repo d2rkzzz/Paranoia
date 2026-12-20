@@ -17,9 +17,29 @@ export async function searchPlaces(q: string): Promise<Place[]> {
   }));
 }
 
+// PC timezone -> country, for the prayer-method countries only: Windows
+// location gives coordinates, and without a country the method fell back
+// to Aladhan's guess and "today" used the wrong zone near midnight.
+const COUNTRY_BY_TZ: Record<string, string> = {
+  "Asia/Jakarta": "ID", "Asia/Makassar": "ID", "Asia/Jayapura": "ID", "Asia/Kuala_Lumpur": "MY",
+  "Asia/Singapore": "SG", "Asia/Brunei": "BN", "Europe/Istanbul": "TR", "Asia/Riyadh": "SA",
+  "Asia/Aden": "YE", "Asia/Dubai": "AE", "Asia/Qatar": "QA", "Asia/Kuwait": "KW", "Asia/Bahrain": "BH",
+  "Asia/Muscat": "OM", "Africa/Cairo": "EG", "Africa/Khartoum": "SD", "Africa/Tripoli": "LY",
+  "Asia/Beirut": "LB", "Asia/Damascus": "SY", "Asia/Karachi": "PK", "Asia/Kolkata": "IN",
+  "Asia/Dhaka": "BD", "Asia/Kabul": "AF", "Asia/Colombo": "LK", "Asia/Kathmandu": "NP",
+  "Asia/Tehran": "IR", "Europe/London": "GB", "Europe/Paris": "FR", "Europe/Moscow": "RU",
+  "Asia/Almaty": "KZ", "Asia/Tashkent": "UZ", "Africa/Casablanca": "MA", "Africa/Algiers": "DZ",
+  "Africa/Tunis": "TN", "Asia/Amman": "JO", "Asia/Hebron": "PS", "Europe/Lisbon": "PT",
+  // US and Canada share method 2, so the exact one does not matter here.
+  "America/New_York": "US", "America/Chicago": "US", "America/Denver": "US",
+  "America/Los_Angeles": "US", "America/Toronto": "CA", "America/Vancouver": "CA",
+};
+
 export async function myLocation(): Promise<Place> {
   const [lat, lon] = await invoke<[number, number]>("geolocate");
-  return { name: "My location", lat, lon, country: "" };
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  const country = (tz && COUNTRY_BY_TZ[tz]) || "";
+  return { name: "My location", lat, lon, country, tz };
 }
 
 /** The place used by weather and prayer widgets: My location (cached 1h) or the chosen city. */

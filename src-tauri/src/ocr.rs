@@ -167,7 +167,8 @@ pub fn ocr_image(window: tauri::WebviewWindow, state: State<'_, OcrState>) -> Op
 }
 
 #[tauri::command]
-pub fn ocr_cancel(app: AppHandle, state: State<'_, OcrState>) {
+pub fn ocr_cancel(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, OcrState>) {
+    if window.label() != "ocr" { return; }
     state.1.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut s) = state.0.lock() {
         *s = None;
@@ -179,7 +180,11 @@ pub fn ocr_cancel(app: AppHandle, state: State<'_, OcrState>) {
 }
 
 #[tauri::command]
-pub fn ocr_languages() -> Vec<(String, String)> {
+pub async fn ocr_languages(window: tauri::WebviewWindow) -> Vec<(String, String)> {
+    if window.label() != "settings" { return Vec::new(); }
+    // spawn_blocking, not thread::join on the command thread: listing
+    // recognizer languages must not freeze the Settings window.
+    tauri::async_runtime::spawn_blocking(|| {
     let run = || -> windows::core::Result<Vec<(String, String)>> {
         let langs = OcrEngine::AvailableRecognizerLanguages()?;
         let mut v = Vec::new();
@@ -188,13 +193,12 @@ pub fn ocr_languages() -> Vec<(String, String)> {
         }
         Ok(v)
     };
-    thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         run().unwrap_or_default()
     })
-    .join()
+    .await
     .unwrap_or_default()
 }
 

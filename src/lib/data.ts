@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { loadCalendars, type CalEvent } from "./ical";
 import { ymd, startOfWeek, usePanelOpen } from "./hooks";
-import { kvGet, kvSet, useKv, type Todo } from "./store";
+import { kvGet, kvPatch, useKv, type Todo } from "./store";
 
 // ---------------------------------------------------------------- calendar
 
@@ -128,7 +128,17 @@ export function useFocus(): [Focus, (v: Focus | ((old: Focus) => Focus)) => void
   return [sanitizeFocus(f), set, ready];
 }
 
-export async function focusAction(action: "start" | "pause" | "resume" | "reset" | "skip" | "break" | "extend", focusMin: number, breakMin: number) {
+// Serialized in-process: two rapid actions (double-click, alarm + panel)
+// must not both compute from the same stale state. kvPatch then merges
+// fields in Rust instead of a whole-blob write. Cross-window simultaneity
+// can still race, but each write now lands as one merged object.
+let focusQueue: Promise<unknown> = Promise.resolve();
+export function focusAction(action: "start" | "pause" | "resume" | "reset" | "skip" | "break" | "extend", focusMin: number, breakMin: number): Promise<void> {
+  const run = focusQueue.catch(() => {}).then(() => focusActionInner(action, focusMin, breakMin));
+  focusQueue = run;
+  return run;
+}
+async function focusActionInner(action: "start" | "pause" | "resume" | "reset" | "skip" | "break" | "extend", focusMin: number, breakMin: number) {
   const f = sanitizeFocus(await kvGet<Focus>("focus", FOCUS0));
   focusMin = Number.isFinite(focusMin) && focusMin > 0 ? focusMin : 25;
   breakMin = Number.isFinite(breakMin) && breakMin > 0 ? breakMin : 5;
@@ -149,7 +159,7 @@ export async function focusAction(action: "start" | "pause" | "resume" | "reset"
       ? { mode: "break", endsAt: Date.now() + breakMin * 60_000, left: null, sessions: sessions + 1, date: today, total: breakMin * 60_000 }
       : { ...FOCUS0, sessions, date: today };
   }
-  await kvSet("focus", next);
+  await kvPatch("focus", { ...next, total: next.total ?? null });
 }
 
 export function focusRemaining(raw: Focus, now = Date.now()) {
@@ -166,11 +176,21 @@ export type Water = { date: string; count: number };
 export function useWater(): [number, (delta: number) => void] {
   const [raw, setW] = useKv<Water>("water", { date: "", count: 0 });
   const w = sanitizeWater(raw);
+  // Re-render at midnight, or yesterday's count stays on screen all day
+  // in a panel/widget that never otherwise re-renders.
+  const [dayTick, setDayTick] = useState(0);
+  useEffect(() => {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    const t = setTimeout(() => setDayTick((x) => x + 1), midnight - now.getTime() + 50);
+    return () => clearTimeout(t);
+  }, [dayTick]);
   const today = ymd(new Date());
   const count = w.date === today ? w.count : 0;
   return [count, (delta: number) => setW((oldRaw) => {
     const old = sanitizeWater(oldRaw);
     const d = Number.isFinite(delta) ? delta : 0;
-    return { date: today, count: Math.max(0, (old.date === today ? old.count : 0) + d) };
+    const day = ymd(new Date());
+    return { date: day, count: Math.max(0, (old.date === day ? old.count : 0) + d) };
   })];
 }

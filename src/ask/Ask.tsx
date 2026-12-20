@@ -54,7 +54,12 @@ export function KeySetup({ onSaved }: { onSaved?: () => void }) {
 
 export function Ask() {
   const [s, patch, ready] = useSettings();
-  const [mode, setMode] = useState<"ask" | "translate">(() => (location.hash === "#translate" ? "translate" : "ask"));
+  const [mode, setMode] = useState<"ask" | "translate">(() => (location.hash.startsWith("#translate") ? "translate" : "ask"));
+  // First (lazy) open: prefill rides in the hash (#ask?p=...), see lib.rs.
+  const [initialPrefill] = useState(() => {
+    const q = location.hash.split("?p=")[1];
+    try { return q ? decodeURIComponent(q) : ""; } catch { return ""; }
+  });
   const cardRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const srcRef = useRef<HTMLTextAreaElement>(null);
@@ -73,7 +78,7 @@ export function Ask() {
   };
 
   // Ask state
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialPrefill);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -84,7 +89,7 @@ export function Ask() {
   // Ask input undo history, same pattern as Translate below: the controlled
   // textarea breaks WebView2's native undo stack, so keep our own. Entries
   // carry the caret so undo/redo land where the edit happened.
-  const askHist = useRef<{ stack: { v: string; caret: number }[]; pos: number; at: number; burst: boolean }>({ stack: [{ v: "", caret: 0 }], pos: 0, at: 0, burst: false });
+  const askHist = useRef<{ stack: { v: string; caret: number }[]; pos: number; at: number; burst: boolean }>({ stack: [{ v: initialPrefill, caret: initialPrefill.length }], pos: 0, at: 0, burst: false });
   // Bumped by New chat: a send that resolves after it must not resurrect
   // the cleared turns/input or clear the next send's busy state.
   const gen = useRef(0);
@@ -96,6 +101,7 @@ export function Ask() {
   const [trBusy, setTrBusy] = useState(false);
   const [trErr, setTrErr] = useState("");
   const hist = useRef<{ stack: string[]; pos: number; at: number }>({ stack: [""], pos: 0, at: 0 });
+  const trGen = useRef(0); // bumped on edit/target change: stale results drop
 
   const focusInput = () =>
     requestAnimationFrame(() => {
@@ -108,7 +114,7 @@ export function Ask() {
     window.clearTimeout(closeTimer.current);
     setClosing(false);
     const modeStr = typeof m === "string" ? m : m.mode;
-    if (typeof m !== "string" && m.prefill) resetAskHist(m.prefill);
+    if (typeof m !== "string" && m.prefill !== undefined) { resetAskHist(m.prefill); setInput(m.prefill); }
     const next = modeStr === "translate" ? "translate" : "ask";
     setMode(next);
     requestAnimationFrame(() => {
@@ -188,7 +194,8 @@ export function Ask() {
     const q = input.trim();
     if (!q || busy) return;
     if (qr && qrFor === q) {
-      copy(qr.value.replace(/[^\d.,\-eE+]/g, "").replace(/,/g, ""), "quick");
+      // Strip the currency code first, or EUR leaves a dangling "E".
+      copy(qr.value.replace(/\s*[A-Za-z]{3}$/, "").replace(/[^\d.,\-eE+]/g, "").replace(/,/g, ""), "quick");
       return;
     }
     const history: Turn[] = [...turns, { role: "user", text: q }];
@@ -263,6 +270,7 @@ export function Ask() {
   };
 
   const setSource = (v: string, force = false) => {
+    trGen.current++;
     const h = hist.current;
     const now = Date.now();
     if (!force && now - h.at < 700 && h.pos === h.stack.length - 1 && h.pos > 0) h.stack[h.pos] = v;
@@ -287,11 +295,14 @@ export function Ask() {
     if (!t || trBusy) return;
     setTrBusy(true);
     setTrErr("");
+    const gen = trGen.current;
     try {
       const r = await translate(s.geminiKey, s.geminiModel, t, s.translateTarget);
+      if (trGen.current !== gen) return;
       setOut(r.translation);
       setDetected(r.detected);
     } catch (e) {
+      if (trGen.current !== gen) return;
       const m = (e as Error).message;
       if (m !== "NO_KEY") setTrErr(m);
     } finally {
@@ -353,7 +364,7 @@ export function Ask() {
           ) : (
             <div className="grow" style={{ fontSize: 15, color: "var(--dim)" }}>
               Translate to{" "}
-              <select aria-label="Translate into" className="field" style={{ width: "auto", display: "inline-block", height: 28 }} value={s.translateTarget} onChange={(e) => patch({ translateTarget: e.target.value })}>
+              <select aria-label="Translate into" className="field" style={{ width: "auto", display: "inline-block", height: 28 }} value={s.translateTarget} onChange={(e) => { trGen.current++; patch({ translateTarget: e.target.value }); }}>
                 {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
               </select>
             </div>

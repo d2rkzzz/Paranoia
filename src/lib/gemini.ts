@@ -1,6 +1,6 @@
 // Google Gemini (free API key from Google AI Studio). The key is stored only on this PC
 // and sent only to generativelanguage.googleapis.com.
-import { fetch } from "./net";
+import { fetch, readCapped } from "./net";
 
 export type Turn = { role: "user" | "model"; text: string };
 
@@ -23,15 +23,15 @@ async function generate(key: string, model: string, body: unknown, signal?: Abor
   });
   let data: GenResponse = {};
   try {
-    data = (await r.json()) as GenResponse;
+    data = JSON.parse(await readCapped(r, 2 * 1024 * 1024)) as GenResponse;
   } catch {
-    /* non-JSON error page */
+    /* non-JSON or oversized error page */
   }
   if (!r.ok) {
     const msg = data.error?.message ?? `${r.status} ${r.statusText}`;
-    if (r.status === 400 && /API key/i.test(msg)) throw new Error("That Gemini key was rejected. Check it in Settings > Ask.");
+    if (r.status === 400 && /API key/i.test(msg)) throw new Error("That Gemini key was rejected. Check it in Settings > Ask & Translate.");
     if (r.status === 429) throw new Error("Gemini free-tier limit reached. Wait a minute and try again.");
-    if (r.status === 404) throw new Error(`Model "${model}" was not found. Pick another model in Settings > Ask.`);
+    if (r.status === 404) throw new Error(`Model "${model}" was not found. Pick another model in Settings > Ask & Translate.`);
     throw new Error(msg);
   }
   if (data.promptFeedback?.blockReason) throw new Error(`Gemini blocked this request (${data.promptFeedback.blockReason}).`);

@@ -22,7 +22,10 @@ pub struct Battery {
 }
 
 #[tauri::command]
-pub fn battery() -> Battery {
+pub fn battery(window: tauri::WebviewWindow) -> Battery {
+    if window.label() != "notch" {
+        return Battery { has_battery: false, percent: 0, charging: false, plugged: true, saver: false, seconds_left: -1 };
+    }
     let mut s = SYSTEM_POWER_STATUS::default();
     let ok = unsafe { GetSystemPowerStatus(&mut s) }.is_ok();
     if !ok {
@@ -71,9 +74,15 @@ fn open_refused(path: &str) -> Option<&'static str> {
         return Some("Network paths cannot be opened from the Shelf. Use Show in Explorer instead.");
     }
     let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    // Windows strips trailing dots/spaces and treats name:stream as ADS:
-    // normalize both away before reading the extension.
-    let base = base.trim_end_matches(['.', ' ']).split(':').next().unwrap_or(base);
+    // Drive-relative "C:evil.exe" keeps its name after the drive colon.
+    let base = match base.as_bytes() {
+        [a, b':', ..] if a.is_ascii_alphabetic() => &base[2..],
+        _ => base,
+    };
+    // Windows treats name:stream as ADS and strips trailing dots/spaces
+    // from the name part: cut the stream first, then trim, or
+    // "evil.exe.:$DATA" hides its extension behind the dot.
+    let base = base.split(':').next().unwrap_or(base).trim_end_matches(['.', ' ']);
     let ext = base.rsplit_once('.').map(|(_, e)| e.trim().to_ascii_lowercase()).unwrap_or_default();
     if matches!(
         ext.as_str(),
@@ -103,11 +112,19 @@ pub fn reveal_path(window: tauri::WebviewWindow, path: String) -> Result<(), Str
     if window.label() != "notch" {
         return Err("not allowed".into());
     }
+    // Same UNC refusal as open_path: revealing a share can hang and leak
+    // credentials to a server the user did not name.
+    if path.starts_with("\\\\") || path.starts_with("//") {
+        return Err("Network paths cannot be shown from the Shelf.".into());
+    }
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn open_url(url: String) -> Result<(), String> {
+pub fn open_url(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+    if !matches!(window.label(), "ask" | "settings" | "about") {
+        return Err("not allowed".into());
+    }
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("Only web links can be opened".into());
     }
@@ -165,12 +182,15 @@ pub fn open_settings(app: &AppHandle, section: Option<&str>) {
 }
 
 #[tauri::command]
-pub fn show_settings(app: AppHandle, section: Option<String>) {
+pub fn show_settings(app: AppHandle, window: tauri::WebviewWindow, section: Option<String>) {
+    if window.label() != "notch" { return; }
     open_settings(&app, section.as_deref());
 }
 
 #[tauri::command]
-pub fn quit(app: AppHandle) {
+pub fn quit(app: AppHandle, window: tauri::WebviewWindow) {
+    // About page lives in its own window and inside Settings.
+    if !matches!(window.label(), "about" | "settings") { return; }
     app.exit(0);
 }
 

@@ -118,9 +118,14 @@ function PrayerW() {
   const panelOpen = usePanelOpen();
   useEffect(() => {
     if (!place || !panelOpen) return;
-    nextPrayer(place, s.prayerMethod, s.prayerSchool)
-      .then((r) => (setNp({ ...r.next, tz: r.day.tz }), setErr("")))
-      .catch((e) => setErr(String(e.message ?? e)));
+    let alive = true;
+    const load = () => nextPrayer(place, s.prayerMethod, s.prayerSchool)
+      .then((r) => alive && (setNp({ ...r.next, tz: r.day.tz }), setErr("")))
+      .catch((e) => alive && setErr(String(e.message ?? e)));
+    void load();
+    // Retry a failed first load instead of showing the error until reopen.
+    const t = setInterval(load, 5 * 60_000);
+    return () => { alive = false; clearInterval(t); };
   }, [place, s.prayerMethod, s.prayerSchool, np && np.at.getTime() < now.getTime() ? minute : 0, panelOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const left = np ? Math.max(0, np.at.getTime() - now.getTime()) : 0;
   const h = Math.floor(left / 3600_000);

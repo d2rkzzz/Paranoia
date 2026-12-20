@@ -26,8 +26,16 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
     if app.get_webview_window("ask").is_none() {
         let app2 = app.clone();
         let mode2 = if mode == "toggle" { "ask".to_string() } else { mode.to_string() };
+        // Prefill rides in the hash too, or the first (lazy) open drops it.
+        let hash = match &prefill {
+            Some(p) => format!("{mode2}?p={}", p.bytes().map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            }).collect::<String>()),
+            None => mode2,
+        };
         std::thread::spawn(move || {
-            let built = WebviewWindowBuilder::new(&app2, "ask", WebviewUrl::App(format!("index.html#{mode2}").into()))
+            let built = WebviewWindowBuilder::new(&app2, "ask", WebviewUrl::App(format!("index.html#{hash}").into()))
                 .title("Ask Paranoia")
                 .decorations(false)
                 .transparent(true)
@@ -76,12 +84,14 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
 }
 
 #[tauri::command]
-fn ask_open(app: AppHandle, mode: String, prefill: Option<String>) {
+fn ask_open(app: AppHandle, window: tauri::WebviewWindow, mode: String, prefill: Option<String>) {
+    if window.label() != "notch" { return; }
     toggle_ask_prefill(&app, &mode, prefill);
 }
 
 #[tauri::command]
-fn ask_hide(app: AppHandle) {
+fn ask_hide(app: AppHandle, window: tauri::WebviewWindow) {
+    if window.label() != "ask" { return; }
     if let Some(w) = app.get_webview_window("ask") {
         let _ = w.hide();
     }
@@ -92,7 +102,8 @@ fn ask_hide(app: AppHandle) {
 pub struct Hotkeys(pub std::sync::Mutex<Vec<(String, String)>>);
 
 #[tauri::command]
-fn hotkeys(state: tauri::State<'_, Hotkeys>) -> Vec<(String, String)> {
+fn hotkeys(window: tauri::WebviewWindow, state: tauri::State<'_, Hotkeys>) -> Vec<(String, String)> {
+    if !matches!(window.label(), "notch" | "settings") { return Vec::new(); }
     state.0.lock().map(|v| v.clone()).unwrap_or_default()
 }
 

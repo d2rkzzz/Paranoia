@@ -157,10 +157,29 @@ pub fn kv_get(window: WebviewWindow, kv: State<'_, Kv>, key: String) -> Value {
     redacted(&key, &kv.get(&key).unwrap_or(Value::Null), window.label())
 }
 
+/// A window only ever holds a redacted copy of settings (see redacted()):
+/// writing that copy back must not blank the fields it was never shown.
+/// Restore them from the stored value; only Settings may change them all,
+/// Ask may set geminiKey, the notch may set icalUrls.
+fn preserve_redacted(label: &str, prev: Option<&Value>, value: &mut Value) {
+    let (Some(prev), Some(obj)) = (prev.and_then(|v| v.as_object()), value.as_object_mut()) else { return };
+    if label != "ask" && label != "settings" {
+        match prev.get("geminiKey") { Some(v) => { obj.insert("geminiKey".into(), v.clone()); } None => { obj.remove("geminiKey"); } }
+    }
+    if label != "notch" && label != "settings" {
+        match prev.get("icalUrls") { Some(v) => { obj.insert("icalUrls".into(), v.clone()); } None => { obj.remove("icalUrls"); } }
+    }
+    if label != "settings" {
+        match prev.get("customFonts") { Some(v) => { obj.insert("customFonts".into(), v.clone()); } None => { obj.remove("customFonts"); } }
+    }
+}
+
 #[tauri::command]
-pub fn kv_set(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: String, value: Value, origin: Option<String>) -> Result<(), String> {
+pub fn kv_set(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: String, mut value: Value, origin: Option<String>) -> Result<(), String> {
     if !matches!(window.label(), "notch" | "settings" | "ask") { return Err("not allowed".into()); }
+    if key == "settings" && value.is_null() && window.label() != "settings" { return Err("not allowed".into()); }
     let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
+    if key == "settings" { preserve_redacted(window.label(), map.get(&key), &mut value); }
     let prev = if value.is_null() {
         map.remove(&key)
     } else {
@@ -180,7 +199,14 @@ pub fn kv_set(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: Str
 #[tauri::command]
 pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: String, patch: Value, origin: Option<String>) -> Result<Value, String> {
     if !matches!(window.label(), "notch" | "settings" | "ask") { return Err("not allowed".into()); }
-    let patch = patch.as_object().ok_or("patch must be an object")?.clone();
+    let mut patch = patch.as_object().ok_or("patch must be an object")?.clone();
+    // Same redaction rule as kv_set: a window cannot blank (or replace)
+    // fields it is never shown, including via a null-delete patch.
+    if key == "settings" {
+        if window.label() != "ask" && window.label() != "settings" { patch.remove("geminiKey"); }
+        if window.label() != "notch" && window.label() != "settings" { patch.remove("icalUrls"); }
+        if window.label() != "settings" { patch.remove("customFonts"); }
+    }
     let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
     let prev = map.get(&key).cloned();
     let mut obj = prev.as_ref().and_then(|v| v.as_object().cloned()).unwrap_or_default();

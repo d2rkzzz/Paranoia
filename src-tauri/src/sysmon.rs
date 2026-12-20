@@ -138,7 +138,12 @@ fn drop_cached_endpoint(flow: windows::Win32::Media::Audio::EDataFlow) {
 /// Current system volume as (scalar 0.0-1.0, muted), same shape the
 /// "overlay" volume event broadcasts.
 #[tauri::command]
-pub fn volume_get() -> (f32, bool) {
+pub fn volume_get(window: tauri::WebviewWindow) -> (f32, bool) {
+    if window.label() != "notch" { return (0.0, false); }
+    volume_get_inner()
+}
+
+fn volume_get_inner() -> (f32, bool) {
     let Some(ep) = command_endpoint() else { return (0.0, false) };
     let v = unsafe { ep.GetMasterVolumeLevelScalar() }.unwrap_or(0.0);
     let m = unsafe { ep.GetMute() }.map(|b| b.as_bool()).unwrap_or(false);
@@ -147,7 +152,8 @@ pub fn volume_get() -> (f32, bool) {
 
 /// Set system volume from a scalar 0.0-1.0 (the frontend slider sends v/100).
 #[tauri::command]
-pub fn volume_set(value: f64) {
+pub fn volume_set(window: tauri::WebviewWindow, value: f64) {
+    if window.label() != "notch" { return; }
     if let Some(ep) = command_endpoint() {
         if unsafe { ep.SetMasterVolumeLevelScalar(value.clamp(0.0, 1.0) as f32, std::ptr::null()) }.is_err() {
             drop_cached_endpoint(eRender);
@@ -156,7 +162,12 @@ pub fn volume_set(value: f64) {
 }
 
 #[tauri::command]
-pub fn volume_set_mute(muted: bool) {
+pub fn volume_set_mute(window: tauri::WebviewWindow, muted: bool) {
+    if window.label() != "notch" { return; }
+    volume_set_mute_inner(muted);
+}
+
+fn volume_set_mute_inner(muted: bool) {
     if let Some(ep) = command_endpoint() {
         if unsafe { ep.SetMute(muted, std::ptr::null()) }.is_err() {
             drop_cached_endpoint(eRender);
@@ -167,13 +178,23 @@ pub fn volume_set_mute(muted: bool) {
 /// Microphone mute state of the default capture device. No mic -> false,
 /// and the toggle then simply does nothing.
 #[tauri::command]
-pub fn mic_get() -> bool {
+pub fn mic_get(window: tauri::WebviewWindow) -> bool {
+    if window.label() != "notch" { return false; }
+    mic_get_inner()
+}
+
+fn mic_get_inner() -> bool {
     let Some(ep) = command_endpoint_for(eCapture) else { return false };
     unsafe { ep.GetMute() }.map(|b| b.as_bool()).unwrap_or(false)
 }
 
 #[tauri::command]
-pub fn mic_set_mute(muted: bool) {
+pub fn mic_set_mute(window: tauri::WebviewWindow, muted: bool) {
+    if window.label() != "notch" { return; }
+    mic_set_mute_inner(muted);
+}
+
+fn mic_set_mute_inner(muted: bool) {
     if let Some(ep) = command_endpoint_for(eCapture) {
         if unsafe { ep.SetMute(muted, std::ptr::null()) }.is_err() {
             drop_cached_endpoint(eCapture);
@@ -184,16 +205,16 @@ pub fn mic_set_mute(muted: bool) {
 /// Toggle microphone mute (global shortcut). Broadcasts a "mic" overlay so
 /// the notch shows feedback and the Home toggle stays in sync.
 pub fn mic_toggle(app: &AppHandle) {
-    let muted = !mic_get();
-    mic_set_mute(muted);
+    let muted = !mic_get_inner();
+    mic_set_mute_inner(muted);
     emit(app, "mic", 0.0, muted, String::new());
 }
 
 /// Toggle output mute (global shortcut). The sysmon poller would broadcast
 /// the volume change anyway; emitting now keeps the feedback instant.
 pub fn output_toggle(app: &AppHandle) {
-    let (v, muted) = volume_get();
-    volume_set_mute(!muted);
+    let (v, muted) = volume_get_inner();
+    volume_set_mute_inner(!muted);
     emit(app, "volume", v as f64, !muted, String::new());
 }
 

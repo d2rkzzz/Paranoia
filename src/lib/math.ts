@@ -55,6 +55,7 @@ export function evaluate(src: string): number | null {
   if (!maybe || !maybe.length) return null;
   const toks: Tok[] = maybe;
   let p = 0;
+  let lastPercent = false;
   const peek = () => toks[p];
   const isOp = (v: string) => peek()?.k === "op" && (peek() as { v: string }).v === v;
 
@@ -78,7 +79,8 @@ export function evaluate(src: string): number | null {
     if (t.k === "(") {
       p++;
       const v = expr();
-      if (peek()?.k === ")") p++;
+      if (peek()?.k !== ")") throw 0; // unclosed paren is not a result
+      p++;
       return v;
     }
     throw 0;
@@ -89,6 +91,7 @@ export function evaluate(src: string): number | null {
     while (isOp("%") && (!toks[p + 1] || toks[p + 1].k === "op" || toks[p + 1].k === ")")) {
       p++;
       v = v / 100;
+      lastPercent = true;
     }
     return v;
   }
@@ -96,6 +99,7 @@ export function evaluate(src: string): number | null {
     const b = postfix();
     if (isOp("^")) {
       p++;
+      lastPercent = false;
       return Math.pow(b, power());
     }
     return b;
@@ -105,7 +109,7 @@ export function evaluate(src: string): number | null {
     for (;;) {
       if (isOp("*")) { p++; v *= power(); }
       else if (isOp("/")) { p++; v /= power(); }
-      else if (isOp("%")) { p++; v %= power(); }
+      else if (isOp("%")) { p++; lastPercent = false; v %= power(); }
       else if (peek()?.k === "(" || peek()?.k === "fn") v *= power();
       else return v;
     }
@@ -116,11 +120,11 @@ export function evaluate(src: string): number | null {
       if (isOp("+") || isOp("-")) {
         const sign = isOp("+") ? 1 : -1;
         p++;
-        const start = p;
+        lastPercent = false;
         let r = term();
-        // "200 + 10%" means 200 + 20.
-        const last = toks[p - 1];
-        if (last?.k === "op" && last.v === "%" && p - start >= 2) r = v * r;
+        // "200 + 10%" means 200 + 20, also through "(10%)" and "10%*2".
+        if (lastPercent) r = v * r;
+        lastPercent = false;
         v += sign * r;
       } else return v;
     }
@@ -167,7 +171,8 @@ export type QuickResult = { kind: "math" | "fx"; text: string; value: string; no
 export async function quick(input: string): Promise<QuickResult> {
   const s = input.trim();
   const fx = s.match(CUR_RE);
-  if (fx) {
+  const knownCur = (x: string) => x.toLowerCase() in ALIASES || /^[a-z]{3}$/i.test(x);
+  if (fx && knownCur(fx[2]) && knownCur(fx[3])) {
     const amt = parseFloat(fx[1].replace(/,/g, "").replace(/k$/i, "")) * (/k\s*$/i.test(fx[1]) ? 1000 : 1);
     const from = code(fx[2]);
     const to = code(fx[3]);

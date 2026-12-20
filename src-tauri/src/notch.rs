@@ -266,7 +266,8 @@ pub struct MonitorInfo {
 
 /// Monitors the user can pick from in Settings, primary first.
 #[tauri::command]
-pub fn notch_list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+pub fn notch_list_monitors(app: AppHandle, window: tauri::WebviewWindow) -> Vec<MonitorInfo> {
+    if window.label() != "settings" { return Vec::new(); }
     let Some(win) = app.get_webview_window("notch") else { return Vec::new() };
     let primary_id = win.primary_monitor().ok().flatten().map(|m| monitor_id(&m));
     let mut list: Vec<MonitorInfo> = win
@@ -293,7 +294,8 @@ pub fn notch_list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
 /// up without a restart. Never moves mid-drag: resizing under an OLE
 /// drag cancels drop delivery (see Inner::dragging).
 #[tauri::command]
-pub fn notch_set_monitor(app: AppHandle, state: State<'_, NotchState>, id: String) {
+pub fn notch_set_monitor(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>, id: String) {
+    if window.label() != "notch" { return; }
     let Some(win) = app.get_webview_window("notch") else { return };
     let (open, scale) = {
         let Ok(mut st) = state.0.lock() else { return };
@@ -604,7 +606,8 @@ pub fn start_poller(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn notch_set_rects(app: AppHandle, state: State<'_, NotchState>, pill: Rect, panel: Rect) {
+pub fn notch_set_rects(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>, pill: Rect, panel: Rect) {
+    if window.label() != "notch" { return; }
     // Panel rect width is 680 * notch scale, so the scale rides along
     // without a second command. On change, resize/recenter the window
     // (never mid-drag: resizing under an OLE drag cancels the drop).
@@ -628,7 +631,8 @@ pub fn notch_set_rects(app: AppHandle, state: State<'_, NotchState>, pill: Rect,
 }
 
 #[tauri::command]
-pub fn notch_set_pinned(state: State<'_, NotchState>, pinned: bool) {
+pub fn notch_set_pinned(window: tauri::WebviewWindow, state: State<'_, NotchState>, pinned: bool) {
+    if window.label() != "notch" { return; }
     if let Ok(mut st) = state.0.lock() {
         st.pinned = pinned;
     }
@@ -642,7 +646,8 @@ pub fn notch_set_pinned(state: State<'_, NotchState>, pinned: bool) {
 /// normal hover resume (the poller's 260ms grace covers a cursor that is
 /// already outside the panel; a drop inside it simply stays open).
 #[tauri::command]
-pub fn notch_set_dragging(app: AppHandle, dragging: bool) {
+pub fn notch_set_dragging(app: AppHandle, window: tauri::WebviewWindow, dragging: bool) {
+    if window.label() != "notch" { return; }
     set_dragging(&app, dragging);
 }
 
@@ -680,14 +685,16 @@ pub fn set_dragging(app: &AppHandle, dragging: bool) {
 }
 
 #[tauri::command]
-pub fn notch_set_hide_fullscreen(state: State<'_, NotchState>, value: bool) {
+pub fn notch_set_hide_fullscreen(window: tauri::WebviewWindow, state: State<'_, NotchState>, value: bool) {
+    if window.label() != "notch" { return; }
     if let Ok(mut st) = state.0.lock() {
         st.hide_fullscreen = value;
     }
 }
 
 #[tauri::command]
-pub fn notch_collapse(app: AppHandle, state: State<'_, NotchState>) {
+pub fn notch_collapse(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>) {
+    if window.label() != "notch" { return; }
     if let (Some(win), Ok(mut st)) = (app.get_webview_window("notch"), state.0.lock()) {
         set_expanded(&app, &win, &mut st, false);
     }
@@ -716,7 +723,8 @@ pub fn open_panel(app: &AppHandle, tab: &str) {
 }
 
 #[tauri::command]
-pub fn notch_set_peek_key(state: State<'_, NotchState>, key: String) {
+pub fn notch_set_peek_key(window: tauri::WebviewWindow, state: State<'_, NotchState>, key: String) {
+    if window.label() != "notch" { return; }
     if let Ok(mut st) = state.0.lock() {
         st.peek_key = PeekKey::parse(&key);
     }
@@ -757,6 +765,7 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
 
 
 #[tauri::command]
-pub fn notch_set_hold(state: State<'_, NotchState>, hold: bool) {
+pub fn notch_set_hold(window: tauri::WebviewWindow, state: State<'_, NotchState>, hold: bool) {
+    if window.label() != "notch" { return; }
     if let Ok(mut st) = state.0.lock() { st.hold_pill = hold; }
 }

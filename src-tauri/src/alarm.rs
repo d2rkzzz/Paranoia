@@ -212,18 +212,21 @@ pub fn ring(app: &AppHandle, mut info: AlarmInfo, pause_music: bool, fullscreen:
 }
 
 #[tauri::command]
-pub fn alarm_ring(app: AppHandle, info: AlarmInfo, pause_music: bool, fullscreen: bool) {
+pub fn alarm_ring(app: AppHandle, window: tauri::WebviewWindow, info: AlarmInfo, pause_music: bool, fullscreen: bool) {
+    if window.label() != "notch" { return; }
     ring(&app, info, pause_music, fullscreen);
 }
 
 #[tauri::command]
-pub fn alarm_info(state: State<'_, AlarmState>) -> Option<AlarmInfo> {
+pub fn alarm_info(window: tauri::WebviewWindow, state: State<'_, AlarmState>) -> Option<AlarmInfo> {
+    if window.label() != "alarm" { return None; }
     state.0.lock().ok()?.clone()
 }
 
 /// Silence the chime only (the screen stays).
 #[tauri::command]
-pub fn alarm_silence() {
+pub fn alarm_silence(window: tauri::WebviewWindow) {
+    if window.label() != "alarm" { return; }
     sound(false);
 }
 
@@ -241,6 +244,7 @@ fn dismiss(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn alarm_stop(app: AppHandle) {
+pub fn alarm_stop(app: AppHandle, window: tauri::WebviewWindow) {
+    if window.label() != "alarm" { return; }
     dismiss(&app);
 }
