@@ -92,8 +92,11 @@ export function Tools() {
         </button>
         {ocr && (
           <>
-            <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 4, background: "#0e0e14", padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
-            <button className="btn sm" onClick={async () => { try { await invoke("copy_text", { text: ocr, record: false }); setCopied(true); setCopyErr(false); } catch { setCopyErr(true); } setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied) + String(copyErr)} className="w-val">{copied ? "Copied" : copyErr ? "Copy failed" : "Copy again"}</span></button>
+            <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 4, padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
+            <div className="row ocr-actions">
+              <button className="btn sm" onClick={async () => { try { await invoke("copy_text", { text: ocr, record: false }); setCopied(true); setCopyErr(false); } catch { setCopyErr(true); } setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied) + String(copyErr)} className="w-val">{copied ? "Copied" : copyErr ? "Copy failed" : "Copy again"}</span></button>
+              <button className="btn sm ghost ocr-clear" aria-label="Clear OCR result" onClick={() => { setOcr(""); setCopied(false); setCopyErr(false); localStorage.removeItem("last-ocr"); }}><Icon name="trash" size={12} /> Clear</button>
+            </div>
           </>
         )}
       </div>

@@ -261,30 +261,8 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
   }, [targetPct, panelOpen]);
   const coverCls = `cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`;
   const titleCls = `m-title ellipsis title-${s.titleEffect}`;
-  const dynBg = s.dynamicBg && !s.reduceGpu && media.playing && cover;
-  const homeRef = useRef<HTMLDivElement>(null);
-  const meltRaf = useRef(0);
-  const onMelt = (e: ReactPointerEvent) => {
-    if (!dynBg || meltRaf.current) return;
-    const el = homeRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width) * 100;
-    const y = ((e.clientY - r.top) / r.height) * 100;
-    meltRaf.current = requestAnimationFrame(() => {
-      meltRaf.current = 0;
-      el.style.setProperty("--mx", `${x}%`);
-      el.style.setProperty("--my", `${y}%`);
-    });
-  };
   return (
-    <div className="home" ref={homeRef} onPointerMove={onMelt}>
-      {dynBg && (
-        <div className="home-dynamic-bg" aria-hidden="true">
-          <img className="dyn-base" src={cover} alt="" />
-          <img className="dyn-reveal" src={cover} alt="" />
-        </div>
-      )}
+    <div className="home">
       <div className="music" style={musicStyle}>
         {media.has ? (
           <>
