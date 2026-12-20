@@ -227,7 +227,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
 .tab.on { color: var(--text); background: rgba(255, 255, 255, 0.09); }
 .tab .t-label { display: none; }
 .tab.on .t-label { display: inline; }
-.panel-clock { font-size: 12px; color: var(--dim); margin: 0 6px; }
+.panel-clock { font-size: 13px; font-weight: 700; color: var(--text); margin: 0 6px; letter-spacing: 0.02em; }
 .panel-body { flex: 1; min-height: 0; padding: 6px 14px 14px; overflow: hidden; }
 .scroll { overflow-y: auto; min-height: 0; }
 
@@ -2239,12 +2239,16 @@ html[data-reduce-gpu="1"] .acc, html[data-reduce-gpu="1"] .acc-inner { transitio
 @media (prefers-reduced-motion: reduce) { .shelf-clip-toggle .sc-label { transition: none; } }
 
 /* Dynamic cover: whole island (pill + panel + head + cards), +15% opacity.
-   Static cover, clipped to island radius. */
-.dyn-bg { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; clip-path: inset(0 round 26px); pointer-events: none; z-index: 0; }
-.island.s-classic .dyn-bg { clip-path: inset(0 round 0 0 26px 26px); }
-.island:not(.open) .dyn-bg { clip-path: inset(0 round 20px); }
-.island.s-classic:not(.open) .dyn-bg { clip-path: inset(0 round 0 0 16px 16px); }
-.dyn-bg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.18); }
+   Static cover. Cut-off fix: layer sits INSIDE the 1px island border
+   (inset:1px, radius 1px less), no transform on the img (a transformed,
+   blurred child escapes the radius clip in WebView2 and squares the
+   corners), mask forces the rounded clip on the composited layer. */
+.dyn-bg { position: absolute; inset: 1px; overflow: hidden; border-radius: 25px; isolation: isolate; -webkit-mask-image: -webkit-radial-gradient(white, black); mask-image: radial-gradient(white, black); pointer-events: none; z-index: 0; }
+.island.s-classic .dyn-bg { border-radius: 0 0 25px 25px; }
+.island:not(.open) .dyn-bg { border-radius: 19px; }
+.island.s-classic:not(.open) .dyn-bg { border-radius: 0 0 15px 15px; }
+.island.mini .dyn-bg { border-radius: 50%; }
+.dyn-bg img { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; }
 .dyn-bg .dyn-base { opacity: 0.55; filter: blur(30px) saturate(1.3); }
 .dyn-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,10,16,0.16), rgba(10,10,16,0.40)); }
 .island.dyn-on > .pill, .island.dyn-on > .panel { position: relative; z-index: 2; }
