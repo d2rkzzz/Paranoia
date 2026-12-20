@@ -2363,3 +2363,11 @@ html[data-color-mode="light"] .audio-toggle:hover { color: var(--text); backgrou
 html[data-color-mode="light"] .lyrics .ly { color: var(--faint); }
 html[data-color-mode="light"] .ambient-shade { background: linear-gradient(180deg, rgba(244,244,248,0.20), rgba(244,244,248,0.62)); }
 html[data-color-mode="light"] .ambient-title, html[data-color-mode="light"] .ambient-sub { text-shadow: none; }
+.island.dyn-on .widget, .island.dyn-on .card {
+  box-shadow: 0 1px 2px rgba(0,0,0,0.10), 0 6px 16px rgba(0,0,0,0.14), 0 18px 38px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.10);
+  border-color: rgba(255,255,255,0.10);
+}
+html[data-color-mode="light"] .island.dyn-on .widget, html[data-color-mode="light"] .island.dyn-on .card {
+  box-shadow: 0 1px 2px rgba(30,25,60,0.06), 0 6px 16px rgba(30,25,60,0.08), 0 18px 38px rgba(30,25,60,0.10), inset 0 1px 0 rgba(255,255,255,0.55);
+  border-color: rgba(20,20,35,0.08);
+}
