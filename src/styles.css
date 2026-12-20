@@ -2390,3 +2390,30 @@ html[data-color-mode="light"] .island.dyn-on .widget, html[data-color-mode="ligh
   transform: translateY(-50%) translateX(0) scaleX(1); opacity: 1; pointer-events: auto; filter: none;
 }
 @media (prefers-reduced-motion: reduce) { .volume-bar .volume-slider { transition: none; } }
+/* Volume final: in-flow width animates, centered row FLIP-shifts smoothly */
+.controls { transition: gap 0.34s var(--ease-spring); }
+.volume-bar .volume-slider {
+  position: static; width: 0; min-width: 0; margin-left: 0; flex: none;
+  transform: translateX(-6px) scaleX(0.6); transform-origin: left center;
+  transition: width 0.38s var(--ease-spring), margin-left 0.38s var(--ease-spring), transform 0.38s var(--ease-spring), opacity 0.24s var(--ease), filter 0.24s var(--ease);
+}
+.volume-bar:hover .volume-slider, .volume-bar:focus-within .volume-slider {
+  width: 86px; margin-left: 8px; transform: none;
+}
+/* Animation audit additions: theme switch + generic interactive polish */
+html[data-color-mode] body, .island, .settings, .side, .content, .card, .widget, .btn, .field, .nav, .tab, .wopt, .set, .list {
+  transition-property: background-color, background, color, border-color, box-shadow;
+  transition-duration: 0.28s; transition-timing-function: var(--ease);
+}
+button:not(:disabled) { transition: transform 0.18s var(--ease-pop), background-color 0.18s var(--ease), color 0.18s var(--ease), opacity 0.18s var(--ease), box-shadow 0.22s var(--ease); }
+button:not(:disabled):active { transform: scale(0.96); }
+.controls .main:active, .tab:active, .nav:active, .wopt:active { transform: scale(0.94); }
+.clip-item, .shelf-tile, .todo-row, .item, .cal-day { transition: transform 0.24s var(--ease-spring), background-color 0.2s var(--ease), opacity 0.24s var(--ease), box-shadow 0.24s var(--ease); }
+.clip-item:hover, .shelf-tile:hover, .todo-row:hover { transform: translateY(-1px); }
+input[type="range"] { transition: opacity 0.2s var(--ease), filter 0.2s var(--ease); }
+.switch, .switch::after { transition: background 0.28s var(--ease), transform 0.34s var(--ease-spring), box-shadow 0.22s var(--ease); }
+html[data-reduce-gpu="1"] *, html[data-reduce-gpu="1"] *::before, html[data-reduce-gpu="1"] *::after { transition-duration: 0.01ms !important; }
+@media (prefers-reduced-motion: reduce) {
+  .volume-bar .volume-slider, .controls, button:not(:disabled), .clip-item, .shelf-tile, .todo-row { transition: none !important; }
+}
+.island { transition-property: width, height, border-radius, top, box-shadow, opacity, background, color; transition-duration: 0.38s, 0.38s, 0.3s, 0.3s, 0.3s, 0.22s, 0.28s, 0.28s; }
