@@ -236,7 +236,14 @@ pub fn start(app: AppHandle) {
                 }
             } else if let Ok(img) = cb.get_image() {
                 let hash = hash_bytes(&img.bytes);
-                let path = store.dir.join(format!("img-{ts}.png"));
+                // Fresh name only: never overwrite (or later delete) a file an
+                // existing history entry already references.
+                let mut path = store.dir.join(format!("img-{ts}.png"));
+                let mut n = 1;
+                while path.exists() {
+                    path = store.dir.join(format!("img-{ts}-{n}.png"));
+                    n += 1;
+                }
                 if write_png(&path, img.width as u32, img.height as u32, &img.bytes).is_ok() {
                     added = store.push(ClipItem {
                         id: 0,
@@ -249,6 +256,12 @@ pub fn start(app: AppHandle) {
                         ts,
                         pinned: false,
                     });
+                    if !added {
+                        // Save failed: the new file has no history entry.
+                        let _ = fs::remove_file(&path);
+                    }
+                } else {
+                    let _ = fs::remove_file(&path);
                 }
             }
             if added {
