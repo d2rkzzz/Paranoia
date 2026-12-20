@@ -134,6 +134,58 @@ for (const c of ["#000000", "#1a1a2e", "#8b5cf6", "#123456", "#ff6fae"]) {
 eq("readableAccent keeps bright", readableAccent("#ff6fae"), "#ff6fae");
 eq("readableAccent passthrough", readableAccent("red"), "red");
 
+
+
+// Calendar audit cases.
+const mkIcs = (lines: string[]) => ["BEGIN:VCALENDAR", ...lines, "END:VCALENDAR"].join("\r\n");
+const one = (body: string[], from: string, to: string) => parseIcs(mkIcs(body), "T", new Date(from), new Date(to));
+// Foreign-zone series keeps its wall time across DST; EXDATE still matches.
+const ny = one([
+  "BEGIN:VEVENT", "UID:ny", "SUMMARY:NY 9am", "DTSTART;TZID=America/New_York:20260105T090000",
+  "DTEND;TZID=America/New_York:20260105T100000", "RRULE:FREQ=WEEKLY;UNTIL=20260714T000000Z",
+  "EXDATE;TZID=America/New_York:20260706T090000", "END:VEVENT",
+], "2026-06-01", "2026-07-31");
+eq("ny dst wall time", ny.map((e) => e.start.toISOString()), ["2026-06-01T13:00:00.000Z", "2026-06-08T13:00:00.000Z", "2026-06-15T13:00:00.000Z", "2026-06-22T13:00:00.000Z", "2026-06-29T13:00:00.000Z", "2026-07-13T13:00:00.000Z"]);
+// Month-end anchor: Jan 31 monthly skips Feb, returns Mar 31.
+const me = one([
+  "BEGIN:VEVENT", "UID:me", "SUMMARY:Month end", "DTSTART:20260131T090000Z", "DTEND:20260131T100000Z",
+  "RRULE:FREQ=MONTHLY;COUNT=4", "END:VEVENT",
+], "2026-01-01", "2026-12-31");
+eq("monthly jan31", me.map((e) => e.start.toISOString().slice(0, 10)), ["2026-01-31", "2026-03-31", "2026-05-31", "2026-07-31"]);
+// Feb 29 yearly only in leap years.
+const leap = one([
+  "BEGIN:VEVENT", "UID:lp", "SUMMARY:Leap", "DTSTART:20240229T090000Z", "DTEND:20240229T100000Z",
+  "RRULE:FREQ=YEARLY;COUNT=2", "END:VEVENT",
+], "2024-01-01", "2030-01-01");
+eq("yearly feb29", leap.map((e) => e.start.toISOString().slice(0, 10)), ["2024-02-29", "2028-02-29"]);
+// Ordinal BYDAY + BYMONTHDAY=-1 + BYSETPOS.
+const ord = one([
+  "BEGIN:VEVENT", "UID:ord", "SUMMARY:2nd Tue", "DTSTART:20260113T090000Z", "DTEND:20260113T100000Z",
+  "RRULE:FREQ=MONTHLY;BYDAY=2TU;COUNT=3", "END:VEVENT",
+  "BEGIN:VEVENT", "UID:last", "SUMMARY:Last day", "DTSTART:20260131T090000Z", "DTEND:20260131T100000Z",
+  "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1;COUNT=3", "END:VEVENT",
+], "2026-01-01", "2026-12-31");
+eq("monthly 2tu", ord.filter((e) => e.title === "2nd Tue").map((e) => e.start.toISOString().slice(0, 10)), ["2026-01-13", "2026-02-10", "2026-03-10"]);
+eq("monthly last day", ord.filter((e) => e.title === "Last day").map((e) => e.start.toISOString().slice(0, 10)), ["2026-01-31", "2026-02-28", "2026-03-31"]);
+// Old daily series still reaches the visible range.
+const old = one([
+  "BEGIN:VEVENT", "UID:old", "SUMMARY:Old daily", "DTSTART:20100101T090000Z", "DTEND:20100101T100000Z",
+  "RRULE:FREQ=DAILY", "END:VEVENT",
+], "2026-12-20", "2026-12-22");
+eq("old daily reaches range", old.length >= 2, true);
+// VALARM props do not bleed; DURATION honoured; literal backslash-n kept.
+const misc = one([
+  "BEGIN:VEVENT", "UID:m", "BEGIN:VALARM", "SUMMARY:Alarm title", "END:VALARM",
+  "SUMMARY:C:\\\\notes", "DTSTART:20261210T090000Z", "DURATION:PT30M", "END:VEVENT",
+], "2026-12-01", "2026-12-31");
+eq("valarm no bleed", misc[0].title, "C:\\notes");
+eq("duration 30m", (misc[0].end.getTime() - misc[0].start.getTime()) / 60000, 30);
+// Windows zone name + date-only UNTIL includes the last day.
+const win = one([
+  "BEGIN:VEVENT", "UID:w", "SUMMARY:Win zone", "DTSTART;TZID=Eastern Standard Time:20261207T090000",
+  "DTEND;TZID=Eastern Standard Time:20261207T100000", "RRULE:FREQ=DAILY;UNTIL=20261209", "END:VEVENT",
+], "2026-12-01", "2026-12-31");
+eq("windows tz + until day", win.map((e) => e.start.toISOString()), ["2026-12-07T14:00:00.000Z", "2026-12-08T14:00:00.000Z", "2026-12-09T14:00:00.000Z"]);
+
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);
-

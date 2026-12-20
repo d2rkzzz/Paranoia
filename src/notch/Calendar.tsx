@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../ui/Icon";
-import { fmtTime, startOfWeek, ymd } from "../lib/hooks";
+import { fmtTime, startOfWeek, useMinuteClock, ymd } from "../lib/hooks";
 import { useCalendar, weekItems } from "../lib/data";
 import { useKv, useSettings, type Note, type Todo } from "../lib/store";
 
 const DOW = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const KIND_ICON: Record<string, string> = { reminder: "bell", focus: "timer", calendar: "today", info: "info", ocr: "scan" };
 
-function ago(ts: number) {
-  const s = Math.floor((Date.now() - ts) / 1000);
+function ago(ts: number, now: number) {
+  const s = Math.floor((now - ts) / 1000);
   if (s < 60) return "now";
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
@@ -20,14 +20,16 @@ export function Calendar() {
   const [s] = useSettings();
   const [notes, setNotes] = useKv<Note[]>("notifications", []);
   const [todos] = useKv<Todo[]>("todos", []);
-  const { events, errors, loading } = useCalendar(s.icalUrls);
+  const { events, errors, loading, refresh } = useCalendar(s.icalUrls);
+  const now = useMinuteClock(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [month, setMonth] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
   const [sel, setSel] = useState(() => ymd(new Date()));
 
-  const todayKey = ymd(new Date());
+  const todayKey = ymd(now);
   const first = new Date(month);
   const lead = (first.getDay() + 6) % 7;
   const cells: Date[] = [];
@@ -36,19 +38,20 @@ export function Calendar() {
   const todoDays = new Set(todos.filter((t) => t.date && !t.done).map((t) => t.date!));
   const eventDays = new Set<string>();
   for (const e of events) {
-    const d = new Date(e.start);
-    while (d < e.end) {
-      eventDays.add(ymd(d));
-      d.setDate(d.getDate() + 1);
-      if (e.end.getTime() - e.start.getTime() < 86400000) break;
-    }
+    // Every local day the event touches, midnight to midnight.
+    const d = new Date(e.start.getFullYear(), e.start.getMonth(), e.start.getDate());
+    eventDays.add(ymd(d));
+    for (d.setDate(d.getDate() + 1); d < e.end; d.setDate(d.getDate() + 1)) eventDays.add(ymd(d));
   }
 
   // Selected-day agenda: calendar events + dated to-dos, all-day first, then by time.
   const selDate = new Date(sel + "T12:00");
+  const dayStartDate = new Date(sel + "T00:00");
+  const dayStart = dayStartDate.getTime();
+  const dayEnd = new Date(dayStartDate.getFullYear(), dayStartDate.getMonth(), dayStartDate.getDate() + 1).getTime();
   const agenda = [
     ...events
-      .filter((e) => ymd(e.start) === sel || (e.allDay && e.start <= selDate && e.end > selDate))
+      .filter((e) => (e.start.getTime() < dayEnd && e.end.getTime() > dayStart) || (e.end.getTime() === e.start.getTime() && ymd(e.start) === sel))
       .map((e) => ({
         id: e.id,
         title: e.title,
@@ -57,7 +60,9 @@ export function Calendar() {
         sort: e.allDay ? -1 : e.start.getHours() * 60 + e.start.getMinutes(),
         when: e.allDay
           ? "All day"
-          : fmtTime(e.start, s.use24h) + (ymd(e.end) === sel && e.end > e.start ? `–${fmtTime(e.end, s.use24h)}` : ""),
+          : ymd(e.start) === sel && ymd(e.end) === sel
+            ? fmtTime(e.start, s.use24h) + (e.end > e.start ? `–${fmtTime(e.end, s.use24h)}` : "")
+            : `${e.start.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${fmtTime(e.start, s.use24h)} – ${e.end.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${fmtTime(e.end, s.use24h)}`,
         source: e.source,
       })),
     ...todos
@@ -89,23 +94,25 @@ export function Calendar() {
     <div className="two" style={{ gridTemplateColumns: "250px 1fr" }}>
       <div>
         <div className="row">
-          <button className="icon-btn" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} title="Previous month">
+          <button className="icon-btn" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} title="Previous month">
             <Icon name="chevL" size={14} />
           </button>
           <div className="grow" style={{ textAlign: "center", fontWeight: 600 }}>
             {month.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
           </div>
-          <button className="icon-btn" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} title="Next month">
+          <button className="icon-btn" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} title="Next month">
             <Icon name="chevR" size={14} />
           </button>
         </div>
-        <div className="cal-grid">
+        <div className="cal-grid" role="grid" aria-label="Calendar month">
           {DOW.map((d) => <div key={d} className="cal-dow">{d}</div>)}
           {cells.map((d) => {
             const k = ymd(d);
             const cls = ["cal-day", d.getMonth() !== month.getMonth() ? "other" : "", k === todayKey ? "today" : "", k === sel ? "sel" : ""].join(" ");
+            const label = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })
+              + (k === todayKey ? ", today" : "") + (eventDays.has(k) ? ", has events" : "") + (todoDays.has(k) ? ", has to-dos" : "");
             return (
-              <button key={k} className={cls} onClick={() => setSel(k)}>
+              <button key={k} className={cls} aria-label={label} aria-pressed={k === sel} aria-current={k === todayKey ? "date" : undefined} onClick={() => setSel(k)}>
                 {d.getDate()}
                 <span className="dots">
                   {todoDays.has(k) && <i />}
@@ -137,18 +144,19 @@ export function Calendar() {
             <span className="label grow">
               {sel === todayKey ? "Today" : selDate.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
             </span>
-            {loading && <span className="faint" style={{ fontSize: 11 }}>Syncing…</span>}
+            {loading && <span className="faint" role="status" style={{ fontSize: 11 }}>Syncing…</span>}
+            {s.icalUrls.length > 0 && <button className="btn sm ghost" onClick={refresh}>Refresh</button>}
           </div>
           {!s.icalUrls.length && (
-            <div className="item" style={{ cursor: "pointer" }} onClick={() => invoke("show_settings", { section: "calendar" })}>
+            <button type="button" className="item" style={{ cursor: "pointer", textAlign: "left", width: "100%" }} onClick={() => invoke("show_settings", { section: "calendar" }).catch(() => {})}>
               <Icon name="today" size={15} />
-              <span className="grow faint" style={{ fontSize: 12 }}>Connect Google Calendar (read-only) in Settings</span>
+              <span className="grow faint" style={{ fontSize: 12 }}>Connect Google or iPhone calendar (read-only) in Settings</span>
               <Icon name="chevR" size={14} />
-            </div>
+            </button>
           )}
-          {errors.map((e) => <div key={e} className="error">{e}</div>)}
+          {errors.map((e, i) => <div key={`${i}-${e}`} role="alert" className="error">{e}</div>)}
           <div className="list">
-            {agenda.length === 0 && <div className="empty">Nothing on this day.</div>}
+            {agenda.length === 0 && <div className="empty">{loading && events.length === 0 ? "Loading calendar…" : errors.length && events.length === 0 ? "Calendar could not load. Try Refresh." : "Nothing on this day."}</div>}
             {agenda.map((it) => (
               <div key={`${it.kind}-${it.id}`} className="item">
                 <span style={{ width: 3, alignSelf: "stretch", borderRadius: 3, background: it.kind === "event" ? "var(--accent2)" : "var(--accent)" }} />
@@ -188,7 +196,9 @@ export function Calendar() {
           <div className="row">
             <span className="label grow">Notifications</span>
             {notes.length > 0 && (
-              <button className="btn sm ghost" onClick={() => setNotes([])}>Clear</button>
+              <button className="btn sm ghost" onClick={() => { if (confirmClear) { setNotes([]); setConfirmClear(false); } else setConfirmClear(true); }} onBlur={() => setConfirmClear(false)}>
+                {confirmClear ? "Sure?" : "Clear"}
+              </button>
             )}
           </div>
           <div className="list cal-notes">
@@ -200,9 +210,9 @@ export function Calendar() {
                   <div className="ellipsis" style={{ fontWeight: 500 }}>{n.title}</div>
                   {n.body && <div className="faint ellipsis" style={{ fontSize: 12 }}>{n.body}</div>}
                 </div>
-                <span className="faint" style={{ fontSize: 11 }}>{ago(n.ts)}</span>
+                <span className="faint" style={{ fontSize: 11 }}>{ago(n.ts, now.getTime())}</span>
                 <div className="acts">
-                  <button className="icon-btn" onClick={() => setNotes((l) => l.filter((x) => x.id !== n.id))} title="Dismiss">
+                  <button className="icon-btn" aria-label="Dismiss notification" onClick={() => setNotes((l) => l.filter((x) => x.id !== n.id))} title="Dismiss">
                     <Icon name="x" size={13} />
                   </button>
                 </div>

@@ -280,7 +280,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
 .cal-dow { font-size: 10px; color: var(--faint); padding: 2px 0; }
 .cal-day { height: 30px; border-radius: 8px; font-size: 12px; position: relative; color: var(--dim); }
 .cal-day:hover { background: rgba(255, 255, 255, 0.06); }
-.cal-day.other { color: #45434f; }
+.cal-day.other { color: #767486; }
 .cal-day.today { color: var(--text); font-weight: 700; box-shadow: inset 0 0 0 1px var(--line2); }
 .cal-day.sel { background: var(--grad); color: #140d16; font-weight: 700; }
 .cal-day .dots { position: absolute; bottom: 3px; left: 0; right: 0; display: flex; gap: 2px; justify-content: center; }

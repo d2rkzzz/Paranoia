@@ -988,31 +988,48 @@ function AskSection() {
 const GOOGLE_ICAL = /^(https|webcal):\/\/calendar\.google\.com\/calendar\/ical\//i;
 const ICLOUD_ICAL = /^(https|webcal):\/\/p\d+-(caldav|calendars)\.icloud\.com\//i;
 const calKind = (u: string) => (ICLOUD_ICAL.test(u) ? "iPhone (iCloud)" : GOOGLE_ICAL.test(u) ? "Google" : "Calendar");
-const maskCal = (u: string) => u.replace(/private-[^/]+/, "private-•••").replace(/(\/published\/\d+\/).+$/, "$1•••");
+// Never show the account id or the secret part of a calendar link.
+const maskCal = (u: string) => u
+  .replace(/[?#].*$/, "")
+  .replace(/(\/ical\/)[^/]+(\/private-)[^/]+/i, "$1•••$2•••")
+  .replace(/(\/published\/)[^/]+\/.+$/i, "$1•••")
+  .replace(/private-[^/]+/gi, "private-•••");
 
 function Calendar() {
   const [s, patch] = useSettings();
   const [url, setUrl] = useState("");
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const [removedCal, setRemovedCal] = useState("");
+  const [removed, setRemoved] = useState<{ url: string; index: number }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const urlsRef = useRef(s.icalUrls);
+  urlsRef.current = s.icalUrls;
   const valid = GOOGLE_ICAL.test(url.trim()) || ICLOUD_ICAL.test(url.trim());
+  const clearCache = () => { try { localStorage.removeItem("c:cal"); } catch { /* ignore */ } };
   const add = async () => {
+    if (busy || !valid) return;
     const u = url.trim().replace(/^webcal:\/\//i, "https://");
-    if (s.icalUrls.includes(u)) {
+    if (urlsRef.current.includes(u)) {
       setMsg({ text: "That calendar is already connected.", ok: false });
       return;
     }
+    setBusy(true);
     setMsg({ text: "Checking…", ok: true });
-    const from = new Date();
-    const to = new Date();
-    to.setDate(to.getDate() + 30);
-    const r = await loadCalendars([u], from, to);
-    if (r.errors.length) setMsg({ text: r.errors[0], ok: false });
-    else {
-      patch({ icalUrls: [...s.icalUrls, u] });
-      localStorage.removeItem("c:cal");
-      setUrl("");
-      setMsg({ text: `Connected. ${r.events.length} event${r.events.length === 1 ? "" : "s"} in the next 30 days.`, ok: true });
+    try {
+      const from = new Date();
+      const to = new Date();
+      to.setDate(to.getDate() + 30);
+      const r = await loadCalendars([u], from, to);
+      if (r.errors.length) setMsg({ text: r.errors[0], ok: false });
+      else {
+        if (!urlsRef.current.includes(u)) patch({ icalUrls: [...urlsRef.current, u] });
+        clearCache();
+        setUrl("");
+        setTouched(false);
+        setMsg({ text: `Connected. ${r.events.length} event${r.events.length === 1 ? "" : "s"} in the next 30 days.`, ok: true });
+      }
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -1037,25 +1054,36 @@ function Calendar() {
         <li>Paste it below. Keep it private: anyone with the link can read the calendar.</li>
       </ol>
       <div className="row" style={{ marginTop: 12 }}>
-        <input className="field grow" aria-label="Calendar link" placeholder="webcal://p…-caldav.icloud.com/published/2/…  or  https://calendar.google.com/calendar/ical/…" value={url} onChange={(e) => setUrl(e.target.value)} />
-        <button className="btn primary" disabled={!valid} onClick={add}>Connect</button>
+        <input className="field grow" aria-label="Calendar link" aria-invalid={touched && !!url && !valid} aria-describedby="cal-link-msg" disabled={busy} placeholder="webcal://p…-caldav.icloud.com/published/2/…  or  https://calendar.google.com/calendar/ical/…" value={url} onChange={(e) => setUrl(e.target.value)} onBlur={() => setTouched(true)} onKeyDown={(e) => { if (e.key === "Enter") { setTouched(true); void add(); } }} />
+        <button className="btn primary" disabled={!valid || busy} onClick={add}>{busy ? "Checking…" : "Connect"}</button>
       </div>
-      {url && !valid && <div className="error" style={{ marginTop: 6 }}>That doesn't look like an iCloud calendar link or a Google Calendar iCal address.</div>}
-      {msg && <div style={{ marginTop: 6, fontSize: 12, color: msg.ok ? "var(--ok)" : "var(--bad)" }}>{msg.text}</div>}
+      <div id="cal-link-msg">
+        {touched && url && !valid && <div className="error" role="alert" style={{ marginTop: 6 }}>That doesn't look like an iCloud calendar link or a Google Calendar iCal address.</div>}
+        {msg && <div className={msg.ok ? undefined : "error"} role={msg.ok ? "status" : "alert"} style={{ marginTop: 6, fontSize: 12, color: msg.ok ? "var(--ok)" : "var(--bad)" }}>{msg.text}</div>}
+      </div>
       <h2>Connected calendars</h2>
       <div className="list">
         {s.icalUrls.length === 0 && <div className="empty">None yet.</div>}
-        {removedCal && !s.icalUrls.includes(removedCal) && (
+        {removed.length > 0 && (
           <div className="item">
             <span className="grow faint">Calendar removed.</span>
-            <button className="btn sm" onClick={() => { patch({ icalUrls: [...s.icalUrls, removedCal] }); setRemovedCal(""); }}>Undo</button>
+            <button className="btn sm" onClick={() => {
+              const last = removed[removed.length - 1];
+              setRemoved(removed.slice(0, -1));
+              if (!urlsRef.current.includes(last.url)) {
+                const next = [...urlsRef.current];
+                next.splice(Math.min(last.index, next.length), 0, last.url);
+                patch({ icalUrls: next });
+              }
+              clearCache();
+            }}>Undo</button>
           </div>
         )}
         {s.icalUrls.map((u, i) => (
           <div key={u} className="item">
             <Icon name="today" size={15} />
             <span className="grow ellipsis faint">{calKind(u)} {i + 1} · {maskCal(u)}</span>
-            <button className="btn sm ghost" onClick={() => { setRemovedCal(u); patch({ icalUrls: s.icalUrls.filter((x) => x !== u) }); localStorage.removeItem("c:cal"); }}>Remove</button>
+            <button className="btn sm ghost" aria-label={`Remove ${calKind(u)} calendar ${i + 1}`} onClick={() => { setRemoved((l) => [...l, { url: u, index: i }]); patch({ icalUrls: urlsRef.current.filter((x) => x !== u) }); clearCache(); }}>Remove</button>
           </div>
         ))}
       </div>
