@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../ui/Icon";
 import { fmtTime, startOfWeek, useMinuteClock, ymd } from "../lib/hooks";
 import { useCalendar, weekItems } from "../lib/data";
-import { useKv, useSettings, type Note, type Todo } from "../lib/store";
+import { uid, updateTodos, useKv, useSettings, type Note, type Todo } from "../lib/store";
 
 const DOW = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const KIND_ICON: Record<string, string> = { reminder: "bell", focus: "timer", calendar: "today", info: "info", ocr: "scan" };
@@ -23,6 +23,15 @@ export function Calendar() {
   const { events, errors, loading, refresh } = useCalendar(s.icalUrls);
   const now = useMinuteClock(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState("");
+  const [time, setTime] = useState("");
+  const [remind, setRemind] = useState(false);
+  const [newId, setNewId] = useState<string | null>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const newTimer = useRef(0);
+  useEffect(() => { if (adding) titleRef.current?.focus(); }, [adding]);
+  useEffect(() => () => window.clearTimeout(newTimer.current), []);
   const [month, setMonth] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -90,6 +99,20 @@ export function Calendar() {
     g.list.push(it);
   }
 
+  const add = () => {
+    const text = title.trim();
+    if (!text) return;
+    const todo: Todo = { id: uid(), text, done: false, date: sel, time: time || undefined, remind, reminded: false, created: Date.now() };
+    void updateTodos((l) => [todo, ...l]);
+    setNewId(todo.id);
+    window.clearTimeout(newTimer.current);
+    newTimer.current = window.setTimeout(() => setNewId((x) => (x === todo.id ? null : x)), 900);
+    setTitle("");
+    setTime("");
+    setRemind(false);
+    setAdding(false);
+  };
+
   return (
     <div className="two" style={{ gridTemplateColumns: "250px 1fr" }}>
       <div>
@@ -112,7 +135,7 @@ export function Calendar() {
             const label = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })
               + (k === todayKey ? ", today" : "") + (eventDays.has(k) ? ", has events" : "") + (todoDays.has(k) ? ", has to-dos" : "");
             return (
-              <button key={k} className={cls} aria-label={label} aria-pressed={k === sel} aria-current={k === todayKey ? "date" : undefined} onClick={() => setSel(k)}>
+              <button key={k} className={cls} aria-label={label} aria-pressed={k === sel} aria-current={k === todayKey ? "date" : undefined} onClick={() => setSel(k)} onDoubleClick={() => { setSel(k); setAdding(true); }}>
                 {d.getDate()}
                 <span className="dots">
                   {todoDays.has(k) && <i />}
@@ -146,7 +169,31 @@ export function Calendar() {
             </span>
             {loading && <span className="faint" role="status" style={{ fontSize: 11 }}>Syncing…</span>}
             {s.icalUrls.length > 0 && <button className="btn sm ghost" onClick={refresh}>Refresh</button>}
+            <button className={`btn sm cal-add-btn ${adding ? "on" : ""}`} aria-pressed={adding} onClick={() => setAdding(!adding)}>
+              <Icon name="plus" size={13} /> Add
+            </button>
           </div>
+          {adding && (
+            <div className="cal-add-form">
+              <input
+                ref={titleRef}
+                className="field grow"
+                aria-label="Event or to-do title"
+                placeholder={`Add to ${sel === todayKey ? "today" : selDate.toLocaleDateString("en-US", { month: "short", day: "numeric" })}…`}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") add();
+                  if (e.key === "Escape") setAdding(false);
+                }}
+              />
+              <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value)} style={{ width: 92 }} title="Time (optional)" aria-label="Time (optional)" />
+              <button className={`icon-btn ${remind ? "on" : ""}`} onClick={() => setRemind(!remind)} aria-pressed={remind} aria-label="Remind me" title={remind ? "Reminder on" : "Remind me"}>
+                <Icon name="bell" size={15} />
+              </button>
+              <button className="btn sm primary" onClick={add} disabled={!title.trim()}>Save</button>
+            </div>
+          )}
           {!s.icalUrls.length && (
             <button type="button" className="item" style={{ cursor: "pointer", textAlign: "left", width: "100%" }} onClick={() => invoke("show_settings", { section: "calendar" }).catch(() => {})}>
               <Icon name="today" size={15} />
@@ -158,7 +205,7 @@ export function Calendar() {
           <div className="list">
             {agenda.length === 0 && <div className="empty">{loading && events.length === 0 ? "Loading calendar…" : errors.length && events.length === 0 ? "Calendar could not load. Try Refresh." : "Nothing on this day."}</div>}
             {agenda.map((it) => (
-              <div key={`${it.kind}-${it.id}`} className="item">
+              <div key={`${it.kind}-${it.id}`} className={`item${newId === it.id ? " cal-new" : ""}`}>
                 <span style={{ width: 3, alignSelf: "stretch", borderRadius: 3, background: it.kind === "event" ? "var(--accent2)" : "var(--accent)" }} />
                 <div className="grow">
                   <div className={`ellipsis ${it.done ? "done-text" : ""}`}>{it.title}</div>

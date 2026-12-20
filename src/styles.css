@@ -1030,6 +1030,15 @@ html[data-reduce-gpu="1"] .island.s-glass::after { display: none; }
 .cal-notes .item { padding: 5px 8px; }
 .cal-notes .item .acts { opacity: 0.55; }
 .cal-notes .item:hover .acts { opacity: 1; }
+.cal-add-btn svg { transition: transform 0.28s var(--ease-pop); }
+.cal-add-btn:hover svg { transform: scale(1.15) rotate(90deg); }
+.cal-add-btn.on svg { transform: rotate(45deg); }
+.cal-add-form { display: flex; gap: 6px; align-items: center; transition: opacity 0.24s var(--ease), transform 0.32s var(--ease-spring); }
+@starting-style { .cal-add-form { opacity: 0; transform: translateY(-6px); } }
+.cal-add-form .field { min-width: 0; }
+.item.cal-new { animation: todo-new 0.55s var(--ease-spring); }
+html[data-reduce-gpu="1"] .cal-add-form { transition: none; }
+html[data-reduce-gpu="1"] .item.cal-new { animation: none; }
 
 /* To-do tab: header, counter side, paged card list. */
 .todo-wrap { display: flex; flex-direction: column; gap: 10px; height: 100%; }
