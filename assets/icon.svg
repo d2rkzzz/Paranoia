@@ -56,6 +56,6 @@
     <circle cx="656" cy="512" r="120" fill="url(#amber)"/>
     <!-- rim light -->
     <rect x="26" y="178" width="972" height="668" rx="334" fill="none" stroke="url(#rim)" stroke-opacity="0.55" stroke-width="4"/>
-    <path d="M 200 205 Q 512 175 824 205" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="5" stroke-linecap="round"/>
+    <path d="M 280 212 Q 512 182 744 212" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="5" stroke-linecap="round"/>
   </g>
 </svg>
