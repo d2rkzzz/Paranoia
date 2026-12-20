@@ -108,7 +108,13 @@ impl ClipStore {
             let mut old = next.remove(i);
             old.ts = item.ts;
             if item.kind == "image" && !item.image.is_empty() && item.image != old.image {
-                drop_files.push(item.image.clone());
+                if std::path::Path::new(&old.image).exists() {
+                    drop_files.push(item.image.clone());
+                } else {
+                    // Old file is gone (broken thumbnail): adopt the fresh
+                    // copy so re-copying the image repairs the entry.
+                    old.image = item.image.clone();
+                }
             }
             next.insert(0, old);
         } else {
@@ -278,7 +284,10 @@ fn write_png(path: &PathBuf, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> 
     enc.set_depth(png::BitDepth::Eight);
     enc.set_compression(png::Compression::Fast);
     let mut wr = enc.write_header().map_err(|e| e.to_string())?;
-    wr.write_image_data(rgba).map_err(|e| e.to_string())
+    wr.write_image_data(rgba).map_err(|e| e.to_string())?;
+    // finish() writes IEND and flushes; without it WebView2 can reject
+    // the PNG as truncated and show a broken thumbnail.
+    wr.finish().map_err(|e| e.to_string())
 }
 
 /// Mark the clipboard change we just caused as ours, so it is not re-recorded.
