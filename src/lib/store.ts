@@ -378,7 +378,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   // missing (new sections land at the end instead of vanishing).
   const rawOrder = Array.isArray(s.sectionOrder) ? s.sectionOrder : [];
   // Old "clipboard" order slot maps onto the merged Shelf section.
-  const mappedOrder = rawOrder.map((id) => (id === "clipboard" ? "shelf" : id));
+  const mappedOrder = (rawOrder as string[]).map((id) => (id === "clipboard" ? "shelf" : id));
   const sectionOrder: SectionId[] = [...new Set(mappedOrder.filter((id): id is SectionId => SECTION_IDS.includes(id as SectionId)))];
   for (const id of SECTION_IDS) if (!sectionOrder.includes(id)) sectionOrder.push(id);
   const rawWidgets = Array.isArray(s.widgets) ? s.widgets.filter((w) => WIDGET_IDS.includes(w)) : [];
