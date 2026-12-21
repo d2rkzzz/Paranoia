@@ -34,6 +34,18 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: "shelf", name: "Shelf", icon: "shelf" },
 ];
 
+function BtRing({ battery, name }: { battery: number; name: string }) {
+  return (
+    <span className={`ov-bt-ring pill-bt-ring${battery <= 20 ? " low" : ""}`} style={{ "--bt-off": 100 - battery } as CSSProperties} role="img" aria-label={`${name} battery ${battery}%`} title={`${name} · ${battery}%`}>
+      <svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true">
+        <circle className="ov-bt-ring-track" cx="18" cy="18" r="15.5" pathLength="100" />
+        <circle className="ov-bt-ring-fill" cx="18" cy="18" r="15.5" pathLength="100" />
+      </svg>
+      <span className="ov-bt-ring-num tnum">{battery}</span>
+    </span>
+  );
+}
+
 function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void; onHold: () => void }) {
   const [upd, setUpd] = useState<string | null>(null);
   const [updFailed, setUpdFailed] = useState(false);
@@ -347,6 +359,7 @@ export function Notch() {
   const [shelfPage, setShelfPage] = useState<ShelfPage>("shelf");
   const [notes] = useKv<Note[]>("notifications", []);
   const [ov, setOv] = useState<Ov | null>(null);
+  const [bt, setBt] = useState<{ battery: number; name: string } | null>(null);
   // Snooze/update buttons live in the pill: hold it clickable (no hover-expand, no click-through) while they show.
   useEffect(() => { void invoke("notch_set_hold", { hold: !!(ov?.snoozeTodoId || ov?.updateVersion) }).catch(() => {}); }, [ov?.snoozeTodoId, ov?.updateVersion]);
   const [dragOver, setDragOver] = useState(false);
@@ -449,6 +462,7 @@ export function Notch() {
     if (k in s.overlays && !s.overlays[k]) return;
     showOv(o, o.kind === "bluetooth" ? 4200 : 1700);
   });
+  useEvent<{ battery: number; name: string } | null>("bluetooth-state", (v) => setBt(s.overlays.bluetooth ? v : null));
   useEvent<boolean>("notch-expanded", (v) => setOpen(v));
   useEvent("ocr-collapse", () => { setOpen(false); void invoke("notch_collapse").catch(() => {}); });
   const [peek, setPeek] = useState(false);
@@ -736,6 +750,8 @@ export function Notch() {
           {mini ? (
             media.has && cover && s.coverStyle !== "off" ? (
               <img className={`mini-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" />
+            ) : bt ? (
+              <BtRing battery={bt.battery} name={bt.name} />
             ) : media.playing ? (
               <div className="bars mini-bars">
                 <i style={{ height: 5 }} />
@@ -758,12 +774,14 @@ export function Notch() {
                   {fmtTime(now, s.use24h)}
                 </span>
               )}
+              {bt ? <BtRing battery={bt.battery} name={bt.name} /> : (
               <div className={`bars ${media.playing ? "" : "paused"}`}>
                 <i style={{ height: 6 }} />
                 <i style={{ height: 10 }} />
                 <i style={{ height: 7 }} />
                 <i style={{ height: 12 }} />
               </div>
+              )}
             </>
           ) : rotating && idleItem ? (
             <div key={`${idleItem}-${idleCycle}`} className={`idle-item idle-in-${rot.transition}`}>

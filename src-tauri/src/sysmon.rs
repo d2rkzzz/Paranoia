@@ -55,6 +55,12 @@ fn emit(app: &AppHandle, kind: &str, value: f64, on: bool, label: String) {
     let _ = app.emit_to("notch", "overlay", Overlay { kind: kind.into(), value, on, label });
 }
 
+#[derive(Serialize, Clone)]
+struct BtState {
+    battery: u8,
+    name: String,
+}
+
 /// Overlay toggles from settings, as a bitmask the pollers read without
 /// cloning the whole settings blob (custom fonts make it megabytes).
 /// kv writes call set_overlay_gates; defaults match DEFAULT_SETTINGS.
@@ -664,6 +670,7 @@ pub fn start(app: AppHandle) {
             thread::sleep(Duration::from_secs(2));
             if !gate_on(&bt_app, GATE_BLUETOOTH) {
                 was_on = false;
+                let _ = bt_app.emit_to("notch", "bluetooth-state", Option::<BtState>::None);
                 continue;
             }
             if !was_on {
@@ -676,6 +683,14 @@ pub fn start(app: AppHandle) {
                 awaiting_battery.clear();
             }
             let devices = bt_devices();
+            // Pill ring state: lowest-battery verified-connected device,
+            // null when none, so beatwaves return on disconnect.
+            let bt_state = devices
+                .iter()
+                .filter(|(_, _, _, battery, connected)| *connected == Some(true) && battery.is_some())
+                .min_by_key(|(_, _, _, battery, _)| battery.unwrap_or(100))
+                .map(|(_, name, _, battery, _)| BtState { battery: battery.unwrap_or(0), name: name.clone() });
+            let _ = bt_app.emit_to("notch", "bluetooth-state", bt_state);
             let present: std::collections::HashSet<String> =
                 devices.iter().map(|(k, _, _, _, _)| k.clone()).collect();
             if baseline_polls < 3 {

@@ -17,6 +17,7 @@ function when(ts: number, use24h: boolean) {
 export function Clipboard() {
   const [s] = useSettings();
   const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<"all" | "text" | "image" | "link" | "pinned">("all");
   const [confirmClear, setConfirmClear] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
@@ -33,7 +34,7 @@ export function Clipboard() {
   const seq = useRef(0);
   const load = useCallback(() => {
     const my = ++seq.current;
-    invoke<[Item[], number]>("clip_list", { query: q, limit })
+    invoke<[Item[], number]>("clip_list", { query: q, limit, filter })
       .then(([l, t]) => {
         if (seq.current !== my) return;
         setItems(l);
@@ -43,7 +44,7 @@ export function Clipboard() {
       .catch(() => {
         if (seq.current === my) setErr("Could not load clipboard history.");
       });
-  }, [q, limit]);
+  }, [q, limit, filter]);
   useEffect(load, [load]);
   useEvent("clipboard-changed", load);
 
@@ -78,6 +79,11 @@ export function Clipboard() {
           {confirmClear ? "Sure?" : "Clear"}
         </button>
       </div>
+      <div className="clip-filters" role="tablist" aria-label="Filter clipboard">
+        {([["all", "All"], ["text", "Text"], ["image", "Images"], ["link", "Links"], ["pinned", "Pinned"]] as const).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={filter === id} className={`clip-chip${filter === id ? " on" : ""}`} onClick={() => { setFilter(id); setLimit(60); }}>{label}</button>
+        ))}
+      </div>
       <div
         className="list scroll clip-list"
         style={{ flex: 1 }}
@@ -87,7 +93,7 @@ export function Clipboard() {
         }}
       >
         {err && <div className="empty" role="alert" style={{ color: "var(--bad)" }}>{err}</div>}
-        {items.length === 0 && !err && <div key={q ? "nomatch" : "empty"} className="empty clip-empty"><span className="todo-empty-ico"><Icon name="clip" size={26} /></span>{q ? "No matches." : "Copy something. Text and images you copy are kept here, only on this PC."}</div>}
+        {items.length === 0 && !err && <div key={q ? "nomatch" : "empty"} className="empty clip-empty"><span className="todo-empty-ico"><Icon name="clip" size={26} /></span>{q || filter !== "all" ? "No matches." : "Copy something. Text and images you copy are kept here, only on this PC."}</div>}
         {items.map((it) => (
           <div key={it.id} className={`item clip-item${copied === it.id ? " copied" : ""}${it.pinned ? " pinned" : ""}`}>
             <button

@@ -1808,6 +1808,12 @@ html[data-reduce-gpu="1"] .todo-row.todo-new, html[data-reduce-gpu="1"] .todo-em
 .clip-item .acts { transition: opacity 0.18s var(--ease), transform 0.24s var(--ease-spring); transform: translateX(4px); }
 .clip-item:hover .acts { transform: none; }
 .clip-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; transition: opacity 0.3s var(--ease), transform 0.38s var(--ease-spring); }
+.clip-filters { display: flex; gap: 6px; padding: 8px 2px 2px; animation: rise-in 0.2s var(--ease) backwards; }
+.clip-chip { padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--dim); font-size: 11.5px; cursor: pointer; transition: transform 0.2s var(--ease), background 0.2s var(--ease), color 0.2s var(--ease), border-color 0.2s var(--ease); }
+.clip-chip:hover { transform: translateY(-1px); color: var(--text); border-color: var(--line2); }
+.clip-chip:active { transform: scale(0.96); transition-duration: 0.1s; }
+.clip-chip.on { background: color-mix(in srgb, var(--accent) 22%, var(--card)); color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+html[data-reduce-gpu="1"] .clip-filters, html[data-reduce-gpu="1"] .clip-chip { animation: none; transition: none; }
 @starting-style { .clip-empty { opacity: 0; transform: translateY(8px); } }
 
 /* Shelf: drop glow pulse, tiles stagger/hover, page slide, empty float. */
@@ -1936,6 +1942,11 @@ html[data-reduce-gpu="1"] .ly-skel-row span { animation: none; }
 .ov-bt-ring-num { font-size: 11px; font-weight: 700; line-height: 1; }
 .ov-bt-ring-num small { font-size: 7px; font-weight: 600; color: var(--dim); margin-left: 0.5px; }
 html[data-reduce-gpu="1"] .ov-bt-ring-fill { animation: none; }
+.pill-bt-ring { width: 24px; height: 24px; animation: rise-in 0.2s var(--ease) backwards; }
+.pill-bt-ring .ov-bt-ring-num { font-size: 8.5px; }
+.pill-bt-ring .ov-bt-ring-fill { transition: stroke-dashoffset 0.3s var(--ease); }
+html[data-reduce-gpu="1"] .pill-bt-ring { animation: none; }
+html[data-reduce-gpu="1"] .pill-bt-ring .ov-bt-ring-fill { transition: none; }
 
 /* ------------------------------------------------ batch 2: keyboard/AT + failures */
 /* Hover-only actions also appear when keyboard focus lands inside. */

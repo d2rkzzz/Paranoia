@@ -315,6 +315,7 @@ pub async fn clip_list(
     store: State<'_, ClipStore>,
     query: String,
     limit: usize,
+    filter: String,
 ) -> Result<(Vec<ClipItem>, usize), String> {
     if window.label() != "notch" {
         return Ok((Vec::new(), 0));
@@ -324,17 +325,27 @@ pub async fn clip_list(
     let items = store.items.lock().map(|i| i.clone()).unwrap_or_default();
     let limit = limit.clamp(1, 500);
     let query: String = query.chars().take(200).collect();
-    Ok(tauri::async_runtime::spawn_blocking(move || clip_list_blocking(items, query, limit))
+    Ok(tauri::async_runtime::spawn_blocking(move || clip_list_blocking(items, query, limit, filter))
         .await
         .unwrap_or_default())
 }
 
-fn clip_list_blocking(items: Vec<ClipItem>, query: String, limit: usize) -> (Vec<ClipItem>, usize) {
+fn clip_list_blocking(items: Vec<ClipItem>, query: String, limit: usize, filter: String) -> (Vec<ClipItem>, usize) {
     let total = items.len();
     let q = query.to_lowercase();
+    let keep = |x: &ClipItem| match filter.as_str() {
+        "text" => x.kind == "text",
+        "image" => x.kind == "image",
+        "link" => {
+            let t = x.text.trim_start().to_lowercase();
+            x.kind == "text" && (t.starts_with("http://") || t.starts_with("https://") || t.starts_with("www."))
+        }
+        "pinned" => x.pinned,
+        _ => true,
+    };
     let mut out: Vec<ClipItem> = items
         .into_iter()
-        .filter(|x| q.is_empty() || (x.kind == "text" && x.text.to_lowercase().contains(&q)))
+        .filter(|x| keep(x) && (q.is_empty() || (x.kind == "text" && x.text.to_lowercase().contains(&q))))
         .collect();
     out.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.ts.cmp(&a.ts)));
     out.truncate(limit);
