@@ -40,7 +40,7 @@ function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; 
   return (
     <div className="lyrics ly-synced">
       {line("ly-prev", prev)}
-      {cur ? line("cur grad-text ly-in", cur) : <div className="ly cur grad-text ly-in ellipsis">♪</div>}
+      {cur ? line("cur ly-in", cur) : <div className="ly cur ly-in ellipsis">♪</div>}
       {line("ly-next", next)}
     </div>
   );

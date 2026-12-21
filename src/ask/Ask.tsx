@@ -385,7 +385,7 @@ export function Ask() {
         {mode === "ask" && qr && (
           <div className="quick">
             <span className="muted">{qr.text}</span>
-            <span key={qr.value} className="quick-val grad-text tnum">{qr.value}</span>
+            <span key={qr.value} className="quick-val tnum">{qr.value}</span>
             <span className="grow" />
             {qr.note && <span className="faint" style={{ fontSize: 11 }}>{qr.note}</span>}
             <button className="btn sm" onClick={() => copy(qr.value, "quick")}><span key={copied} className="copy-pop">{copyLabel("quick")}</span></button>
