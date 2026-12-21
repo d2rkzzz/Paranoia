@@ -1656,6 +1656,11 @@ html[data-reduce-gpu="1"] .wgrid, html[data-reduce-gpu="1"] .segmented { transit
 .ask-foot > :nth-child(3) { animation-delay: 0.06s; }
 .ask-foot kbd { display: inline-block; transition: transform 0.18s var(--ease-pop), border-color 0.18s var(--ease), color 0.18s var(--ease); }
 .ask-foot span:hover kbd { transform: translateY(-1px); border-color: var(--line2); color: var(--text); }
+.hint-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 6px; background: none; font: inherit; color: inherit; cursor: pointer; }
+.hint-chip:hover { color: var(--text); }
+.hint-chip:hover kbd { transform: translateY(-1px); border-color: var(--line2); color: var(--text); }
+.hint-chip:active { transform: scale(0.96); transition-duration: 0.12s; }
+.hint-chip:focus-visible { outline: 1px solid var(--line2); outline-offset: 1px; color: var(--text); }
 .ask-foot .btn:hover { transform: translateY(-1px); color: var(--text); }
 .ask-foot .btn:active { transform: scale(0.92); transition-duration: 0.09s; }
 .ask-foot .btn svg { transition: transform 0.25s var(--ease-pop); }

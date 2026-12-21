@@ -324,6 +324,26 @@ export function Ask() {
     }
   };
 
+  // Footer hint chips do what they say. Mouse down keeps caret/focus in the
+  // textarea, so clicking a chip never loses the typing spot.
+  const insertNewline = () => {
+    const el = mode === "ask" ? inputRef.current : srcRef.current;
+    if (!el) return;
+    const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
+    const v = el.value.slice(0, a) + "\n" + el.value.slice(b);
+    if (mode === "ask") setAskInput(v, a + 1); else setSource(v.slice(0, MAX_TR));
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(a + 1, a + 1);
+      if (mode === "ask") { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; }
+    });
+  };
+  const chip = (keys: string, label: string, fn: () => void) => (
+    <button type="button" className="hint-chip" aria-label={`${label} (${keys})`} onMouseDown={(e) => e.preventDefault()} onClick={fn}>
+      <kbd>{keys}</kbd> {label}
+    </button>
+  );
+
   const noKey = ready && !s.geminiKey;
   const lastAnswer = [...turns].reverse().find((t) => t.role === "model")?.text ?? "";
 
@@ -481,9 +501,9 @@ export function Ask() {
         <div className="ask-foot" key={mode}>
           {mode === "ask" ? (
             <>
-              <span><kbd>Enter</kbd> {qr && qrFor === input.trim() ? "copy result" : "send"}</span>
-              <span><kbd>Shift+Enter</kbd> new line</span>
-              <span><kbd>Tab</kbd> translate</span>
+              {chip("Enter", qr && qrFor === input.trim() ? "copy result" : "send", send)}
+              {chip("Shift+Enter", "new line", insertNewline)}
+              {chip("Tab", "translate", () => setMode("translate"))}
               <span className="grow" />
               {lastAnswer && (
                 <button className="btn sm ghost" onClick={() => copy(lastAnswer, "answer")}>
@@ -498,9 +518,9 @@ export function Ask() {
             </>
           ) : (
             <>
-              <span><kbd>Enter</kbd> translate</span>
-              <span><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd> undo / redo</span>
-              <span><kbd>Tab</kbd> ask</span>
+              {chip("Enter", "translate", runTranslate)}
+              {chip("Ctrl+Z", "undo", () => undo(false))}{chip("Ctrl+Shift+Z", "redo", () => undo(true))}
+              {chip("Tab", "ask", () => setMode("ask"))}
               <span className="grow" />
               {out && (
                 <button className="btn sm ghost" onClick={() => copy(out, "tr")}>
@@ -520,7 +540,7 @@ export function Ask() {
               </button>
             </>
           )}
-          <span><kbd>Esc</kbd> close</span>
+          {chip("Esc", "close", hide)}
         </div>
       </div>
      </div>
