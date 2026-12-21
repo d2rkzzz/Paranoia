@@ -140,7 +140,32 @@ pub async fn shelf_meta(window: tauri::WebviewWindow, paths: Vec<String>) -> Vec
 /// converted HICON -> 32bpp BGRA -> PNG. Signatures verified against the
 /// windows 0.62.2 crate source; every failure path returns None so the
 /// frontend falls back to a generic tile instead of breaking the Shelf.
+/// Steam game shortcuts are .url files: the real icon lives in the
+/// IconFile= line inside, and asking Windows for the .url itself returns
+/// a generic white document. Resolve that line first when it exists.
+fn icon_source_path(path: &str) -> String {
+    if !path.to_lowercase().ends_with(".url") {
+        return path.to_string();
+    }
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return path.to_string();
+    };
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("IconFile") {
+                let v = v.trim().trim_matches('"');
+                if !v.is_empty() && std::path::Path::new(v).exists() {
+                    return v.to_string();
+                }
+            }
+        }
+    }
+    path.to_string()
+}
+
 fn icon_data_url(path: &str) -> Option<String> {
+    let resolved = icon_source_path(path);
+    let path = resolved.as_str();
     use base64::Engine;
     use windows::core::PCWSTR;
     use windows::Win32::Graphics::Gdi::{
