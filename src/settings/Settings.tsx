@@ -16,21 +16,21 @@ import { checkForUpdate, CURRENT_VERSION, installUpdate, type UpdateResult } fro
 import iconUrl from "../../assets/icon.svg";
 import { About } from "../about/About";
 
-// macOS System Settings style: each section gets a coloured rounded-square
-// sidebar glyph, like the native sidebar icons.
+// Each section gets a neutral rounded-square sidebar glyph; only the
+// selected icon takes the accent colour.
 const SECTIONS = [
-  { id: "welcome", name: "Welcome", icon: "spark", color: "linear-gradient(180deg,#bf5af2,#8e44ec)", kw: "setup gemini key city calendar start" },
-  { id: "general", name: "General", icon: "gear", color: "linear-gradient(180deg,#98989d,#636366)", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock keyboard language bluetooth" },
-  { id: "widgets", name: "Notch & widgets", icon: "home", color: "linear-gradient(180deg,#409cff,#0a64d8)", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
-  { id: "media", name: "Media Player", icon: "music", color: "linear-gradient(180deg,#ff6482,#e8324f)", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
-  { id: "appearance", name: "Appearance", icon: "spark", color: "linear-gradient(135deg,#ff9f0a,#ff375f 55%,#bf5af2)", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font" },
-  { id: "sections", name: "Sections", icon: "home", color: "linear-gradient(180deg,#64d2ff,#0a84c6)", kw: "show hide visible hidden reorder order move tabs panel home calendar to-do tools shelf clipboard sections" },
-  { id: "ask", name: "Ask & Translate", icon: "translate", color: "linear-gradient(180deg,#7d7aff,#4a3aff)", kw: "gemini api key model translate language math currency" },
-  { id: "calendar", name: "Calendar", icon: "today", color: "linear-gradient(180deg,#ff6961,#d92b20)", kw: "google ical icloud iphone calendar link connect" },
-  { id: "prayer", name: "Location & prayer", icon: "location", color: "linear-gradient(180deg,#30d158,#1d9e46)", kw: "location city my location calculation method asr prayer times" },
-  { id: "tools", name: "Clipboard & OCR", icon: "clip", color: "linear-gradient(180deg,#ffb340,#f07d00)", kw: "clipboard history keep clear ocr language smart ocr" },
-  { id: "shortcuts", name: "Shortcuts", icon: "key", color: "linear-gradient(180deg,#5e9bff,#2456c9)", kw: "hotkeys keys rebind ask ocr clipboard panel hide mic mute shelf calendar to-do" },
-  { id: "about", name: "About", icon: "info", color: "linear-gradient(180deg,#48484a,#2c2c2e)", kw: "version coffee exit quit" },
+  { id: "welcome", name: "Welcome", icon: "eyes", kw: "setup gemini key city calendar start" },
+  { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock keyboard language bluetooth" },
+  { id: "widgets", name: "Notch & widgets", icon: "home", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
+  { id: "media", name: "Media Player", icon: "music", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
+  { id: "appearance", name: "Appearance", icon: "sliders", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font" },
+  { id: "sections", name: "Sections", icon: "tasks", kw: "show hide visible hidden reorder order move tabs panel home calendar to-do tools shelf clipboard sections" },
+  { id: "ask", name: "Ask & Translate", icon: "translate", kw: "gemini api key model translate language math currency" },
+  { id: "calendar", name: "Calendar", icon: "today", kw: "google ical icloud iphone calendar link connect" },
+  { id: "prayer", name: "Location & prayer", icon: "location", kw: "location city my location calculation method asr prayer times" },
+  { id: "tools", name: "Clipboard & OCR", icon: "clip", kw: "clipboard history keep clear ocr language smart ocr" },
+  { id: "shortcuts", name: "Shortcuts", icon: "key", kw: "hotkeys keys rebind ask ocr clipboard panel hide mic mute shelf calendar to-do" },
+  { id: "about", name: "About", icon: "info", kw: "version coffee exit quit" },
 ];
 
 function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
@@ -1514,7 +1514,7 @@ export function Settings() {
         </label>
         {shown.map((x) => (
           <button key={x.id} className={`nav ${sec === x.id ? "on" : ""}`} aria-current={sec === x.id ? "page" : undefined} onClick={() => setSec(x.id)}>
-            <span className="nav-ico" style={{ background: x.color }}>
+            <span className="nav-ico">
               <Icon name={x.icon} size={13} />
             </span>
             {x.name}
