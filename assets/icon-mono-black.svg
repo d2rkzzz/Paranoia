@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Paranoia mark, flat black. Same pill and eye geometry as icon.svg;
+       the eyes are knocked out so the mark stays one colour. -->
+  <rect x="24" y="176" width="976" height="672" rx="336" fill="#000000"/>
+  <circle cx="368" cy="512" r="120" fill="#ffffff"/>
+  <circle cx="656" cy="512" r="120" fill="#ffffff"/>
+</svg>
