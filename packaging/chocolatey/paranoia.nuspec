@@ -7,8 +7,8 @@
     <authors>d2rkzzz</authors>
     <owners>d2rkzzz</owners>
     <projectUrl>https://github.com/d2rkzzz/Paranoia</projectUrl>
-    <projectSourceUrl>https://github.com/d2rkzzz/Paranoia</projectSourceUrl>
     <packageSourceUrl>https://github.com/d2rkzzz/Paranoia/tree/main/packaging/chocolatey</packageSourceUrl>
+    <iconUrl>https://raw.githubusercontent.com/d2rkzzz/Paranoia/1b5f2453242e5b8202a06c276670bb542577fad6/assets/icon.svg</iconUrl>
     <licenseUrl>https://github.com/d2rkzzz/Paranoia/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <tags>paranoia dynamic-island notch windows music lyrics calendar clipboard tauri</tags>
