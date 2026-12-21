@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="500" viewBox="0 0 1500 500">
+  <!-- Paranoia banner: flat pill + solid violet/gold eyes on near-black.
+       Quiet chrome, eyes carry the colour. -->
+  <rect width="1500" height="500" fill="#0d0d12"/>
+  <rect x="120" y="130" width="620" height="240" rx="120" fill="#101017" stroke="#343442" stroke-width="4"/>
+  <circle cx="343" cy="250" r="52" fill="#8b5cf6"/>
+  <circle cx="517" cy="250" r="52" fill="#f5b921"/>
+  <text x="820" y="262" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="104" font-weight="700" fill="#f5f5f8">Paranoia</text>
+  <text x="824" y="330" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="40" fill="#a0a0ac">A living notch for Windows</text>
+</svg>

@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="assets/icon.svg" width="128" height="128" alt="Paranoia icon: a black glass pill with a violet and an amber dot" />
+  <img src="assets/banner.svg" width="900" alt="Paranoia: a flat black pill with a violet and a gold eye, a living notch for Windows" />
 </p>
-
-<h1 align="center">Paranoia</h1>
 
 <p align="center">
   A living notch for Windows. A small pill at the top of your screen that opens<br />

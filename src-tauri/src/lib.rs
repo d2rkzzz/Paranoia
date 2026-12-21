@@ -461,29 +461,21 @@ fn tray_icon() -> tauri::image::Image<'static> {
             let px = &mut rgba[(y * S + x) * 4..(y * S + x) * 4 + 4];
             let d = pill_sdf(fx, fy);
             if d < 1.0 {
-                // Glass pill body: lighter at the top edge, near-black core.
-                let t = ((fy - 11.0) / 42.0).clamp(0.0, 1.0);
-                let body = (14.0 + 26.0 * (1.0 - t).powi(3), 14.0 + 24.0 * (1.0 - t).powi(3), 18.0 + 30.0 * (1.0 - t).powi(3));
-                blend(px, body, (0.5 - d).clamp(0.0, 1.0));
-                // Rim light on the pill edge.
-                if d > -1.6 {
-                    blend(px, (190.0, 180.0, 220.0), 0.55 * (1.0 - (d + 1.6).abs() / 1.6).clamp(0.0, 1.0));
+                // Flat near-black pill, same mark as assets/icon.svg.
+                blend(px, (13.0, 13.0, 18.0), (0.5 - d).clamp(0.0, 1.0));
+                // Solid rim so the pill edge reads on dark taskbars.
+                if d > -2.0 {
+                    blend(px, (96.0, 96.0, 116.0), 0.8 * (1.0 - (d + 2.0).abs() / 2.0).clamp(0.0, 1.0));
                 }
             }
-            // Violet + amber dots, oversized for 16px legibility.
-            for (cx, col, hi) in [
-                (24.0f32, (168.0f32, 85.0f32, 247.0f32), (233.0f32, 213.0f32, 255.0f32)),
-                (40.0f32, (245.0f32, 158.0f32, 11.0f32), (254.0f32, 243.0f32, 199.0f32)),
+            // Solid violet + gold eyes, oversized for 16px legibility.
+            for (cx, col) in [
+                (23.0f32, (139.0f32, 92.0f32, 246.0f32)),
+                (41.0f32, (245.0f32, 185.0f32, 33.0f32)),
             ] {
                 let dd = ((fx - cx).powi(2) + (fy - 32.0).powi(2)).sqrt();
-                if dd < 11.5 {
-                    let shade = (1.0 - dd / 11.5).clamp(0.0, 1.0);
-                    let c = (
-                        col.0 + (hi.0 - col.0) * shade * 0.55,
-                        col.1 + (hi.1 - col.1) * shade * 0.55,
-                        col.2 + (hi.2 - col.2) * shade * 0.55,
-                    );
-                    blend(px, c, (10.5 - dd + 0.5).clamp(0.0, 1.0));
+                if dd < 12.5 {
+                    blend(px, col, (12.0 - dd + 0.5).clamp(0.0, 1.0));
                 }
             }
         }
