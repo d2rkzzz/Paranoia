@@ -34,6 +34,17 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: "shelf", name: "Shelf", icon: "shelf" },
 ];
 
+// Odometer clock: only the digit that changed rolls in, the rest stay put.
+function OdoTime({ text }: { text: string }) {
+  return (
+    <span className="odo" aria-label={text}>
+      {[...text].map((ch, i) => (
+        <span key={`${i}-${ch}`} className={/\d/.test(ch) ? "odo-digit" : undefined} aria-hidden="true">{ch}</span>
+      ))}
+    </span>
+  );
+}
+
 function BtRing({ battery, name }: { battery: number; name: string }) {
   return (
     <span className={`ov-bt-ring pill-bt-ring${battery <= 20 ? " low" : ""}`} style={{ "--bt-off": 100 - battery } as CSSProperties} role="img" aria-label={`${name} battery ${battery}%`} title={`${name} · ${battery}%`}>
@@ -923,7 +934,7 @@ export function Notch() {
             <button className="icon-btn" aria-label="Settings" title="Settings" onClick={() => invoke("show_settings", {})}>
               <Icon name="gear" size={16} />
             </button>
-            <span className="panel-clock tnum">{fmtTime(now, s.use24h)}</span>
+            <span className="panel-clock tnum"><OdoTime text={fmtTime(now, s.use24h)} /></span>
           </div>
           <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
             <PanelPage tab={shownTab} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} shelfPage={shelfPage} setShelfPage={setShelfPage} />
