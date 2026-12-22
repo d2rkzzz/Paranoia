@@ -2714,3 +2714,16 @@ html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics .ly { transition: none; a
 .home.minimal:not(.minimal-lyrics) .music-top { gap: 14px; }
 .home.minimal:not(.minimal-lyrics) .music { gap: 8px; }
 .island.minimal-home:not(.minimal-home-lyrics) .panel-body { padding: 4px 8px 8px; }
+
+/* Minimal Home header edge-to-edge: inner layout spans the full 552
+   island so nav fills the left edge and time/temp fill the right edge
+   (was centred 460/540, leaving 46px dead space each side). Body side
+   padding grows by the same amount, so media/lyrics keep their exact
+   size and position. Positions/padding only, no element scaling.
+   Lyrics-on height 296 -> 248: content stays Y-centred, top/bottom
+   empty space shrinks. */
+.island.minimal-home .panel-inner { width: 552px; margin-left: 0; }
+.island.minimal-home .panel-head { padding: 6px 10px 2px; }
+.island.minimal-home:not(.minimal-home-lyrics) .panel-body { padding: 4px 54px 8px; }
+.island.minimal-home-lyrics .panel-inner { height: 248px; }
+.island.minimal-home-lyrics .panel-body { padding: 4px 14px 8px; }

@@ -725,7 +725,7 @@ export function Notch() {
   // Minimal Home island hugs closer: 552 wide (was 600) so the centred
   // 460/540 inner layout loses the empty sides; element sizes unchanged.
   const openW = s.minimal ? (shownTab === "home" ? 552 : MIN_W) : OPEN_W;
-  const openH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 296 : 211) : MIN_H) : OPEN_H;
+  const openH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 248 : 211) : MIN_H) : OPEN_H;
   const w = open ? openW : pw;
   const h = open ? openH : ph;
   const scale = Math.min(s.notchScale, 150) / 100;
