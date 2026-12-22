@@ -2401,3 +2401,51 @@ html[data-motion="balanced"] .island { transition-duration: 0.3s, 0.3s, 0.25s, 0
 .home.minimal-lyrics .lyrics { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--line); padding-left: 18px; text-align: left; align-items: flex-start; }
 html[data-minimal="1"] .ambient-bg, html[data-minimal="1"] .eq, html[data-minimal="1"] .spot-wash, html[data-minimal="1"] .spot-ring { display: none; }
 html[data-minimal="1"] .widget, html[data-minimal="1"] .card { box-shadow: none; }
+
+/* Settings: no top horizontal line, vertical divider stays. */
+.set-titlebar { border-bottom: 0; }
+
+/* About expanded a bit, still one page. */
+.about-page .about-hero { gap: 8px 18px; }
+.about-page .about-icon-wrap img { width: 108px; }
+.about-page .about-hero h1 { font-size: 26px; }
+.about-page .about-tag { font-size: 14px; }
+.about-page h2 { margin: 14px 2px 6px; }
+.content .list .item.about-row { min-height: 32px; padding: 6px 14px; font-size: 13px; }
+.about-privacy { font-size: 12px; line-height: 1.55; }
+
+/* Minimal contracted panel, all sections. */
+.island.minimal .panel-inner { width: 600px; height: 388px; margin-left: calc(50% - 300px); transition: width .45s var(--ease), height .45s var(--ease), margin-left .45s var(--ease); }
+.panel-inner { transition: width .45s var(--ease), height .45s var(--ease), margin-left .45s var(--ease); }
+.island.minimal .panel-head { padding: 6px 10px 2px; }
+.island.minimal .panel-body { padding: 4px 12px 12px; }
+.island.minimal .card, .island.minimal .widget, .island.minimal .todo-card { border-radius: 14px; }
+.minimal-actions { display: flex; gap: 8px; justify-content: center; padding: 10px 0 2px; animation: settings-in .25s var(--ease); }
+.home.minimal .music { gap: 8px; }
+.home.minimal-lyrics .lyrics { animation: lyric-split-in .35s var(--ease); }
+@keyframes lyric-split-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.home.minimal .cover { width: 76px; height: 76px; transition: width .3s var(--ease), height .3s var(--ease); }
+.cover { transition: width .3s var(--ease), height .3s var(--ease), transform .25s var(--ease-pop); }
+
+/* Water reminder controls. */
+.water-remind-row { gap: 8px; margin-top: 8px; }
+.water-remind-select { height: 26px; border-radius: 7px; background: rgba(255,255,255,.08); color: var(--text); border: 1px solid var(--line); transition: opacity .2s var(--ease), transform .2s var(--ease-pop), background .2s var(--ease); }
+.water-remind-select:disabled { opacity: .45; }
+.water-remind-select:hover:not(:disabled) { transform: translateY(-1px); }
+
+/* Animation audit: surfaces that changed state without motion. */
+.clip-item, .todo-card, .shelf-tile, .cal-day, .glass, .session-chip, .chip, .nav, .list .item, .set, .widget, .card {
+  transition: background .2s var(--ease), color .2s var(--ease), border-color .2s var(--ease), box-shadow .25s var(--ease), transform .22s var(--ease-pop), opacity .2s var(--ease);
+}
+.glass { transition: background .3s var(--ease), transform .25s var(--ease-pop), box-shadow .3s var(--ease); }
+.glass.full { transform: translateY(-1px); }
+.clip-filters button, .shelf-tabs button, .tab { transition: background .2s var(--ease), color .2s var(--ease), transform .2s var(--ease-pop), opacity .2s var(--ease); }
+input.field, textarea.field, .side-search, .clip-search { transition: border-color .2s var(--ease), box-shadow .25s var(--ease), background .2s var(--ease); }
+.ambient, .track-details, .lyrics, .ocr-result, .undo-toast, .update-banner { animation: settings-in .28s var(--ease); }
+.lyrics .ly { will-change: opacity, transform; }
+button:disabled { transition: opacity .2s var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  .panel-inner, .island.minimal .panel-inner, .cover, .clip-item, .todo-card, .shelf-tile, .cal-day, .glass, .session-chip, .chip, .nav, .list .item, .set, .widget, .card, .clip-filters button, .shelf-tabs button, .tab, input.field, textarea.field, .side-search, .clip-search, .water-remind-select { transition: none; }
+  .home.minimal-lyrics .lyrics, .minimal-actions, .ambient, .track-details, .lyrics, .ocr-result { animation: none; }
+}
+html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics, html[data-reduce-gpu="1"] .minimal-actions { animation: none; }

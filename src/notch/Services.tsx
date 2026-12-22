@@ -200,6 +200,13 @@ export function Services() {
     return () => { alive = false; clearInterval(id); };
   }, [s.winNotifications]);
 
+  // Water reminder: off by default, pill flash every chosen interval.
+  useEffect(() => {
+    if (!s.waterReminder) return;
+    const id = setInterval(() => flash("Time to drink water", "drop"), s.waterReminderMinutes * 60_000);
+    return () => clearInterval(id);
+  }, [s.waterReminder, s.waterReminderMinutes]);
+
   // Update check: at most once a day, silent unless a newer release exists
   // (no release published yet = 404 = no nag). Notify once per version.
   useEffect(() => {

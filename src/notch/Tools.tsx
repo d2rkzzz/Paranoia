@@ -7,7 +7,7 @@ import { useSettings } from "../lib/store";
 import { fmtClock } from "../widgets/Widgets";
 
 export function Tools() {
-  const [s] = useSettings();
+  const [s, patch] = useSettings();
   const [f] = useFocus();
   const [water, addWater] = useWater();
   const [ocr, setOcr] = useState<string>(() => localStorage.getItem("last-ocr") ?? "");
@@ -78,6 +78,14 @@ export function Tools() {
         </div>
         <div className="faint" style={{ textAlign: "center", fontSize: 12 }}>
           <span key={water} className="w-val">{water * s.waterGlassMl}</span> ml of {s.waterGoal * s.waterGlassMl} ml
+        </div>
+        <div className="row water-remind-row" style={{ justifyContent: "center" }}>
+          <button className={`btn sm ${s.waterReminder ? "primary" : ""}`} aria-pressed={s.waterReminder} onClick={() => patch({ waterReminder: !s.waterReminder })}>
+            <Icon name="bell" size={12} /> {s.waterReminder ? "Reminder on" : "Remind me"}
+          </button>
+          <select className="field water-remind-select" aria-label="Water reminder interval" value={s.waterReminderMinutes} disabled={!s.waterReminder} onChange={(e) => patch({ waterReminderMinutes: Number(e.target.value) })}>
+            {[30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m}m</option>)}
+          </select>
         </div>
         <div className="row" style={{ justifyContent: "center", marginTop: "auto" }}>
           <button className="btn sm" onClick={() => addWater(-1)} aria-label="Remove a glass">−</button>

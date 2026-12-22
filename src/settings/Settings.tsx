@@ -1235,6 +1235,9 @@ function Tools() {
       <Opt title="Keep clipboard history" desc="Off stops recording new copies. What is already saved stays until you clear it.">
         <Toggle on={s.clipboardHistory} onChange={(v) => patch({ clipboardHistory: v })} />
       </Opt>
+      <Opt title="Clear clipboard history after PC restart" desc="On by default. After Windows restarts, unpinned copies are cleared. Pinned items stay.">
+        <Toggle on={s.clipboardClearOnRestart} onChange={(v) => patch({ clipboardClearOnRestart: v })} />
+      </Opt>
       <div className="row">
         <button
           className="btn"

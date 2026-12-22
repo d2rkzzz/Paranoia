@@ -13,7 +13,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
-use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+use windows::Win32::System::{DataExchange::GetClipboardSequenceNumber, SystemInformation::GetTickCount64};
 
 const MAX_TEXT: usize = 20_000;
 /// History cap, applied to pinned and unpinned separately (oldest first
@@ -77,6 +77,24 @@ impl ClipStore {
                 Vec::new()
             }
         };
+        // Clear after PC restart (default on): boot time from uptime.
+        // Store last boot in clipboard dir; new boot + setting on clears
+        // unpinned only, pinned stay.
+        {
+            let boot_ms = now_ms().saturating_sub(unsafe { GetTickCount64() });
+            let boot_path = dir.join("boot.json");
+            let last_boot: u64 = fs::read_to_string(&boot_path).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            let clear_on = app.try_state::<crate::kv::Kv>()
+                .and_then(|kv| kv.get("settings"))
+                .and_then(|s| s.get("clipboardClearOnRestart").and_then(|v| v.as_bool()))
+                .unwrap_or(true);
+            if clear_on && last_boot != 0 && boot_ms.abs_diff(last_boot) > 120_000 {
+                let removed: Vec<ClipItem> = items.iter().filter(|x| !x.pinned).cloned().collect();
+                items.retain(|x| x.pinned);
+                for it in removed.iter().filter(|x| x.kind == "image") { let _ = fs::remove_file(&it.image); }
+            }
+            let _ = fs::write(&boot_path, boot_ms.to_string());
+        }
         let store = ClipStore { dir, items: Mutex::new(Vec::new()), own_seq: AtomicU32::new(0), suppress_next: AtomicBool::new(false) };
         let trimmed = trim(&mut items);
         if !trimmed.is_empty() && store.save(&items).is_ok() {
@@ -84,6 +102,7 @@ impl ClipStore {
                 let _ = fs::remove_file(&it.image);
             }
         }
+        let _ = store.save(&items);
         if let Ok(mut slot) = store.items.lock() {
             *slot = items;
         }

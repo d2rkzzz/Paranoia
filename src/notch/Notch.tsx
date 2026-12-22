@@ -22,7 +22,9 @@ import { installUpdate } from "../lib/update";
 // Open-window width; must match dims() in src-tauri/src/notch.rs.
 const winW = (scale: number) => (scale <= 1.05 ? 760 : 680 * scale + 46);
 const OPEN_W = 680;
-const OPEN_H = 440; // fits Home incl. session chips row; window height grows past 105% scale (dims in notch.rs)
+const OPEN_H = 440;
+const MIN_W = 600;
+const MIN_H = 388; // fits Home incl. session chips row; window height grows past 105% scale (dims in notch.rs)
 
 type Tab = "home" | "calendar" | "tasks" | "tools" | "shelf";
 type ShelfPage = "shelf" | "clipboard";
@@ -715,17 +717,19 @@ export function Notch() {
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
   else if (focusOn) (pw = 220), (ph = 34);
-  const w = open ? OPEN_W : pw;
-  const h = open ? OPEN_H : ph;
+  const openW = s.minimal ? MIN_W : OPEN_W;
+  const openH = s.minimal ? MIN_H : OPEN_H;
+  const w = open ? openW : pw;
+  const h = open ? openH : ph;
   const scale = Math.min(s.notchScale, 150) / 100;
   const openScale = Math.min(1.5, scale * (s.openScale / 100));
   const winScale = Math.max(scale, openScale);
   useEffect(() => {
     invoke("notch_set_rects", {
       pill: { x: (winW(winScale) - pw * scale) / 2, y: top, w: pw * scale, h: ph * scale },
-      panel: { x: (winW(winScale) - OPEN_W * openScale) / 2, y: top, w: OPEN_W * openScale, h: OPEN_H * openScale },
+      panel: { x: (winW(winScale) - openW * openScale) / 2, y: top, w: openW * openScale, h: openH * openScale },
     });
-  }, [pw, ph, top, scale, openScale, winScale]);
+  }, [pw, ph, top, scale, openScale, winScale, openW, openH]);
 
   useEffect(() => {
     invoke("notch_set_hide_fullscreen", { value: s.hideFullscreen });
@@ -752,7 +756,7 @@ export function Notch() {
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
-        className={`island s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
+        className={`island ${s.minimal ? "minimal" : ""} s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
       >

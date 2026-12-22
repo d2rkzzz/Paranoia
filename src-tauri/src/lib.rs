@@ -727,6 +727,27 @@ pub fn run() {
             }
             register_shortcuts(&handle, &requested);
 
+            // One-time defaults migration: turn these on once after update,
+            // later user choices are never overridden.
+            {
+                let kv = app.state::<kv::Kv>();
+                if kv.get("defaultsV2").is_none() {
+                    let mut settings = kv.get("settings").and_then(|v| v.as_object().cloned()).unwrap_or_default();
+                    for k in ["winNotifications", "autoUpdateCheck", "spotlight", "minimal"] {
+                        settings.insert(k.into(), serde_json::Value::Bool(true));
+                    }
+                    let mut idle = settings.get("idleRotation").and_then(|v| v.as_object().cloned()).unwrap_or_default();
+                    idle.insert("enabled".into(), serde_json::Value::Bool(true));
+                    settings.insert("idleRotation".into(), serde_json::Value::Object(idle));
+                    let saved = kv.set("settings", serde_json::Value::Object(settings));
+                    let auto = handle.autolaunch().is_enabled().unwrap_or(false) || handle.autolaunch().enable().is_ok();
+                    if saved && auto {
+                        let _ = kv.set("defaultsV2", serde_json::Value::Bool(true));
+                        let _ = kv.set("autostartInitialized", serde_json::Value::Bool(true));
+                    }
+                }
+            }
+
             // Start with Windows by default on first install, so Paranoia is
             // just there every day. Runs once: the flag is persisted, so if
             // the user later turns it off (tray or Settings) it is never

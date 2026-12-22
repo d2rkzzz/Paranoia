@@ -262,6 +262,9 @@ export type Settings = {
   reduceGpu: boolean;
   winNotifications: boolean;
   clipboardHistory: boolean;
+  clipboardClearOnRestart: boolean;
+  waterReminder: boolean;
+  waterReminderMinutes: number;
   autoUpdateCheck: boolean;
   notchScale: number;
   openScale: number;
@@ -329,19 +332,22 @@ export const DEFAULT_SETTINGS: Settings = {
   widgetGradients: false,
   spotlight: true,
   reduceGpu: false,
-  winNotifications: false,
+  winNotifications: true,
   clipboardHistory: true,
+  clipboardClearOnRestart: true,
+  waterReminder: false,
+  waterReminderMinutes: 60,
   autoUpdateCheck: true,
   notchScale: 100,
   openScale: 100,
   motion: "fluid",
-  minimal: false,
+  minimal: true,
   shortcuts: { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T" },
   ocrLang: "auto",
   use24h: true,
   // Off by default so the pill keeps its current behavior until turned on.
   idleRotation: {
-    enabled: false,
+    enabled: true,
     items: ["time", "logo"],
     durations: { time: 5, prayer: 5, focus: 5, weather: 5, moon: 5, world: 5, logo: 4 },
     transition: "fade",
@@ -365,7 +371,7 @@ function sanitizeIdleRotation(raw: unknown): Settings["idleRotation"] {
   for (const id of IDLE_ITEMS) durations[id] = clampNum(r.durations?.[id], 2, 30, d.durations[id]);
   const transitions: IdleTransition[] = ["fade", "slide-lr", "slide-rl", "slide-du", "slide-ud", "zoom"];
   return {
-    enabled: r.enabled === true,
+    enabled: bool(r.enabled, d.enabled),
     // At least one item must stay selected, whatever was stored.
     items: items.length ? items : ["time"],
     durations,
@@ -501,10 +507,13 @@ export function sanitizeSettings(raw: unknown): Settings {
     reduceGpu: oneOf(s.motion, ["fluid", "balanced", "battery"] as const, bool(s.reduceGpu, false) ? "battery" : "fluid") === "battery",
     winNotifications: bool(s.winNotifications, d.winNotifications),
     clipboardHistory: bool(s.clipboardHistory, d.clipboardHistory),
+    clipboardClearOnRestart: bool(s.clipboardClearOnRestart, d.clipboardClearOnRestart),
+    waterReminder: bool(s.waterReminder, d.waterReminder),
+    waterReminderMinutes: clampNum(s.waterReminderMinutes, 15, 240, d.waterReminderMinutes),
     autoUpdateCheck: bool(s.autoUpdateCheck, d.autoUpdateCheck),
     notchScale: clampNum(s.notchScale, 80, 150, 100),
     openScale: clampNum(s.openScale, 70, 130, 100),
-    minimal: bool(s.minimal, false),
+    minimal: bool(s.minimal, d.minimal),
     motion: oneOf(s.motion, ["fluid", "balanced", "battery"] as const, bool(s.reduceGpu, false) ? "battery" : "fluid"),
     shortcuts,
     ocrLang: str(s.ocrLang) || d.ocrLang,
