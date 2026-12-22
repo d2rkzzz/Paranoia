@@ -2743,6 +2743,11 @@ html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics .ly { transition: none; a
 .island.minimal-home .panel-head { padding: 6px 8px 2px; }
 .island.minimal-home .panel-temp { margin-right: 0; }
 .island.minimal-home .panel-clock { margin-right: 2px; }
-/* Minimal lyric pill: clock left, current line centre, beatwaves right. */
-.pill-minimal .pill-lyric { flex: 1; min-width: 0; }
+/* Minimal lyric pill: clock left, current line centre, beatwaves right.
+   .pill-minimal is absolute inset:0, so it bypasses .pill-row's 12px
+   padding -- without its own inset the clock/bars sat at x=0/470 and
+   the pill radius clipped them. 16px keeps both clear of the curve;
+   the small time+beatwaves pill stays centred (justify-content). */
+.pill-minimal { padding: 0 16px; }
+.pill-minimal .pill-lyric { flex: 1; min-width: 0; text-align: center; }
 .pill-minimal .pill-clock, .pill-minimal .pill-bars { flex: none; }
