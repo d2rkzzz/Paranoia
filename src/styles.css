@@ -2751,3 +2751,5 @@ html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics .ly { transition: none; a
 .pill-minimal { padding: 0 16px; }
 .pill-minimal .pill-lyric { flex: 1; min-width: 0; text-align: center; }
 .pill-minimal .pill-clock, .pill-minimal .pill-bars, .pill-minimal .pill-cover { flex: none; }
+/* Header time · weather: quiet separator, separated feel. */
+.panel-sep { color: var(--faint); font-size: 13px; font-weight: 600; margin: 0 1px; }

@@ -975,7 +975,10 @@ export function Notch() {
             )}
             <span className="panel-clock tnum"><OdoTime text={fmtTime(now, s.use24h)} /></span>
             {s.minimal && idleData.weather && (
-              <span key={Math.round(idleData.weather.temp)} className="panel-temp tnum w-val">{Math.round(idleData.weather.temp)}{idleData.weather.unit}</span>
+              <>
+                <span className="panel-sep" aria-hidden="true">·</span>
+                <span key={Math.round(idleData.weather.temp)} className="panel-temp tnum w-val">{Math.round(idleData.weather.temp)}{idleData.weather.unit}</span>
+              </>
             )}
           </div>
           <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
