@@ -152,7 +152,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
         >
           {upd ?? "Download & restart"}
         </button>
-        <button className="ov-snooze" onClick={onDismiss}>Later</button>
+        <button className="ov-snooze" onClick={() => { void kvSet("updateLaterVersion", ov.updateVersion); onDismiss(); }}>Later</button>
       </div>
     );
   }

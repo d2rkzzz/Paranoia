@@ -2350,3 +2350,12 @@ html[data-reduce-gpu="1"] .shelf-tile:active { transform: none; box-shadow: none
 .about-page .row { margin-top: 10px !important; }
 .welcome-tips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .welcome-tips > div { background: rgba(255,255,255,0.04); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; line-height: 1.45; color: var(--set-dim); }
+.update-banner { position: relative; margin: 0 2px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 32%, #1c1c1e); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); animation: settings-in 0.3s var(--ease); }
+.update-banner-main { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 11px 34px 11px 13px; color: #fff; }
+.update-banner-main strong { font-size: 13.5px; }
+.update-banner-main span { font-size: 11.5px; color: rgba(255,255,255,0.75); }
+.update-banner-main:hover:not(:disabled) { filter: brightness(1.12); }
+.update-banner-main:active:not(:disabled) { transform: scale(0.985); }
+.update-banner-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; color: rgba(255,255,255,0.8); transition: background 0.15s var(--ease), transform 0.25s var(--ease); }
+.update-banner-x:hover { background: rgba(255,255,255,0.16); color: #fff; transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .update-banner { animation: none; } .update-banner-x:hover { transform: none; } }

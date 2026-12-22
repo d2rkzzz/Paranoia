@@ -12,7 +12,7 @@ import { fmtTime, useEvent, useHotkeys } from "../lib/hooks";
 import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, uid, useKv, useSettings, type IdleItemId, type IdleTransition, type Place, type Settings as S, type WidgetId } from "../lib/store";
 import { METHODS, methodFor, myLocation, prayerToday, searchPlaces, type PrayerDay } from "../lib/world";
 import { WIDGETS } from "../widgets/Widgets";
-import { checkForUpdate, CURRENT_VERSION, installUpdate, type UpdateResult } from "../lib/update";
+import { checkForUpdate, CURRENT_VERSION, installUpdate, isNewer, type UpdateResult } from "../lib/update";
 import iconUrl from "../../assets/icon.svg";
 import { About } from "../about/About";
 
@@ -1466,6 +1466,9 @@ function Shortcuts() {
 export function Settings() {
   const [sec, setSec] = useState(() => (location.hash.slice(1) && SECTIONS.some((x) => x.id === location.hash.slice(1)) ? location.hash.slice(1) : "general"));
   const [query, setQuery] = useState("");
+  const [laterVersion, setLaterVersion] = useKv<string>("updateLaterVersion", "");
+  const [bannerState, setBannerState] = useState<string | null>(null);
+  const showUpdateBanner = !!laterVersion && isNewer(laterVersion, CURRENT_VERSION);
   useEvent<string>("settings-section", (x) => SECTIONS.some((s) => s.id === x) && setSec(x));
   useEffect(() => {
     if (sec === "welcome") void kvSet("onboarded", true);
@@ -1516,6 +1519,26 @@ export function Settings() {
             </button>
           )}
         </label>
+        {showUpdateBanner && (
+          <div className="update-banner">
+            <button
+              className="update-banner-main"
+              disabled={bannerState !== null && bannerState !== "failed"}
+              onClick={() => {
+                setBannerState("Downloading…");
+                installUpdate((pct) => setBannerState(pct === null ? "Downloading…" : `Downloading ${pct}%`))
+                  .catch(() => setBannerState("failed"));
+              }}
+            >
+              <strong>A newer update available!</strong>
+              <span>Version {laterVersion}</span>
+              <span>{bannerState === "failed" ? "Update failed. Click to retry." : bannerState ?? "Click to install and restart."}</span>
+            </button>
+            <button className="update-banner-x" aria-label="Dismiss update banner" title="Dismiss" onClick={() => setLaterVersion("")}>
+              <Icon name="x" size={12} />
+            </button>
+          </div>
+        )}
         {shown.map((x) => (
           <button key={x.id} className={`nav ${sec === x.id ? "on" : ""}`} aria-current={sec === x.id ? "page" : undefined} onClick={() => setSec(x.id)}>
             <span className="nav-ico">
