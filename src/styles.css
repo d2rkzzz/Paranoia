@@ -2701,3 +2701,16 @@ html[data-reduce-gpu="1"] .cal-grid { animation: none; }
   .home.minimal-lyrics .lyrics .ly { transition: none; animation: none; }
 }
 html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics .ly { transition: none; animation: none; }
+
+/* Minimal Home matched to Dark's reference proportions without scaling
+   elements: island 600x228 -> 552x211 (92%), inner layout back to
+   460 wide, cover back to 76px, fonts/nav/controls untouched. Only
+   panel size, side/bottom empty space and positions change. Lyrics
+   split keeps 540 inner in the same 552 island, height 296. */
+.island.minimal-home:not(.minimal-home-lyrics) .panel-inner {
+  width: 460px; height: 211px; margin-left: calc(50% - 230px);
+}
+.home.minimal:not(.minimal-lyrics) .cover { width: 76px; height: 76px; }
+.home.minimal:not(.minimal-lyrics) .music-top { gap: 14px; }
+.home.minimal:not(.minimal-lyrics) .music { gap: 8px; }
+.island.minimal-home:not(.minimal-home-lyrics) .panel-body { padding: 4px 8px 8px; }

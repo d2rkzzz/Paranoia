@@ -722,8 +722,10 @@ export function Notch() {
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
   else if (focusOn) (pw = 220), (ph = 34);
-  const openW = s.minimal ? MIN_W : OPEN_W;
-  const openH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 296 : 228) : MIN_H) : OPEN_H;
+  // Minimal Home island hugs closer: 552 wide (was 600) so the centred
+  // 460/540 inner layout loses the empty sides; element sizes unchanged.
+  const openW = s.minimal ? (shownTab === "home" ? 552 : MIN_W) : OPEN_W;
+  const openH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 296 : 211) : MIN_H) : OPEN_H;
   const w = open ? openW : pw;
   const h = open ? openH : ph;
   const scale = Math.min(s.notchScale, 150) / 100;
