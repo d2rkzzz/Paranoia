@@ -746,7 +746,7 @@ export function Notch() {
   }
   else if (s.minimal && !focusOn) {
     // Clock centred, beatwaves right, a little wider so nothing crowds.
-    pw = (s.use24h ? 54 : 86) + 62;
+    pw = (s.use24h ? 54 : 86) + 78;
     ph = 32;
   }
   else if (showLyricPill) (pw = 470), (ph = 40);

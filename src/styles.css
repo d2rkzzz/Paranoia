@@ -2876,3 +2876,10 @@ html[data-reduce-gpu="1"] .panel-sep { animation: none; }
 }
 html[data-reduce-gpu="1"] .panel-pages .page-in,
 html[data-reduce-gpu="1"] .panel-pages .page-out { animation: none; }
+
+/* Minimal collapsed pill, classic + island/floating alike: time and
+   beatwaves as one centred balanced group (was time dead-centre with
+   waves pinned far right, reading cramped/off-balance). */
+.pill-minimal.clock { display: flex; justify-content: center; align-items: center; gap: 14px; }
+.pill-minimal.clock .pill-clock { grid-column: auto; }
+.pill-minimal.clock .pill-bars, .pill-minimal.clock .pill-bt-ring { grid-column: auto; justify-self: auto; flex: none; }
