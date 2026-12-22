@@ -6,7 +6,7 @@ use std::{
     hash::{Hash, Hasher},
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
         Mutex,
     },
     thread,
@@ -19,6 +19,12 @@ const MAX_TEXT: usize = 20_000;
 /// History cap, applied to pinned and unpinned separately (oldest first
 /// in each): at most 500 pinned + 500 unpinned.
 const MAX_ITEMS: usize = 500;
+/// Unpinned items older than this are dropped on load/push (pinned stay).
+const TTL_MS: u64 = 30 * 86400_000;
+/// Image cap: a huge copied bitmap must not fill the disk (500 x 8K PNGs).
+/// 20MP covers a 5K screenshot; the byte cap bounds the raw RGBA buffer.
+const MAX_IMAGE_PIXELS: u64 = 20_000_000;
+const MAX_IMAGE_BYTES: usize = 96 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -44,7 +50,7 @@ pub struct ClipStore {
     dir: PathBuf,
     items: Mutex<Vec<ClipItem>>,
     own_seq: AtomicU32,
-    suppress_next: AtomicBool,
+    suppress_until: AtomicU64,
 }
 
 fn now_ms() -> u64 {
@@ -95,7 +101,7 @@ impl ClipStore {
             }
             let _ = fs::write(&boot_path, boot_ms.to_string());
         }
-        let store = ClipStore { dir, items: Mutex::new(Vec::new()), own_seq: AtomicU32::new(0), suppress_next: AtomicBool::new(false) };
+        let store = ClipStore { dir, items: Mutex::new(Vec::new()), own_seq: AtomicU32::new(0), suppress_until: AtomicU64::new(0) };
         let trimmed = trim(&mut items);
         if !trimmed.is_empty() && store.save(&items).is_ok() {
             for it in trimmed.iter().filter(|x| x.kind == "image") {
@@ -158,6 +164,15 @@ impl ClipStore {
 /// Drop oldest items past the cap in each of pinned/unpinned; returns what was removed.
 fn trim(items: &mut Vec<ClipItem>) -> Vec<ClipItem> {
     let mut removed = Vec::new();
+    let cutoff = now_ms().saturating_sub(TTL_MS);
+    let mut i = 0;
+    while i < items.len() {
+        if !items[i].pinned && items[i].ts > 0 && items[i].ts < cutoff {
+            removed.push(items.remove(i));
+        } else {
+            i += 1;
+        }
+    }
     let mut unpinned = items.iter().filter(|x| !x.pinned).count();
     let mut pinned = items.iter().filter(|x| x.pinned).count();
     let mut i = items.len();
@@ -215,7 +230,9 @@ pub fn start(app: AppHandle) {
             }
             last_seq = seq;
             let store = app.state::<ClipStore>();
-            if store.suppress_next.swap(false, Ordering::SeqCst) {
+            // Suppress window expires: a set that produced no sequence
+            // change must not eat the next genuine copy minutes later.
+            if store.suppress_until.swap(0, Ordering::SeqCst) > now_ms() {
                 continue;
             }
             if store.own_seq.load(Ordering::SeqCst) == seq {
@@ -261,6 +278,9 @@ pub fn start(app: AppHandle) {
                     });
                 }
             } else if let Ok(img) = cb.get_image() {
+                if (img.width as u64) * (img.height as u64) > MAX_IMAGE_PIXELS || img.bytes.len() > MAX_IMAGE_BYTES {
+                    continue;
+                }
                 let hash = hash_bytes(&img.bytes);
                 // Fresh name only: never overwrite (or later delete) a file an
                 // existing history entry already references.
@@ -315,17 +335,17 @@ pub fn mark_own(app: &AppHandle) {
     let seq = unsafe { GetClipboardSequenceNumber() };
     let store = app.state::<ClipStore>();
     store.own_seq.store(seq, Ordering::SeqCst);
-    store.suppress_next.store(false, Ordering::SeqCst);
+    store.suppress_until.store(0, Ordering::SeqCst);
 }
 
 /// Suppress the next clipboard change before causing it (OCR / private copy):
 /// closes the race where the monitor polls between set_text and mark_own.
 pub fn suppress_next(app: &AppHandle) {
-    app.state::<ClipStore>().suppress_next.store(true, Ordering::SeqCst);
+    app.state::<ClipStore>().suppress_until.store(now_ms() + 2000, Ordering::SeqCst);
 }
 
 pub fn clear_suppress(app: &AppHandle) {
-    app.state::<ClipStore>().suppress_next.store(false, Ordering::SeqCst);
+    app.state::<ClipStore>().suppress_until.store(0, Ordering::SeqCst);
 }
 
 #[tauri::command]

@@ -475,7 +475,12 @@ pub fn start_poller(app: AppHandle) {
                 let mut act = Act::None;
                 if let Some(fs) = fs {
                     let fs = fs && st.hide_fullscreen;
-                    if fs && !st.hidden_for_fullscreen && !st.expanded && !st.dragging {
+                    if fs && !st.hidden_for_fullscreen && !st.dragging {
+                        // Hide even if the panel is open: the setting means
+                        // no notch over a fullscreen app, open or collapsed.
+                        st.expanded = false;
+                        st.forced = false;
+                        st.pinned = false;
                         st.hidden_for_fullscreen = true;
                         act = Act::Hide;
                     } else if !fs && st.hidden_for_fullscreen {
@@ -556,7 +561,15 @@ pub fn start_poller(app: AppHandle) {
                 // the button up is unchanged, and releasing the button
                 // while collapsed restores click-through next poll.
                 let drag_approach = button_down && st.pill.w > 0.0 && st.pill.contains(lx + if st.expanded { 0.0 } else { pill_shift }, ly, 140.0);
+                // Hit-test: the open window is wider/taller than the panel
+                // (shadow margins). While the cursor is outside the panel
+                // rect those transparent margins must not eat clicks meant
+                // for the app behind. Pinned/forced (typing, hotkey open)
+                // and drags keep the whole window interactive.
+                let outside_panel = st.expanded && !st.pinned && !st.forced && !st.dragging
+                    && !(st.panel.w > 0.0 && st.panel.contains(lx, ly, 2.0));
                 let want_ignore = !(st.expanded || st.dragging || st.hold_pill || drag_approach)
+                    || outside_panel
                     || st.user_hidden || st.hidden_for_fullscreen || st.peeking;
                 let next_sleep = if st.user_hidden || st.hidden_for_fullscreen {
                     300
@@ -594,7 +607,11 @@ pub fn start_poller(app: AppHandle) {
                         shrink_later(&app);
                     }
                 }
-                Act::Hide => hide(&win),
+                Act::Hide => {
+                    let _ = app.emit_to("notch", "notch-expanded", false);
+                    hide(&win);
+                    shrink_later(&app);
+                }
                 Act::Show => show_no_activate(&win),
                 Act::Peek(on) => {
                     let _ = app.emit_to("notch", "notch-peek", on);

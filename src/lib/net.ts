@@ -77,16 +77,24 @@ export async function getText(url: string, maxBytes = MAX_BODY): Promise<string>
 
 /** Small time-based cache in localStorage (shared by all windows of the app). */
 export async function cached<T>(key: string, maxAgeMs: number, load: () => Promise<T>): Promise<T> {
+  let stale: { t: number; v: T } | null = null;
   try {
     const raw = localStorage.getItem("c:" + key);
     if (raw) {
-      const { t, v } = JSON.parse(raw) as { t: number; v: T };
-      if (Date.now() - t < maxAgeMs) return v;
+      stale = JSON.parse(raw) as { t: number; v: T };
+      if (Date.now() - stale.t < maxAgeMs) return stale.v;
     }
   } catch {
     /* ignore broken cache */
   }
-  const v = await load();
+  let v: T;
+  try {
+    v = await load();
+  } catch (e) {
+    // Offline after expiry: yesterday's weather/prayer beats an error.
+    if (stale) return stale.v;
+    throw e;
+  }
   try {
     localStorage.setItem("c:" + key, JSON.stringify({ t: Date.now(), v }));
   } catch {

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtTime, mediaSelect, mediaSetFollow, mediaSetSpotifyOnly, useEvent, useMedia, useMinuteClock, PanelOpen, type Media } from "../lib/hooks";
 import { focusRemaining, useFocus } from "../lib/data";
@@ -11,13 +11,18 @@ import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type
 import { fmtClock, MoonGlyph } from "../widgets/Widgets";
 import { Home } from "./Home";
 import { useLyrics } from "../lib/lyrics";
-import { Calendar } from "./Calendar";
-import { Tasks } from "./Tasks";
-import { Tools } from "./Tools";
-import { Shelf, type ShelfItem } from "./Shelf";
-import { Clipboard } from "./Clipboard";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 import { installUpdate } from "../lib/update";
+
+// Lazy tabs: only Home loads with the pill; the rest split out and
+// preload on idle so first click still feels instant.
+import type { ShelfItem } from "./Shelf";
+const Calendar = lazy(() => import("./Calendar").then((m) => ({ default: m.Calendar })));
+const Tasks = lazy(() => import("./Tasks").then((m) => ({ default: m.Tasks })));
+const Tools = lazy(() => import("./Tools").then((m) => ({ default: m.Tools })));
+const Shelf = lazy(() => import("./Shelf").then((m) => ({ default: m.Shelf })));
+const Clipboard = lazy(() => import("./Clipboard").then((m) => ({ default: m.Clipboard })));
+const preloadTabs = () => { void import("./Calendar"); void import("./Tasks"); void import("./Tools"); void import("./Shelf"); void import("./Clipboard"); };
 
 // Open-window width; must match dims() in src-tauri/src/notch.rs.
 const winW = (scale: number) => (scale <= 1.05 ? 760 : 680 * scale + 46);
@@ -362,7 +367,7 @@ const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, d
   return (
     <PanelOpen.Provider value={open}>
       <div className="panel-pages">
-        <div key={tab} className="panel-page">{page(tab)}</div>
+        <div key={tab} className="panel-page"><Suspense fallback={null}>{page(tab)}</Suspense></div>
       </div>
     </PanelOpen.Provider>
   );
@@ -748,6 +753,10 @@ export function Notch() {
     });
   }, [pw, ph, top, scale, openScale, winScale, openW, openH]);
 
+  useEffect(() => {
+    const t = window.setTimeout(preloadTabs, 2500);
+    return () => window.clearTimeout(t);
+  }, []);
   useEffect(() => {
     invoke("notch_set_hide_fullscreen", { value: s.hideFullscreen });
   }, [s.hideFullscreen]);
