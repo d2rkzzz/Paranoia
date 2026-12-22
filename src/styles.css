@@ -2769,3 +2769,17 @@ html[data-reduce-gpu="1"] .panel-sep { animation: none; }
 .pill-minimal.clock { display: grid; grid-template-columns: 1fr auto 1fr; }
 .pill-minimal.clock .pill-clock { grid-column: 2; }
 .pill-minimal.clock .pill-bars, .pill-minimal.clock .pill-bt-ring { grid-column: 3; justify-self: end; }
+/* Beatwaves: centre-mirrored bars spreading up/down from the middle,
+   each bar its own random-feeling height rhythm. All pill states. */
+.bars { align-items: center; }
+.bars i { transform-origin: center; }
+.bars i:nth-child(1) { animation: bar-mirror-a .82s ease-in-out infinite; }
+.bars i:nth-child(2) { animation: bar-mirror-b .64s ease-in-out -.31s infinite; }
+.bars i:nth-child(3) { animation: bar-mirror-c .97s ease-in-out -.57s infinite; }
+.bars i:nth-child(4) { animation: bar-mirror-d .73s ease-in-out -.18s infinite; }
+@keyframes bar-mirror-a { 0%,100% { transform: scaleY(.35); } 38% { transform: scaleY(1); } 67% { transform: scaleY(.55); } }
+@keyframes bar-mirror-b { 0%,100% { transform: scaleY(.6); } 45% { transform: scaleY(.25); } 78% { transform: scaleY(.9); } }
+@keyframes bar-mirror-c { 0%,100% { transform: scaleY(.45); } 30% { transform: scaleY(.85); } 62% { transform: scaleY(.3); } 85% { transform: scaleY(1); } }
+@keyframes bar-mirror-d { 0%,100% { transform: scaleY(.8); } 52% { transform: scaleY(.4); } 80% { transform: scaleY(.65); } }
+.bars.paused i { animation: none; transform: scaleY(.22); }
+@media (prefers-reduced-motion: reduce) { .bars i { animation: none; } }
