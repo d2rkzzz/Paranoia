@@ -416,17 +416,19 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
               <div className="ambient">
                 {cover ? <img className="ambient-bg" src={cover} alt="" /> : <div className="ambient-fallback" />}
                 <div className="ambient-shade" />
-                <div className="ambient-body">
-                  <div className={`eq ${media.playing ? "" : "paused"}`} aria-hidden="true">
-                    {Array.from({ length: 9 }, (_, i) => <i key={i} />)}
+                <div className="ambient-body track-details">
+                  <div className="track-head">
+                    <span>Track details</span>
+                    <span className="chip">{media.playing ? "Playing" : "Paused"}</span>
                   </div>
-                  <div className="ambient-title ellipsis">{media.title}</div>
-                  {s.showArtist && media.artist && <div className="ambient-sub ellipsis">{media.artist}</div>}
-                  {((s.showAlbum && media.album) || (s.showSourceApp && media.app)) && (
-                    <div className="ambient-sub ellipsis">
-                      {[s.showAlbum ? media.album : "", s.showSourceApp ? media.app : ""].filter(Boolean).join(" · ")}
-                    </div>
-                  )}
+                  <dl className="track-grid">
+                    <div><dt>Album</dt><dd className="ellipsis">{media.album || "Not reported"}</dd></div>
+                    <div><dt>Artist</dt><dd className="ellipsis">{media.artist || "Not reported"}</dd></div>
+                    <div><dt>Source</dt><dd className="ellipsis">{media.app || "Not reported"}</dd></div>
+                    <div><dt>Length</dt><dd className="tnum">{media.duration > 0 ? fmtDur(media.duration) : "Live / unknown"}</dd></div>
+                    <div><dt>Elapsed</dt><dd className="tnum">{fmtDur(position)}</dd></div>
+                    <div><dt>Left</dt><dd className="tnum">{media.duration > 0 ? fmtDur(Math.max(0, media.duration - position)) : "—"}</dd></div>
+                  </dl>
                   <div className="ambient-actions">
                     <button className="btn sm" onClick={() => patch({ lyrics: true })}>
                       <Icon name="lyrics" size={14} /> Turn lyrics on

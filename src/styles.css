@@ -2385,3 +2385,9 @@ html[data-motion="balanced"] .island { transition-duration: 0.3s, 0.3s, 0.25s, 0
 @media (prefers-reduced-motion: reduce) { html[data-motion="balanced"] .bars i { animation: none; } }
 
 .island.s-classic:not(.open) .pill-row { transform: translateY(-2px); }
+
+.track-details { align-items: stretch; text-align: left; justify-content: center; gap: 8px; }
+.track-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--dim); }
+.track-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px 14px; margin: 0; }
+.track-grid dt { font-size: 10.5px; color: var(--faint); }
+.track-grid dd { margin: 1px 0 0; font-size: 12.5px; font-weight: 550; }
