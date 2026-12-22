@@ -2396,7 +2396,7 @@ html[data-motion="balanced"] .island { transition-duration: 0.3s, 0.3s, 0.25s, 0
 .home.minimal { grid-template-columns: minmax(0, 1fr); }
 .home.minimal .widgets { display: none; }
 .home.minimal-lyrics .music { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; column-gap: 0; }
-.home.minimal-lyrics .music > *:not(.lyrics) { grid-column: 1; margin-right: 18px; }
+.home.minimal-lyrics .music > *:not(.lyrics):not(.lyrics-slot) { grid-column: 1; margin-right: 18px; }
 .home.minimal-lyrics .session-chips { grid-column: 1 / -1; margin-right: 0; }
 .home.minimal-lyrics .lyrics { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--line); padding-left: 18px; text-align: left; align-items: flex-start; }
 html[data-minimal="1"] .ambient-bg, html[data-minimal="1"] .eq, html[data-minimal="1"] .spot-wash, html[data-minimal="1"] .spot-ring { display: none; }
@@ -2490,7 +2490,7 @@ html[data-motion="balanced"] .eq i, html[data-motion="balanced"] .thinking i, ht
 .home.minimal-lyrics .lyrics { animation: lyric-split-in .38s var(--ease); }
 .home.minimal-lyrics .ly-skel-row { justify-content: flex-start; }
 .ly-skel-row span { animation: ly-shimmer 1.4s linear infinite, settings-in .3s var(--ease); }
-.home.minimal .music > *:not(.lyrics) { transition: margin-right .38s var(--ease); }
+.home.minimal .music > *:not(.lyrics):not(.lyrics-slot) { transition: margin-right .38s var(--ease); }
 
 /* Water: fill rises per glass, goal bar glides, done state stays quiet. */
 .glass::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(180deg, #7fb8ff, #4d7dff); transition: height .38s var(--ease); }
@@ -2601,3 +2601,15 @@ input[type="color"]:hover { transform: scale(1.06); }
   .home.minimal .music, .home.minimal .lyrics-slot,
   .home.minimal .music > *:not(.lyrics-slot) { transition: none; }
 }
+
+/* Minimal lyrics split, explicit placement: media rows pinned to column 1,
+   lyrics slot pinned to column 2 spanning all rows. Percentage columns so
+   the grow tweens in WebView2 (fr/minmax tracks snap). */
+.home.minimal .music { grid-template-columns: 100% 0%; }
+.home.minimal-lyrics .music { grid-template-columns: 50% 50%; }
+.home.minimal .music > .music-top { grid-column: 1; grid-row: 1; }
+.home.minimal .music > .progress { grid-column: 1; grid-row: 2; }
+.home.minimal .music > .controls { grid-column: 1; grid-row: 3; }
+.home.minimal .music > .lyrics-slot { grid-column: 2; grid-row: 1 / -1; }
+.home.minimal .lyrics-slot .lyrics { text-align: left; }
+.home.minimal-lyrics .ly-skel-row { justify-content: flex-start; }
