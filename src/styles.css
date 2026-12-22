@@ -2620,3 +2620,15 @@ input[type="color"]:hover { transform: scale(1.06); }
 .island.minimal-home-lyrics .panel-inner { width: 540px; margin-left: calc(50% - 270px); }
 .home.minimal-lyrics .controls { gap: 10px; }
 .home.minimal-lyrics .volume-slider { width: 48px; }
+
+/* Minimal split side spacing tightened: panel sides 12->8px, divider
+   gaps 18->12px each side, lyrics right padding dropped. Skeleton rows
+   pinned full width: align-items:flex-start on the slot made each row
+   shrink-to-fit, so the bars' percentage widths collapsed to nothing
+   and the skeleton was invisible in minimalist mode. */
+.island.minimal-home .panel-head { padding: 6px 8px 2px; }
+.island.minimal-home .panel-body { padding: 4px 8px 8px; }
+.home.minimal-lyrics .music > *:not(.lyrics-slot) { margin-right: 12px; }
+.home.minimal .lyrics-slot .lyrics { padding-left: 12px; padding-right: 0; }
+.home.minimal-lyrics .ly-skel { align-items: stretch; }
+.home.minimal-lyrics .ly-skel-row { width: 100%; }

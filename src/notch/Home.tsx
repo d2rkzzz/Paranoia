@@ -176,6 +176,19 @@ function AudioToggles() {
 export const Home = memo(function Home({ media, cover, position }: { media: Media; cover: string | null; position: number }) {
   const [s, patch] = useSettings();
   const { ly, idx } = useLyrics(media, position, s.lyrics);
+  // Forced skeleton on the lyrics toggle: cached lyrics resolve instantly,
+  // so without this hold the skeleton never paints and the split just pops
+  // in. 900ms minimum, every toggle-on, cache or not.
+  const [skelHold, setSkelHold] = useState(false);
+  const prevLyrics = useRef(false);
+  useEffect(() => {
+    const was = prevLyrics.current;
+    prevLyrics.current = s.lyrics;
+    if (!s.lyrics || was) return;
+    setSkelHold(true);
+    const t = window.setTimeout(() => setSkelHold(false), 900);
+    return () => window.clearTimeout(t);
+  }, [s.lyrics]);
   const selectWidget = (slot: 0 | 1, id: WidgetId) => {
     if (s.widgets[slot === 0 ? 1 : 0] === id) return;
     const w: [WidgetId, WidgetId] = [...s.widgets];
@@ -413,7 +426,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
             {s.minimal ? (
               <div className="lyrics-slot" aria-hidden={!s.lyrics}>
                 {s.lyrics && (
-                  <LyricsView key={ly === undefined ? "skel" : "lyrics"} ly={ly} idx={idx} onSeek={seekTo} minimal />
+                  <LyricsView key={skelHold || ly === undefined ? "skel" : "lyrics"} ly={skelHold ? undefined : ly} idx={idx} onSeek={seekTo} minimal />
                 )}
               </div>
             ) : s.lyrics ? (
