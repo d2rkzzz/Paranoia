@@ -412,11 +412,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
             </div>
             {s.lyrics ? (
               <LyricsView ly={ly} idx={idx} onSeek={seekTo} minimal={s.minimal} />
-            ) : s.minimal ? (
-              <div className="minimal-actions">
-                <button className="btn sm" onClick={() => patch({ lyrics: true })}><Icon name="lyrics" size={14} /> Turn lyrics on</button>
-              </div>
-            ) : (
+            ) : s.minimal ? null : (
               <div className="ambient">
                 {cover ? <img className="ambient-bg" src={cover} alt="" /> : <div className="ambient-fallback" />}
                 <div className="ambient-shade" />

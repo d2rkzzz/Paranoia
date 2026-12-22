@@ -714,9 +714,8 @@ export function Notch() {
   else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
   else if (s.minimal && !focusOn) {
-    // Hug the text: clock + temp measured, no dead side gap.
-    const temp = idleData.weather ? `${Math.round(idleData.weather.temp)}${idleData.weather.unit}` : "";
-    pw = (s.use24h ? 54 : 86) + (temp ? temp.length * 7 + 14 : 0);
+    // Hug the content: clock + beatwaves, no dead side gap.
+    pw = (s.use24h ? 54 : 86) + 25;
     ph = 28;
   }
   else if (showLyricPill) (pw = 470), (ph = 40);
@@ -724,7 +723,7 @@ export function Notch() {
   else if (rotating) (pw = 232), (ph = 34);
   else if (focusOn) (pw = 220), (ph = 34);
   const openW = s.minimal ? MIN_W : OPEN_W;
-  const openH = s.minimal ? (shownTab === "home" ? 296 : MIN_H) : OPEN_H;
+  const openH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 296 : 228) : MIN_H) : OPEN_H;
   const w = open ? openW : pw;
   const h = open ? openH : ph;
   const scale = Math.min(s.notchScale, 150) / 100;
@@ -762,7 +761,7 @@ export function Notch() {
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
-        className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
+        className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
       >
@@ -790,7 +789,11 @@ export function Notch() {
           ) : s.minimal && !focusOn ? (
             <span className="pill-minimal tnum">
               <span className={`pill-clock ${s.pillTitleGlow ? "pill-glow" : ""}`}>{fmtTime(now, s.use24h)}</span>
-              {idleData.weather && <span key={Math.round(idleData.weather.temp)} className="pill-temp w-val">{Math.round(idleData.weather.temp)}{idleData.weather.unit}</span>}
+              {bt ? <BtRing battery={bt.battery} name={bt.name} /> : (
+                <span className={`bars pill-bars ${media.playing ? "" : "paused"}`} aria-hidden="true">
+                  <i style={{ height: 6 }} /><i style={{ height: 10 }} /><i style={{ height: 7 }} /><i style={{ height: 12 }} />
+                </span>
+              )}
             </span>
           ) : media.has ? (
             <>

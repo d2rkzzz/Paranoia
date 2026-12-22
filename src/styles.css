@@ -2539,3 +2539,10 @@ html[data-reduce-gpu="1"] .glass::after, html[data-reduce-gpu="1"] .water-bar > 
    so it cannot break at the top row. */
 .settings { position: relative; }
 .settings::before { content: ""; position: absolute; left: 231px; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.09); z-index: 3; pointer-events: none; }
+
+/* Minimal Home without lyrics hugs controls; lyrics split keeps room.
+   Height change rides the existing panel-inner transition. */
+.island.minimal-home .panel-inner { height: 228px; }
+.island.minimal-home-lyrics .panel-inner { height: 296px; }
+.pill-minimal .pill-bars { animation: settings-in .25s var(--ease); }
+@media (prefers-reduced-motion: reduce) { .pill-minimal .pill-bars { animation: none; } }
