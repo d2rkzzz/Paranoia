@@ -725,7 +725,7 @@ export function Notch() {
   const openScale = Math.min(1.5, scale * (s.openScale / 100));
   const winScale = Math.max(scale, openScale);
   useEffect(() => {
-    invoke("notch_set_rects", {
+    invoke("notch_set_rects", { scale: winScale,
       pill: { x: (winW(winScale) - pw * scale) / 2, y: top, w: pw * scale, h: ph * scale },
       panel: { x: (winW(winScale) - openW * openScale) / 2, y: top, w: openW * openScale, h: openH * openScale },
     });

@@ -2469,3 +2469,8 @@ html[data-motion="balanced"] .eq i, html[data-motion="balanced"] .thinking i, ht
 .welcome-tips > div { transition: background .2s var(--ease), transform .22s var(--ease-pop); animation: settings-in .3s var(--ease); }
 .welcome-tips > div:hover { transform: translateY(-1px); }
 @media (prefers-reduced-motion: reduce) { .home, .widgets, .welcome-tips > div { transition: none; animation: none; } }
+.water-remind-select { width: auto; flex: none; }
+.island.minimal .shelf-tile { padding: 8px; gap: 4px; }
+.island.minimal .shelf-tile img, .island.minimal .shelf-tile .ext { width: 36px; height: 36px; }
+.about-page .about-icon-wrap img { width: 96px; }
+.content .list .item.about-row { min-height: 30px; }

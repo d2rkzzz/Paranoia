@@ -606,7 +606,7 @@ pub fn start_poller(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn notch_set_rects(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>, pill: Rect, panel: Rect) {
+pub fn notch_set_rects(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>, pill: Rect, panel: Rect, scale: Option<f64>) {
     if window.label() != "notch" { return; }
     // Panel rect width is 680 * notch scale, so the scale rides along
     // without a second command. On change, resize/recenter the window
@@ -615,7 +615,7 @@ pub fn notch_set_rects(app: AppHandle, window: tauri::WebviewWindow, state: Stat
         let Ok(mut st) = state.0.lock() else { return };
         st.pill = pill;
         st.panel = panel;
-        let scale = (panel.w / 680.0).clamp(0.8, 1.5);
+        let scale = scale.unwrap_or(panel.w / 680.0).clamp(0.8, 1.5);
         if (scale - st.scale()).abs() > 0.001 && !st.dragging {
             st.set_scale(scale);
             Some((st.monitor.clone(), st.expanded, scale))

@@ -739,7 +739,8 @@ pub fn run() {
                     let mut idle = settings.get("idleRotation").and_then(|v| v.as_object().cloned()).unwrap_or_default();
                     idle.insert("enabled".into(), serde_json::Value::Bool(true));
                     settings.insert("idleRotation".into(), serde_json::Value::Object(idle));
-                    let saved = kv.set("settings", serde_json::Value::Object(settings));
+                    kv.set_and_emit(&handle, "settings", serde_json::Value::Object(settings));
+                    let saved = true;
                     let auto = handle.autolaunch().is_enabled().unwrap_or(false) || handle.autolaunch().enable().is_ok();
                     if saved && auto {
                         let _ = kv.set("defaultsV2", serde_json::Value::Bool(true));
