@@ -714,8 +714,8 @@ export function Notch() {
   else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
   else if (s.minimal && !focusOn && showLyricPill) {
-    // Minimal lyric pill mirrors the normal one (470x40, current line),
-    // keeping the minimal clock on the left and beatwaves on the right.
+    // Minimal lyric pill: album cover left, current line centre,
+    // beatwaves right, no clock. 470x40 like the normal lyric pill.
     pw = 470;
     ph = 40;
   }
@@ -796,7 +796,11 @@ export function Notch() {
             <OverlayView ov={ov} onDismiss={dismissOv} onHold={holdOv} />
           ) : s.minimal && !focusOn ? (
             <span className="pill-minimal tnum">
-              <span className={`pill-clock ${s.pillTitleGlow ? "pill-glow" : ""}`}>{fmtTime(now, s.use24h)}</span>
+              {showLyricPill ? (
+                cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <span className="pill-cover" />
+              ) : (
+                <span className={`pill-clock ${s.pillTitleGlow ? "pill-glow" : ""}`}>{fmtTime(now, s.use24h)}</span>
+              )}
               {showLyricPill && (
                 <span key={lyricLine} className="pill-lyric ellipsis ly-in">{lyricLine}</span>
               )}

@@ -2750,4 +2750,4 @@ html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics .ly { transition: none; a
    the small time+beatwaves pill stays centred (justify-content). */
 .pill-minimal { padding: 0 16px; }
 .pill-minimal .pill-lyric { flex: 1; min-width: 0; text-align: center; }
-.pill-minimal .pill-clock, .pill-minimal .pill-bars { flex: none; }
+.pill-minimal .pill-clock, .pill-minimal .pill-bars, .pill-minimal .pill-cover { flex: none; }
