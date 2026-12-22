@@ -28,19 +28,25 @@ export function About() {
     <div className="about-page">
       <div className="about-hero">
         <div className="about-icon-wrap"><img src={iconUrl} alt="" /></div>
-        <h1>Paranoia</h1>
-        <div className="faint">Version {CURRENT_VERSION}</div>
-        <p className="about-tag">A living notch for Windows</p>
-        <div className="about-chips">
-          {["Music", "Lyrics", "Ask", "Focus", "Shelf", "Clipboard", "OCR", "Prayer"].map((c) => (
-            <span key={c} className="chip">{c}</span>
-          ))}
+        <div className="about-hero-main">
+          <div className="about-title-row">
+            <h1>Paranoia</h1>
+            <span className="faint">Version {CURRENT_VERSION}</span>
+          </div>
+          <p className="about-tag">A living notch for Windows</p>
+          <div className="about-chips">
+            {["Music", "Lyrics", "Ask", "Focus", "Shelf", "Clipboard", "OCR", "Prayer"].map((c) => (
+              <span key={c} className="chip">{c}</span>
+            ))}
+          </div>
         </div>
-        <p className="about-free">Free forever — no account, no sign-in, no tracking.</p>
-        <button className="btn about-coffee" onClick={() => open("https://ko-fi.com/d2rkzzz")}>
-          <Icon name="coffee" size={15} />
-          Buy me a coffee
-        </button>
+        <div className="about-hero-foot">
+          <p className="about-free">Free forever — no account, no sign-in, no tracking.</p>
+          <button className="btn about-coffee" onClick={() => open("https://ko-fi.com/d2rkzzz")}>
+            <Icon name="coffee" size={15} />
+            Buy me a coffee
+          </button>
+        </div>
       </div>
 
       <h2>Info</h2>

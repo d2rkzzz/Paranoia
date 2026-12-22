@@ -19,7 +19,7 @@ import { About } from "../about/About";
 // Each section gets a neutral rounded-square sidebar glyph; only the
 // selected icon takes the accent colour.
 const SECTIONS = [
-  { id: "welcome", name: "Welcome", icon: "eyes", kw: "setup gemini key city calendar start" },
+  { id: "welcome", name: "Welcome", icon: "spark", kw: "setup gemini key city calendar start" },
   { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock keyboard language bluetooth" },
   { id: "widgets", name: "Notch & widgets", icon: "home", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
@@ -1515,7 +1515,7 @@ export function Settings() {
         {shown.map((x) => (
           <button key={x.id} className={`nav ${sec === x.id ? "on" : ""}`} aria-current={sec === x.id ? "page" : undefined} onClick={() => setSec(x.id)}>
             <span className="nav-ico">
-              <Icon name={x.icon} size={13} />
+              <Icon name={x.icon} size={17} />
             </span>
             {x.name}
             {kwHit(x) && <span className="faint" style={{ marginLeft: "auto", fontSize: 11 }}>{kwHit(x)}</span>}

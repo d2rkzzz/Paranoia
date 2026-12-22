@@ -2327,3 +2327,24 @@ html[data-reduce-gpu="1"] .segmented .wopt.on { animation: none; }
 html[data-reduce-gpu="1"] .odo-digit { animation: none; }
 html[data-reduce-gpu="1"] .shelf-tile:active { transform: none; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .odo-digit { animation: none; } }
+
+/* Sidebar section icons: bare glyphs, no background tile. */
+.nav-ico { width: 20px; height: 20px; background: none; border-radius: 0; }
+.nav:hover .nav-ico { color: #fff; }
+
+/* About fits one Settings page (900x640) without scrolling. */
+.about-page .about-hero { flex-direction: row; flex-wrap: wrap; align-items: center; text-align: left; gap: 8px 18px; padding: 2px 0 4px; }
+.about-page .about-icon-wrap img { width: 118px; }
+.about-hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.about-title-row { display: flex; align-items: baseline; gap: 12px; }
+.about-page .about-hero h1 { margin: 0; font-size: 25px; }
+.about-page .about-chips { justify-content: flex-start; margin-top: 4px; gap: 5px; }
+.about-hero-foot { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.about-page .about-free { margin: 0; }
+.about-page .about-coffee { margin-top: 0; flex: none; }
+.about-page h2 { margin: 14px 2px 6px; }
+.about-page .list { gap: 3px; }
+.about-page .about-row { padding: 5px 10px; min-height: 30px; font-size: 13px; }
+.about-page .about-news { padding: 7px 10px; font-size: 12px; line-height: 1.45; }
+.about-page .steps { font-size: 12px; line-height: 1.5; padding-left: 18px; }
+.about-page .row { margin-top: 10px !important; }
