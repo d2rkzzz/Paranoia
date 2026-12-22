@@ -748,6 +748,9 @@ function Appearance() {
           ))}
         </div>
       </Opt>
+      <Opt title="Minimalist" desc="Home drops the two widgets. With lyrics on, media and controls sit left, lyrics right, split by a line. Other pages lose decoration only.">
+        <Toggle on={s.minimal} onChange={(v) => patch({ minimal: v })} />
+      </Opt>
       <Opt title="Dynamic background" desc="While media plays, the panel background uses its cover art. Off, or Reduce GPU, removes it completely.">
         <Toggle on={s.dynamicBg} onChange={(v) => patch({ dynamicBg: v })} />
       </Opt>

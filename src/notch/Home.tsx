@@ -289,7 +289,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
   const coverCls = `cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`;
   const titleCls = `m-title ellipsis title-${s.titleEffect}`;
   return (
-    <div className="home">
+    <div className={`home ${s.minimal ? "minimal" : ""} ${s.minimal && s.lyrics && media.has ? "minimal-lyrics" : ""}`}>
       <div className="music" style={musicStyle}>
         {media.has ? (
           <>
