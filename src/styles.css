@@ -2560,3 +2560,44 @@ input[type="color"]:hover { transform: scale(1.06); }
   .about-coffee, .drop-btn, .volume-btn, .wopt-main, .clip-main, .side-search-clear, input[type="color"] { transition: none; }
   .about-coffee:hover, .drop-btn:hover, .volume-btn:hover, .side-search-clear:hover, .wopt-main:hover, .clip-main:hover, input[type="color"]:hover { transform: none; }
 }
+
+/* Minimal lyrics grow: the split column itself tweens open. The slot is
+   always mounted in minimalist Home (0px when lyrics are off), so turning
+   lyrics on animates grid columns + panel height together instead of the
+   old flex-to-grid snap. Skeleton and loaded lyrics are keyed separately
+   in Home.tsx, so the slide-in replays when the skeleton resolves. */
+.home.minimal .music {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 0px;
+  grid-template-rows: auto auto auto 1fr;
+  column-gap: 0;
+  transition: grid-template-columns .48s var(--ease);
+}
+.home.minimal-lyrics .music { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.home.minimal .music > *:not(.lyrics-slot) {
+  grid-column: 1; margin-right: 0;
+  transition: margin-right .48s var(--ease);
+}
+.home.minimal-lyrics .music > *:not(.lyrics-slot) { margin-right: 18px; }
+.home.minimal .lyrics-slot {
+  grid-column: 2; grid-row: 1 / -1; min-width: 0; overflow: hidden;
+  opacity: 0; transform: translateX(18px);
+  transition: opacity .32s var(--ease) .08s, transform .48s var(--ease);
+}
+.home.minimal-lyrics .lyrics-slot { opacity: 1; transform: none; }
+.home.minimal .lyrics-slot .lyrics {
+  height: 100%; border-left: 1px solid var(--line);
+  padding-left: 18px; text-align: left; align-items: flex-start;
+}
+.island.minimal-home {
+  transition: width .48s var(--ease), height .48s var(--ease),
+    border-radius .35s var(--ease), top .3s var(--ease),
+    box-shadow .35s var(--ease), opacity .22s var(--ease), transform .25s var(--ease);
+}
+.island.minimal-home .panel-inner {
+  transition: height .48s var(--ease), width .48s var(--ease), margin-left .48s var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .home.minimal .music, .home.minimal .lyrics-slot,
+  .home.minimal .music > *:not(.lyrics-slot) { transition: none; }
+}

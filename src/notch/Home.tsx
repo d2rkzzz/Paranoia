@@ -410,9 +410,15 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
               </button>
               <VolumeBar />
             </div>
-            {s.lyrics ? (
-              <LyricsView ly={ly} idx={idx} onSeek={seekTo} minimal={s.minimal} />
-            ) : s.minimal ? null : (
+            {s.minimal ? (
+              <div className="lyrics-slot" aria-hidden={!s.lyrics}>
+                {s.lyrics && (
+                  <LyricsView key={ly === undefined ? "skel" : "lyrics"} ly={ly} idx={idx} onSeek={seekTo} minimal />
+                )}
+              </div>
+            ) : s.lyrics ? (
+              <LyricsView ly={ly} idx={idx} onSeek={seekTo} />
+            ) : (
               <div className="ambient">
                 {cover ? <img className="ambient-bg" src={cover} alt="" /> : <div className="ambient-fallback" />}
                 <div className="ambient-shade" />

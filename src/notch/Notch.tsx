@@ -714,9 +714,9 @@ export function Notch() {
   else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
   else if (s.minimal && !focusOn) {
-    // Hug the content: clock + beatwaves, no dead side gap.
-    pw = (s.use24h ? 54 : 86) + 25;
-    ph = 28;
+    // Clock + beatwaves with a little breathing room on each side.
+    pw = (s.use24h ? 54 : 86) + 41;
+    ph = 30;
   }
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
