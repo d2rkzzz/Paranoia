@@ -175,14 +175,12 @@ function AudioToggles() {
 
 export const Home = memo(function Home({ media, cover, position }: { media: Media; cover: string | null; position: number }) {
   const [s, patch] = useSettings();
-  // Non-minimalist lyrics swap Track details <-> lyrics inline, and the
-  // toggle also sets the global lyrics flag: the collapsed pill reads
-  // s.lyrics, so a slot-only toggle left the off-pill lyric dark while
-  // minimalist (which patches s.lyrics) worked.
-  const [slotLyrics, setSlotLyrics] = useState(false);
-  const toggleLyrics = (v: boolean) => { setSlotLyrics(v); patch({ lyrics: v }); };
-  useEffect(() => { setSlotLyrics(s.lyrics); }, [s.lyrics]);
-  const { ly, idx } = useLyrics(media, position, s.lyrics || slotLyrics);
+  // One source of truth: s.lyrics drives the panel slot AND the collapsed
+  // pill in both modes. A separate slot state desynced from the pill, and
+  // the pill also gates on lyricsInPill, so turning lyrics on here must
+  // set both flags or the off-pill stays on the clock.
+  const toggleLyrics = (v: boolean) => patch(v ? { lyrics: true, lyricsInPill: true } : { lyrics: false });
+  const { ly, idx } = useLyrics(media, position, s.lyrics);
   // Forced skeleton on the lyrics toggle: cached lyrics resolve instantly,
   // so without this hold the skeleton never paints and the split just pops
   // in. 900ms minimum, every toggle-on, cache or not.
@@ -409,10 +407,10 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
             )}
             <div className="controls">
               <button
-                className={`sec lyrics-btn ${(s.minimal ? s.lyrics : slotLyrics) ? "on" : ""}`}
-                onClick={() => toggleLyrics(!(s.minimal ? s.lyrics : slotLyrics))}
-                aria-label={(s.minimal ? s.lyrics : slotLyrics) ? "Hide lyrics" : "Show lyrics"} title={(s.minimal ? s.lyrics : slotLyrics) ? "Hide lyrics" : "Show lyrics"}
-                aria-pressed={s.minimal ? s.lyrics : slotLyrics}
+                className={`sec lyrics-btn ${s.lyrics ? "on" : ""}`}
+                onClick={() => toggleLyrics(!s.lyrics)}
+                aria-label={s.lyrics ? "Hide lyrics" : "Show lyrics"} title={s.lyrics ? "Hide lyrics" : "Show lyrics"}
+                aria-pressed={s.lyrics}
               >
                 <Icon name="lyrics" size={19} />
               </button>
@@ -436,7 +434,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                   <LyricsView key={skelHold || ly === undefined ? "skel" : "lyrics"} ly={skelHold ? undefined : ly} idx={idx} onSeek={seekTo} minimal />
                 )}
               </div>
-            ) : slotLyrics ? (
+            ) : s.lyrics ? (
               <LyricsView ly={ly} idx={idx} onSeek={seekTo} />
             ) : (
               <div className="ambient">
