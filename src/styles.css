@@ -2662,3 +2662,16 @@ html[data-reduce-gpu="1"] .cal-grid { animation: none; }
   padding-left: 12px; padding-right: 12px;
 }
 .home.minimal-lyrics .ly-skel-row { justify-content: center; }
+
+/* Minimal Home, lyrics off: compact panel hugging the media column.
+   Cover/title sit left, progress runs the full inner width, controls
+   stay centred, and the empty right/bottom space is gone. Lyrics-on
+   split keeps its 540x296 size; the width/height grow rides the
+   existing panel-inner transition. */
+.island.minimal-home:not(.minimal-home-lyrics) .panel-inner {
+  width: 420px; height: 216px; margin-left: calc(50% - 210px);
+}
+.home.minimal:not(.minimal-lyrics) .cover { width: 68px; height: 68px; }
+.home.minimal:not(.minimal-lyrics) .music-top { gap: 12px; }
+.home.minimal:not(.minimal-lyrics) .music { gap: 7px; }
+.island.minimal-home:not(.minimal-home-lyrics) .panel-body { padding: 2px 10px 6px; }
