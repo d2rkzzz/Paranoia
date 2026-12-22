@@ -348,9 +348,9 @@ function ShelfSection({ page, setPage, dragOver }: { page: ShelfPage; setPage: (
  *  twice a second while music plays, and the invisible panel page must
  *  not re-render with it. Callers freeze `position` while closed, so the
  *  props only change when something the page shows actually changes. */
-const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, dragOver, shelfPage, setShelfPage, minimal }: {
+const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, dragOver, shelfPage, setShelfPage }: {
   tab: Tab; open: boolean; media: Media; cover: string | null; position: number; dragOver: boolean;
-  shelfPage: ShelfPage; setShelfPage: (p: ShelfPage) => void; minimal: boolean;
+  shelfPage: ShelfPage; setShelfPage: (p: ShelfPage) => void;
 }) {
   const page = (t: Tab) => (<>
     {t === "home" && <Home media={media} cover={cover} position={position} />}
@@ -359,27 +359,10 @@ const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, d
     {t === "tools" && <Tools />}
     {t === "shelf" && <ShelfSection page={shelfPage} setPage={setShelfPage} dragOver={dragOver} />}
   </>);
-  // Minimalist section switch: outgoing slides left, incoming from right,
-  // 220ms. Previous page stays mounted only for that window.
-  const [prev, setPrev] = useState<Tab | null>(null);
-  const last = useRef(tab);
-  useEffect(() => {
-    if (last.current === tab) return;
-    const from = last.current;
-    last.current = tab;
-    if (!minimal || !open) { setPrev(null); return; }
-    setPrev(from);
-    const t = window.setTimeout(() => setPrev(null), 220);
-    return () => window.clearTimeout(t);
-  }, [tab, minimal, open]);
-  useEffect(() => { if (!minimal) setPrev(null); }, [minimal]);
   return (
     <PanelOpen.Provider value={open}>
-      <div className={`panel-pages ${minimal ? "minimal-slide" : ""}`}>
-        {prev && prev !== tab && (
-          <div key={`out-${prev}`} className="panel-page page-out" aria-hidden="true" inert>{page(prev)}</div>
-        )}
-        <div key={tab} className={`panel-page ${minimal && prev ? "page-in" : ""}`}>{page(tab)}</div>
+      <div className="panel-pages">
+        <div key={tab} className="panel-page">{page(tab)}</div>
       </div>
     </PanelOpen.Provider>
   );
@@ -390,11 +373,6 @@ export function Notch() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
   const [shelfPage, setShelfPage] = useState<ShelfPage>("shelf");
-  const [dockOpen, setDockOpen] = useState(false);
-  const [dockAnim, setDockAnim] = useState(false);
-  const dockAnimTimer = useRef(0);
-  const setDock = (v: boolean) => { setDockOpen(v); setDockAnim(true); window.clearTimeout(dockAnimTimer.current); dockAnimTimer.current = window.setTimeout(() => setDockAnim(false), 200); };
-  const dockBtnRefs = useRef(new Map<string, HTMLButtonElement>());
   const [notes] = useKv<Note[]>("notifications", []);
   const [ov, setOv] = useState<Ov | null>(null);
   const [bt, setBt] = useState<{ battery: number; name: string } | null>(null);
@@ -757,7 +735,7 @@ export function Notch() {
   // 460/540 inner layout loses the empty sides; element sizes unchanged.
   const openW = s.minimal ? (shownTab === "home" ? 552 : MIN_W) : OPEN_W;
   const baseOpenH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 224 : 211) : MIN_H) : (shownTab === "home" ? 402 : OPEN_H);
-  const openH = baseOpenH + (s.minimal && open && dockOpen ? 24 : 0);
+  const openH = baseOpenH;
   const w = open ? openW : pw;
   const h = open ? openH : ph;
   const scale = Math.min(s.notchScale, 150) / 100;
@@ -777,8 +755,6 @@ export function Notch() {
   useEffect(() => { void mediaSetFollow(s.followPlayingApp); }, [s.followPlayingApp]);
   // Minimalist hears Spotify only; other sources do not exist there.
   useEffect(() => { void mediaSetSpotifyOnly(s.minimal); }, [s.minimal]);
-  // Dock never leaks out of Minimalist / closed panel: instant reset.
-  useEffect(() => { if (!s.minimal || !open) { setDockOpen(false); setDockAnim(false); } }, [s.minimal, open]);
   useEffect(() => { if (s.preferredMediaApp) void mediaSelect(s.preferredMediaApp); }, [s.preferredMediaApp]);
   useEffect(() => {
     invoke("notch_set_peek_key", { key: s.peekKey });
@@ -799,7 +775,7 @@ export function Notch() {
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
-        className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${s.minimal && dockOpen ? "dock-open" : ""} ${s.minimal && dockAnim ? "dock-anim" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
+        className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
       >
@@ -944,7 +920,6 @@ export function Notch() {
         >
          <div className="panel-inner">
           <div className="panel-head">
-            {!s.minimal && (
             <div
               className="tabs"
               ref={tabsRef}
@@ -986,7 +961,6 @@ export function Notch() {
                 </button>
               ))}
             </div>
-            )}
             <div className="grow" />
             {!s.minimal && (
               <button className="icon-btn" aria-label="Ask Paranoia" title="Ask Paranoia" onClick={() => invoke("ask_open", { mode: "ask" })}>
@@ -1014,68 +988,9 @@ export function Notch() {
             )}
           </div>
           <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
-            <PanelPage tab={shownTab} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} shelfPage={shelfPage} setShelfPage={setShelfPage} minimal={s.minimal} />
+            <PanelPage tab={shownTab} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} shelfPage={shelfPage} setShelfPage={setShelfPage} />
           </div>
          </div>
-          {s.minimal && open && (
-            <div
-              className={`minimal-dock ${dockOpen ? "open" : ""}`}
-              role="tablist"
-              aria-label="Sections"
-              onPointerEnter={() => setDock(true)}
-              onPointerLeave={() => setDock(false)}
-              onFocus={() => setDock(true)}
-              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDock(false); }}
-              onKeyDown={(e) => {
-                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-                e.preventDefault(); e.stopPropagation();
-                const dir = e.key === "ArrowRight" ? 1 : -1;
-                const i = visibleTabs.findIndex((x) => x.id === shownTab);
-                const next = visibleTabs[i < 0 ? (dir > 0 ? 0 : visibleTabs.length - 1) : (i + dir + visibleTabs.length) % visibleTabs.length];
-                if (next) { setTab(next.id); dockBtnRefs.current.get(next.id)?.focus(); }
-              }}
-            >
-              <span className="dock-dots" aria-hidden="true">
-                {visibleTabs.map((t) => (
-                  <i key={t.id} className={shownTab === t.id ? "on" : ""} />
-                ))}
-                <em />
-                <i />
-              </span>
-              <span className="dock-icons">
-                {visibleTabs.map((t) => (
-                  <button
-                    key={t.id}
-                    ref={(b) => { if (b) dockBtnRefs.current.set(t.id, b); else dockBtnRefs.current.delete(t.id); }}
-                    className={`dock-btn ${shownTab === t.id ? "on" : ""}`}
-                    style={{ "--dock-accent": t.accent } as CSSProperties}
-                    onClick={() => setTab(t.id)}
-                    title={t.name}
-                    role="tab"
-                    aria-selected={shownTab === t.id}
-                    aria-label={t.name}
-                    tabIndex={shownTab === t.id ? 0 : -1}
-                  >
-                    <Icon name={t.icon} size={15} />
-                    {t.id === "calendar" && shownTab !== "calendar" && notes.length > 0 && (
-                      <span className="dock-badge" aria-label={`${notes.length} notifications`}>{notes.length > 9 ? "9+" : notes.length}</span>
-                    )}
-                  </button>
-                ))}
-                <span className="dock-div" aria-hidden="true" />
-                <button
-                  className="dock-btn"
-                  style={{ "--dock-accent": "#ffffff" } as CSSProperties}
-                  onClick={() => invoke("show_settings", {})}
-                  title="Settings"
-                  aria-label="Settings"
-                  tabIndex={-1}
-                >
-                  <Icon name="gear" size={15} />
-                </button>
-              </span>
-            </div>
-          )}
         </div>
       </div>
     </div>
