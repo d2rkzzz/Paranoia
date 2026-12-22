@@ -2546,3 +2546,17 @@ html[data-reduce-gpu="1"] .glass::after, html[data-reduce-gpu="1"] .water-bar > 
 .island.minimal-home-lyrics .panel-inner { height: 296px; }
 .pill-minimal .pill-bars { animation: settings-in .25s var(--ease); }
 @media (prefers-reduced-motion: reduce) { .pill-minimal .pill-bars { animation: none; } }
+
+/* Animation audit: last buttons without a hover state. Global button
+   transition/active already cover press; these add the hover lift. */
+.about-coffee, .drop-btn, .volume-btn, .wopt-main, .clip-main, .side-search-clear {
+  transition: background .18s var(--ease), color .18s var(--ease), transform .18s var(--ease-pop), opacity .18s var(--ease);
+}
+.about-coffee:hover, .drop-btn:hover, .volume-btn:hover, .side-search-clear:hover { transform: translateY(-1px); }
+.wopt-main:hover, .clip-main:hover { transform: translateX(2px); }
+input[type="color"] { transition: transform .18s var(--ease-pop), opacity .18s var(--ease); }
+input[type="color"]:hover { transform: scale(1.06); }
+@media (prefers-reduced-motion: reduce) {
+  .about-coffee, .drop-btn, .volume-btn, .wopt-main, .clip-main, .side-search-clear, input[type="color"] { transition: none; }
+  .about-coffee:hover, .drop-btn:hover, .volume-btn:hover, .side-search-clear:hover, .wopt-main:hover, .clip-main:hover, input[type="color"]:hover { transform: none; }
+}
