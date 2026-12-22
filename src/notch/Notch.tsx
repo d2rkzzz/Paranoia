@@ -4,7 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
-import { fmtTime, mediaSelect, mediaSetFollow, useEvent, useMedia, useMinuteClock, PanelOpen, type Media } from "../lib/hooks";
+import { fmtTime, mediaSelect, mediaSetFollow, mediaSetSpotifyOnly, useEvent, useMedia, useMinuteClock, PanelOpen, type Media } from "../lib/hooks";
 import { focusRemaining, useFocus } from "../lib/data";
 import { kvGet, kvSet, useKv, useSettings, type IdleItemId, type Note, type Settings } from "../lib/store";
 import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
@@ -749,6 +749,8 @@ export function Notch() {
   }, [s.hideFullscreen]);
   // Multi-session: tell Rust the follow mode + remembered app pick.
   useEffect(() => { void mediaSetFollow(s.followPlayingApp); }, [s.followPlayingApp]);
+  // Minimalist hears Spotify only; other sources do not exist there.
+  useEffect(() => { void mediaSetSpotifyOnly(s.minimal); }, [s.minimal]);
   useEffect(() => { if (s.preferredMediaApp) void mediaSelect(s.preferredMediaApp); }, [s.preferredMediaApp]);
   useEffect(() => {
     invoke("notch_set_peek_key", { key: s.peekKey });

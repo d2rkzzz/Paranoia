@@ -50,6 +50,7 @@ pub struct MediaState {
 pub enum Cmd {
     Select(String),
     SetFollow(bool),
+    SetSpotifyOnly(bool),
     Toggle,
     Play,
     Pause,
@@ -66,11 +67,13 @@ pub struct MediaCtl {
     pub selected: Mutex<String>,
     /// Follow whichever app is actually playing (default on).
     pub follow: Mutex<bool>,
+    /// Minimalist mode: only Spotify sessions exist, others ignored.
+    pub spotify_only: Mutex<bool>,
 }
 
 impl Default for MediaCtl {
     fn default() -> Self {
-        MediaCtl { tx: Mutex::new(None), last: Mutex::new(MediaState::default()), cover: Mutex::new(None), selected: Mutex::new(String::new()), follow: Mutex::new(true) }
+        MediaCtl { tx: Mutex::new(None), last: Mutex::new(MediaState::default()), cover: Mutex::new(None), selected: Mutex::new(String::new()), follow: Mutex::new(true), spotify_only: Mutex::new(false) }
     }
 }
 
@@ -219,12 +222,14 @@ pub fn start(app: AppHandle) {
                 let last_seek = cmds.iter().rposition(|c| matches!(c, Cmd::Seek(_)));
                 let last_select = cmds.iter().rposition(|c| matches!(c, Cmd::Select(_)));
                 let last_follow = cmds.iter().rposition(|c| matches!(c, Cmd::SetFollow(_)));
+                let last_spotify = cmds.iter().rposition(|c| matches!(c, Cmd::SetSpotifyOnly(_)));
                 let mut i = 0;
                 cmds.retain(|c| {
                     let keep = match c {
                         Cmd::Seek(_) => Some(i) == last_seek,
                         Cmd::Select(_) => Some(i) == last_select,
                         Cmd::SetFollow(_) => Some(i) == last_follow,
+                        Cmd::SetSpotifyOnly(_) => Some(i) == last_spotify,
                         _ => true,
                     };
                     i += 1;
@@ -238,6 +243,9 @@ pub fn start(app: AppHandle) {
                     }
                     Cmd::SetFollow(v) => {
                         if let Ok(mut f) = app.state::<MediaCtl>().follow.lock() { *f = *v; }
+                    }
+                    Cmd::SetSpotifyOnly(v) => {
+                        if let Ok(mut f) = app.state::<MediaCtl>().spotify_only.lock() { *f = *v; }
                     }
                     _ => {}
                 }
@@ -261,6 +269,9 @@ pub fn start(app: AppHandle) {
                         }
                     }
                 }
+            }
+            if app.state::<MediaCtl>().spotify_only.lock().map(|f| *f).unwrap_or(false) {
+                sessions.retain(|(id, _)| id.to_lowercase().contains("spotify"));
             }
             let current_id = manager.GetCurrentSession().ok()
                 .and_then(|s| s.SourceAppUserModelId().ok()).map(|a| a.to_string()).unwrap_or_default();
@@ -304,7 +315,7 @@ pub fn start(app: AppHandle) {
                             let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
                             s.TryChangePlaybackPositionAsync(start + (sec * 1e7) as i64).and_then(|o| o.join())
                         }
-                        Cmd::Select(_) | Cmd::SetFollow(_) => Ok(true),
+                        Cmd::Select(_) | Cmd::SetFollow(_) | Cmd::SetSpotifyOnly(_) => Ok(true),
                     };
                 }
                 if acted {
@@ -449,5 +460,14 @@ pub fn media_set_follow(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>, 
     if let Ok(mut f) = ctl.follow.lock() { *f = follow; }
     if let Ok(tx) = ctl.tx.lock() {
         if let Some(tx) = tx.as_ref() { let _ = tx.try_send(Cmd::SetFollow(follow)); }
+    }
+}
+
+#[tauri::command]
+pub fn media_set_spotify_only(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>, value: bool) {
+    if window.label() != "notch" { return; }
+    if let Ok(mut f) = ctl.spotify_only.lock() { *f = value; }
+    if let Ok(tx) = ctl.tx.lock() {
+        if let Some(tx) = tx.as_ref() { let _ = tx.try_send(Cmd::SetSpotifyOnly(value)); }
     }
 }

@@ -196,3 +196,6 @@ export function mediaSelect(id: string) {
 export function mediaSetFollow(follow: boolean) {
   return invoke("media_set_follow", { follow });
 }
+export function mediaSetSpotifyOnly(value: boolean) {
+  return invoke("media_set_spotify_only", { value });
+}

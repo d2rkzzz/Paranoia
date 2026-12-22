@@ -816,6 +816,7 @@ pub fn run() {
             media::media_control,
             media::media_select,
             media::media_set_follow,
+            media::media_set_spotify_only,
             sysmon::volume_get,
             sysmon::volume_set,
             sysmon::volume_set_mute,
