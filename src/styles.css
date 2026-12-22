@@ -710,7 +710,6 @@ button:active { transform: none; }
 .wopt:hover, .style-opt:hover { transform: translateY(-1px); }
 .session-chip:hover { transform: none; }
 .controls .main { transition: transform 0.22s var(--ease-pop); }
-.controls .sec { transition: transform 0.18s var(--ease), color 0.18s var(--ease); }
 .ctl-pop { animation: ctl-pop 0.26s var(--ease-pop); }
 @keyframes ctl-pop { from { transform: scale(0.65); opacity: 0; } to { transform: none; opacity: 1; } }
 .cover { animation: cover-in 0.4s var(--ease); transition: border-radius 0.35s var(--ease); }
@@ -1101,7 +1100,6 @@ html[data-reduce-gpu="1"] .item.cal-new { animation: none; }
   transition: color 0.18s var(--ease), background 0.18s var(--ease), transform 0.18s var(--ease), border-color 0.18s var(--ease);
 }
 .tab:hover { background: rgba(255, 255, 255, 0.09); color: var(--text); }
-.tab:active { transform: scale(0.94); }
 .tab.on {
   color: #fff; background: rgba(255, 255, 255, 0.11); border-color: var(--line2);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -2414,7 +2412,6 @@ html[data-minimal="1"] .widget, html[data-minimal="1"] .card { box-shadow: none;
 .about-page .about-icon-wrap img { width: 108px; }
 .about-page .about-hero h1 { font-size: 26px; }
 .about-page .about-tag { font-size: 14px; }
-.about-page h2 { margin: 14px 2px 6px; }
 .content .list .item.about-row { min-height: 32px; padding: 6px 14px; font-size: 13px; }
 .about-privacy { font-size: 12px; line-height: 1.55; }
 
@@ -2612,7 +2609,6 @@ input[type="color"]:hover { transform: scale(1.06); }
 .home.minimal .music > .controls { grid-column: 1; grid-row: 3; }
 .home.minimal .music > .lyrics-slot { grid-column: 2; grid-row: 1 / -1; }
 .home.minimal .lyrics-slot .lyrics { text-align: left; }
-.home.minimal-lyrics .ly-skel-row { justify-content: flex-start; }
 
 /* Minimal Home narrower: 460 lyrics off, 540 split. Width rides the
    panel-inner transition with the height grow. */
@@ -2889,3 +2885,28 @@ html[data-reduce-gpu="1"] .cal-day i, html[data-reduce-gpu="1"] .w-bolt { transi
 .shelf-ico img { width: 38px; height: 38px; }
 .shelf-grid { gap: 7px; }
 .clip-item { padding: 5px 9px; }
+
+/* Animation audit fixes: search clear/empty mounts settle in, hint
+   kbd lifts smoothly, settings range thumb shadow eases with scale.
+   Transform/opacity only; reduced-motion + Reduce GPU opt out. */
+.side-search-clear, .side-empty {
+  transition: opacity .2s var(--ease), transform .24s var(--ease-pop), background-color .18s var(--ease), color .18s var(--ease);
+}
+@starting-style {
+  .side-search-clear { opacity: 0; transform: scale(.6); }
+  .side-empty { opacity: 0; transform: translateY(4px); }
+}
+.hint-chip kbd {
+  display: inline-block;
+  transition: transform .18s var(--ease-pop), border-color .18s var(--ease), color .18s var(--ease);
+}
+.settings input[type="range"]::-webkit-slider-thumb {
+  transition: transform .15s var(--ease), box-shadow .15s var(--ease);
+}
+.settings input[type="range"]::-webkit-slider-thumb:hover { box-shadow: 0 3px 10px rgba(0,0,0,.5); }
+@media (prefers-reduced-motion: reduce) {
+  .side-search-clear, .side-empty, .hint-chip kbd,
+  .settings input[type="range"]::-webkit-slider-thumb { transition: none; }
+}
+html[data-reduce-gpu="1"] .side-search-clear, html[data-reduce-gpu="1"] .side-empty,
+html[data-reduce-gpu="1"] .hint-chip kbd { transition: none; }
