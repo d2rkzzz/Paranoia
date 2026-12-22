@@ -175,9 +175,13 @@ function AudioToggles() {
 
 export const Home = memo(function Home({ media, cover, position }: { media: Media; cover: string | null; position: number }) {
   const [s, patch] = useSettings();
-  // Non-minimalist lyrics are a temporary slot swap, not a permanent
-  // setting: toggling swaps Track details <-> lyrics inline only.
+  // Non-minimalist lyrics swap Track details <-> lyrics inline, and the
+  // toggle also sets the global lyrics flag: the collapsed pill reads
+  // s.lyrics, so a slot-only toggle left the off-pill lyric dark while
+  // minimalist (which patches s.lyrics) worked.
   const [slotLyrics, setSlotLyrics] = useState(false);
+  const toggleLyrics = (v: boolean) => { setSlotLyrics(v); patch({ lyrics: v }); };
+  useEffect(() => { setSlotLyrics(s.lyrics); }, [s.lyrics]);
   const { ly, idx } = useLyrics(media, position, s.lyrics || slotLyrics);
   // Forced skeleton on the lyrics toggle: cached lyrics resolve instantly,
   // so without this hold the skeleton never paints and the split just pops
@@ -406,7 +410,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
             <div className="controls">
               <button
                 className={`sec lyrics-btn ${(s.minimal ? s.lyrics : slotLyrics) ? "on" : ""}`}
-                onClick={() => s.minimal ? patch({ lyrics: !s.lyrics }) : setSlotLyrics(!slotLyrics)}
+                onClick={() => toggleLyrics(!(s.minimal ? s.lyrics : slotLyrics))}
                 aria-label={(s.minimal ? s.lyrics : slotLyrics) ? "Hide lyrics" : "Show lyrics"} title={(s.minimal ? s.lyrics : slotLyrics) ? "Hide lyrics" : "Show lyrics"}
                 aria-pressed={s.minimal ? s.lyrics : slotLyrics}
               >
@@ -448,7 +452,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                     <div><dt>Length</dt><dd className="tnum">{media.duration > 0 ? fmtDur(media.duration) : "Live / unknown"}</dd></div>
                   </dl>
                   <div className="ambient-actions">
-                    <button className="btn sm" onClick={() => setSlotLyrics(true)}>
+                    <button className="btn sm" onClick={() => toggleLyrics(true)}>
                       <Icon name="lyrics" size={14} /> Turn lyrics on
                     </button>
                     <button className="btn sm ask-demoted" onClick={() => invoke("ask_open", { mode: "ask", prefill: `Tell me about "${media.title}"${media.artist ? ` by ${media.artist}` : ""}` })}>
