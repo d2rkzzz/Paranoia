@@ -223,7 +223,7 @@ export function Calendar() {
           <span className="cal-legend"><i className="ev" /> Event</span>
         </div>
       </div>
-      <div className="col scroll" style={{ gap: 14 }}>
+      <div className="col scroll" style={{ gap: 10 }}>
         <div className="col" style={{ gap: 6 }}>
           <div className="row">
             <span className="label grow">

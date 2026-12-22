@@ -1343,7 +1343,7 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
    Centered by offset, not margin:auto -- auto margins collapse to 0 when
    the inner is wider than the still-growing island, anchoring it left. */
 .panel-inner {
-  width: 680px; height: 440px; margin-left: calc(50% - 340px);
+  width: 680px; height: 402px; margin-left: calc(50% - 340px);
   display: flex; flex-direction: column;
 }
 .island.s-classic .panel { padding-top: 0; }
@@ -2419,7 +2419,7 @@ html[data-minimal="1"] .widget, html[data-minimal="1"] .card { box-shadow: none;
 .about-privacy { font-size: 12px; line-height: 1.55; }
 
 /* Minimal contracted panel, all sections. */
-.island.minimal .panel-inner { width: 600px; height: 388px; margin-left: calc(50% - 300px); transition: width .45s var(--ease), height .45s var(--ease), margin-left .45s var(--ease); }
+.island.minimal .panel-inner { width: 600px; height: 356px; margin-left: calc(50% - 300px); transition: width .45s var(--ease), height .45s var(--ease), margin-left .45s var(--ease); }
 .panel-inner { transition: width .45s var(--ease), height .45s var(--ease), margin-left .45s var(--ease); }
 .island.minimal .panel-head { padding: 6px 10px 2px; }
 .island.minimal .panel-body { padding: 4px 12px 12px; }
@@ -2862,3 +2862,30 @@ html[data-reduce-gpu="1"] .about-badge, html[data-reduce-gpu="1"] .alarm-note,
 html[data-reduce-gpu="1"] .hint, html[data-reduce-gpu="1"] .clip-pin,
 html[data-reduce-gpu="1"] .shelf-gone,
 html[data-reduce-gpu="1"] .cal-day i, html[data-reduce-gpu="1"] .w-bolt { transition: none; }
+
+/* Sections compact like Home: less dead space, brighter muted text,
+   secondary actions demoted, each section tint distinct. */
+.label, .cal-dow, .cal-legend, .todo-date, .shelf-gone { color: #a8a4ba; }
+.faint { color: #bcb8cc; }
+.empty { padding: 10px 8px; }
+.item { padding: 6px 9px; }
+.cal-day { height: 27px; }
+.two { gap: 10px; }
+.todo-wrap { gap: 0; }
+.todo-side { padding-top: 4px; }
+.todo-count { font-size: 38px; }
+.todo-card { padding: 8px; gap: 6px; }
+.todo-btn:not(.on) { background: transparent; border: 1px solid rgba(255,255,255,.12); color: #bcb8cc; box-shadow: none; }
+.tools-grid { gap: 10px !important; }
+.tool-card { padding: 10px; gap: 8px; }
+.tool-focus { background: linear-gradient(155deg, rgba(244,93,102,.10), var(--card) 60%); }
+.tool-water { background: linear-gradient(155deg, rgba(59,158,255,.12), var(--card) 60%); }
+.tool-ocr { background: linear-gradient(155deg, rgba(142,124,255,.12), var(--card) 60%); }
+.tool-secondary { background: transparent; border: 1px solid rgba(255,255,255,.14); color: #bcb8cc; box-shadow: none; }
+.glass { width: 16px; height: 21px; }
+.drop { padding: 8px; }
+.shelf-tile { padding: 8px; gap: 5px; background: linear-gradient(155deg, rgba(232,176,74,.07), var(--card) 65%); }
+.shelf-ico { height: 40px; }
+.shelf-ico img { width: 38px; height: 38px; }
+.shelf-grid { gap: 7px; }
+.clip-item { padding: 5px 9px; }

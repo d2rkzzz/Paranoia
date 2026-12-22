@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
-import { fmtHM, fmtTime, useMinuteClock, ymd } from "../lib/hooks";
+import { fmtHM, useMinuteClock, ymd } from "../lib/hooks";
 import { uid, updateTodos, useKv, useSettings, type Todo } from "../lib/store";
 
 const PAGE = 5;
-const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Current tasks only: undated, today, upcoming, and overdue-but-not-done.
@@ -193,14 +192,6 @@ export function Tasks() {
           <button onClick={undoRemove}><Icon name="undo" size={13} /> Undo</button>
         </div>
       )}
-      <div className="row todo-head">
-        <span className="todo-title">TodoList</span>
-        <span className="todo-clock-icon"><Icon name="clock" size={16} /></span>
-        <span className="faint tnum">
-          {DOW[now.getDay()]} {now.getDate()} {MON[now.getMonth()]} {now.getFullYear()}{" "}
-          {fmtTime(now, s.use24h)}
-        </span>
-      </div>
       <div className="two todo-cols" style={{ gridTemplateColumns: "190px 1fr" }}>
         <div className="todo-side">
           <div className="todo-count tnum">

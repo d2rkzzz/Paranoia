@@ -33,7 +33,7 @@ export function Tools() {
 
   return (
     <div className="tools-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, height: "100%" }}>
-      <div className="card col tool-card" style={{ alignItems: "center" }}>
+      <div className="card col tool-card tool-focus" style={{ alignItems: "center" }}>
         <div key={f.mode} className="label w-val" style={{ alignSelf: "flex-start" }}>{f.mode === "break" ? "Break" : "Focus"}</div>
         <div className="focus-ring">
           <svg width="124" height="124">
@@ -65,7 +65,7 @@ export function Tools() {
         </div>
       </div>
 
-      <div className="card col tool-card">
+      <div className="card col tool-card tool-water">
         <div className="label">Water</div>
         <div style={{ textAlign: "center" }} aria-live="polite">
           <span key={water} style={{ fontSize: 30, fontWeight: 600 }} className={`tnum w-val ${water >= s.waterGoal ? "water-done" : ""}`}>{water}</span>
@@ -75,9 +75,6 @@ export function Tools() {
           {Array.from({ length: Math.max(s.waterGoal, water) }, (_, i) => (
             <div key={i} className={`glass ${i < water ? "full" : ""}`} style={{ transitionDelay: `${Math.min(i, 11) * 25}ms` }} />
           ))}
-        </div>
-        <div className="water-bar" role="progressbar" aria-label="Water goal" aria-valuemin={0} aria-valuemax={s.waterGoal} aria-valuenow={Math.min(water, s.waterGoal)}>
-          <span style={{ transform: `scaleX(${Math.min(1, s.waterGoal > 0 ? water / s.waterGoal : 0)})` }} />
         </div>
         <div className="faint" style={{ textAlign: "center", fontSize: 12 }} aria-live="polite">
           {water >= s.waterGoal ? "Goal reached · " : ""}
@@ -97,12 +94,12 @@ export function Tools() {
         </div>
       </div>
 
-      <div className="card col tool-card">
+      <div className="card col tool-card tool-ocr">
         <div className="label">Smart OCR</div>
         <div className="faint" style={{ fontSize: 12, lineHeight: 1.5 }}>
-          Drag a box around any text on screen. It is read offline by Windows and copied. <kbd>{keys.ocr || "Tray > Smart OCR"}</kbd>
+          Drag a box around text. Read offline, copied. <kbd>{keys.ocr || "Tray > Smart OCR"}</kbd>
         </div>
-        <button className="btn primary sm" onClick={() => { setOcrErr(false); void invoke("ocr_start").catch(() => setOcrErr(true)); }}>
+        <button className="btn sm tool-secondary" onClick={() => { setOcrErr(false); void invoke("ocr_start").catch(() => setOcrErr(true)); }}>
           <Icon name="scan" size={13} /> Capture text
         </button>
         {ocrErr && <div className="faint" role="alert" style={{ fontSize: 12, color: "var(--bad)" }}>OCR could not start. Try again.</div>}

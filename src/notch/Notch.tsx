@@ -22,9 +22,9 @@ import { installUpdate } from "../lib/update";
 // Open-window width; must match dims() in src-tauri/src/notch.rs.
 const winW = (scale: number) => (scale <= 1.05 ? 760 : 680 * scale + 46);
 const OPEN_W = 680;
-const OPEN_H = 440;
+const OPEN_H = 402;
 const MIN_W = 600;
-const MIN_H = 388; // fits Home incl. session chips row; window height grows past 105% scale (dims in notch.rs)
+const MIN_H = 356;
 
 type Tab = "home" | "calendar" | "tasks" | "tools" | "shelf";
 type ShelfPage = "shelf" | "clipboard";
