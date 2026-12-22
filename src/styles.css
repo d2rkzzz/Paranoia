@@ -527,7 +527,6 @@ button:active { transform: scale(0.96); }
 .ambient-fallback { position: absolute; inset: 0; background: var(--grad); opacity: 0.22; }
 .ambient-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5,5,9,0.25), rgba(5,5,9,0.72)); }
 .ambient-body { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px 16px; box-sizing: border-box; text-align: center; }
-.ambient-title { font-size: 15px; font-weight: 600; max-width: 100%; text-shadow: 0 1px 8px rgba(0,0,0,0.7); }
 .ambient-sub { font-size: 12px; color: var(--dim); max-width: 100%; text-shadow: 0 1px 6px rgba(0,0,0,0.7); }
 .ambient-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
 .eq { display: flex; align-items: flex-end; gap: 3px; height: 28px; margin-bottom: 4px; }
@@ -1045,8 +1044,6 @@ html[data-reduce-gpu="1"] .item.cal-new { animation: none; }
 
 /* To-do tab: header, counter side, paged card list. */
 .todo-wrap { display: flex; flex-direction: column; gap: 10px; height: 100%; }
-.todo-head { gap: 7px; }
-.todo-title { font-size: 16px; font-weight: 600; }
 .todo-clock-icon { display: inline-flex; color: var(--ok); }
 .todo-cols { flex: 1; min-height: 0; height: auto; }
 .todo-side { padding-top: 14px; }
@@ -2421,7 +2418,6 @@ html[data-minimal="1"] .widget, html[data-minimal="1"] .card { box-shadow: none;
 .island.minimal .panel-head { padding: 6px 10px 2px; }
 .island.minimal .panel-body { padding: 4px 12px 12px; }
 .island.minimal .card, .island.minimal .widget, .island.minimal .todo-card { border-radius: 14px; }
-.minimal-actions { display: flex; gap: 8px; justify-content: center; padding: 10px 0 2px; animation: settings-in .25s var(--ease); }
 .home.minimal .music { gap: 8px; }
 .home.minimal-lyrics .lyrics { animation: lyric-split-in .35s var(--ease); }
 @keyframes lyric-split-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
@@ -2447,7 +2443,7 @@ input.field, textarea.field, .side-search, .clip-search { transition: border-col
 button:disabled { transition: opacity .2s var(--ease); }
 @media (prefers-reduced-motion: reduce) {
   .panel-inner, .island.minimal .panel-inner, .cover, .clip-item, .todo-card, .shelf-tile, .cal-day, .glass, .session-chip, .chip, .nav, .list .item, .set, .widget, .card, .clip-filters button, .shelf-tabs button, .tab, input.field, textarea.field, .side-search, .clip-search, .water-remind-select { transition: none; }
-  .home.minimal-lyrics .lyrics, .minimal-actions, .ambient, .track-details, .lyrics, .ocr-result { animation: none; }
+  .home.minimal-lyrics .lyrics, .ambient, .track-details, .lyrics, .ocr-result { animation: none; }
 }
 html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics, html[data-reduce-gpu="1"] .minimal-actions { animation: none; }
 
@@ -2492,8 +2488,6 @@ html[data-motion="balanced"] .eq i, html[data-motion="balanced"] .thinking i, ht
 /* Water: fill rises per glass, goal bar glides, done state stays quiet. */
 .glass::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(180deg, #7fb8ff, #4d7dff); transition: height .38s var(--ease); }
 .glass.full::after { height: 75%; }
-.water-bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
-.water-bar > span { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #7fb8ff, #4d7dff); transform-origin: left; transition: transform .45s var(--ease); }
 .water-done { color: var(--ok); }
 .water-remind-row .btn { height: 26px; }
 .water-remind-select {
@@ -2513,7 +2507,7 @@ html[data-motion="balanced"] .eq i, html[data-motion="balanced"] .thinking i, ht
 }
 .ask-card select.field:focus-visible { outline: none; border-color: color-mix(in srgb, var(--accent) 65%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
 @media (prefers-reduced-motion: reduce) {
-  .glass::after, .water-bar > span, .home.minimal .music > *:not(.lyrics) { transition: none; }
+  .glass::after, .home.minimal .music > *:not(.lyrics) { transition: none; }
   .ly-skel-row span { animation: none; }
 }
 html[data-reduce-gpu="1"] .glass::after, html[data-reduce-gpu="1"] .water-bar > span { transition: none; }
@@ -2910,3 +2904,16 @@ html[data-reduce-gpu="1"] .cal-day i, html[data-reduce-gpu="1"] .w-bolt { transi
 }
 html[data-reduce-gpu="1"] .side-search-clear, html[data-reduce-gpu="1"] .side-empty,
 html[data-reduce-gpu="1"] .hint-chip kbd { transition: none; }
+
+/* Deep audit polish: scrollbar thumb responds, covers/thumbs never
+   drag-ghost, caret matches accent, search placeholder fades on focus,
+   disabled state eases instead of snapping. */
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.24); background-clip: padding-box; }
+img { -webkit-user-drag: none; }
+input, textarea { caret-color: var(--accent); }
+.side-search input::placeholder { transition: color .2s var(--ease); }
+.side-search input:focus::placeholder { color: color-mix(in srgb, var(--set-dim) 55%, transparent); }
+button:disabled, input:disabled, select:disabled { transition: opacity .18s var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  .side-search input::placeholder, button:disabled { transition: none; }
+}
