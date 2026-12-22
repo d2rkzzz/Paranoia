@@ -2348,3 +2348,5 @@ html[data-reduce-gpu="1"] .shelf-tile:active { transform: none; box-shadow: none
 .about-page .about-news { padding: 7px 10px; font-size: 12px; line-height: 1.45; }
 .about-page .steps { font-size: 12px; line-height: 1.5; padding-left: 18px; }
 .about-page .row { margin-top: 10px !important; }
+.welcome-tips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.welcome-tips > div { background: rgba(255,255,255,0.04); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; line-height: 1.45; color: var(--set-dim); }

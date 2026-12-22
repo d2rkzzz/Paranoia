@@ -184,13 +184,17 @@ function Welcome({ go }: { go: (s: string) => void }) {
         ))}
       </div>
       <h2>Try it</h2>
-      <ul className="steps">
-        <li><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> Ask Paranoia. Press <kbd>Tab</kbd> there to translate.</li>
-        <li>Type <b>240*1.11=</b> or <b>100usd to idr =</b> in Ask for instant answers.</li>
-        <li><kbd>{keys.ocr || "Tray > Smart OCR"}</kbd> copy text from anything on screen (offline OCR).</li>
-        <li><kbd>{keys.clipboard || "Tray > Clipboard"}</kbd> clipboard history. Drag files onto the notch to keep them on the Shelf.</li>
-      </ul>
-      <div className="row" style={{ marginTop: 20 }}>
+      <div className="welcome-tips">
+        <div><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> opens Ask. Press <kbd>Tab</kbd> there and it translates instead.</div>
+        <div>End a sum with <b>=</b> in Ask, like <b>240*1.11=</b> or <b>100usd to idr =</b>. No key needed for those.</div>
+        <div><kbd>{keys.ocr || "Tray > Smart OCR"}</kbd> copies text from anything on screen. It reads offline.</div>
+        <div><kbd>{keys.clipboard || "Tray > Clipboard"}</kbd> is your clipboard history. Drag files onto the notch to keep them on the Shelf.</div>
+        {s.peekKey !== "off" && <div>Hold <kbd>{s.peekKey === "ctrl" ? "Ctrl" : s.peekKey === "alt" ? "Alt" : "Shift"}</kbd> with the pointer on the pill to peek and click behind it.</div>}
+        <div>Turn lyrics on and the closed pill keeps showing the current line.</div>
+        <div>Double-click a day in Calendar to add a to-do with a time and reminder.</div>
+        <div>The pill hides over full-screen games and videos. Right-click the tray icon for the rest.</div>
+      </div>
+      <div className="row" style={{ marginTop: 16 }}>
         <button className="btn primary" onClick={() => setOnboarded(true)}>Got it</button>
         <span className="faint">Paranoia keeps running in the tray. Everything stays on this PC.</span>
       </div>
