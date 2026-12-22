@@ -2651,3 +2651,14 @@ html[data-reduce-gpu="1"] .ocr-dim, html[data-reduce-gpu="1"] .ocr-hint,
 html[data-reduce-gpu="1"] .alarm-top, html[data-reduce-gpu="1"] .alarm-clock,
 html[data-reduce-gpu="1"] .alarm-msg, html[data-reduce-gpu="1"] .alarm-actions,
 html[data-reduce-gpu="1"] .cal-grid { animation: none; }
+
+/* Minimal lyrics skeleton centered in the right column, both axes.
+   Rows stay full width (percentage bars need it), bars center inside
+   each row, and equal side padding puts the block at the column's
+   true middle instead of offset by the divider gap. Loaded lyrics
+   stay left-aligned. */
+.home.minimal-lyrics .lyrics-slot .ly-skel {
+  align-items: center; justify-content: center;
+  padding-left: 12px; padding-right: 12px;
+}
+.home.minimal-lyrics .ly-skel-row { justify-content: center; }
