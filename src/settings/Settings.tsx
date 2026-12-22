@@ -652,7 +652,7 @@ function MediaPlayer() {
       </Opt>
       <h2>Lyrics</h2>
       <Opt title="Synced lyrics" desc="Off by default. Toggle it any time with the lyrics button next to the play controls.">
-        <Toggle on={s.lyrics} onChange={(v) => patch({ lyrics: v })} />
+        <Toggle on={s.lyrics} onChange={(v) => patch({ lyrics: v, lyricsInPill: v })} />
       </Opt>
       <Opt title="Keep lyrics in the pill" desc="When lyrics are on and you move the pointer away, the collapsed pill keeps showing the current line, like a karaoke bar.">
         <Toggle on={s.lyricsInPill} onChange={(v) => patch({ lyricsInPill: v })} />

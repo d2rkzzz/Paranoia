@@ -179,7 +179,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
   // pill in both modes. A separate slot state desynced from the pill, and
   // the pill also gates on lyricsInPill, so turning lyrics on here must
   // set both flags or the off-pill stays on the clock.
-  const toggleLyrics = (v: boolean) => patch(v ? { lyrics: true, lyricsInPill: true } : { lyrics: false });
+  const toggleLyrics = (v: boolean) => patch({ lyrics: v, lyricsInPill: v });
   const { ly, idx } = useLyrics(media, position, s.lyrics);
   // Forced skeleton on the lyrics toggle: cached lyrics resolve instantly,
   // so without this hold the skeleton never paints and the split just pops
