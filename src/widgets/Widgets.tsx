@@ -90,7 +90,7 @@ function WeatherW() {
   const kind = w ? weatherKind(w.code) : "sun";
   return (
     <>
-      <Head icon="sun">{place?.name.split(",")[0] ?? "Weather"}</Head>
+      <Head icon="location">{place?.name.split(",")[0] ?? "Weather"}</Head>
       {!place ? (
         <div className="w-sub">{perr ?? "Loading…"}</div>
       ) : w ? (
@@ -390,7 +390,7 @@ export const Widget = memo(function Widget({ id, other, onSwap, onSelect }: { id
   const step = (dir: 1 | -1) => { pokeDots(); onSelect?.(pages[(idx + dir + pages.length) % pages.length].id); };
   return (
     <div
-      className="widget"
+      className={`widget w-${id}`}
       onWheel={(e) => {
         if (!onSelect || Math.abs(e.deltaY) < 24 || Date.now() - wheelAt.current < 350) return;
         e.stopPropagation();

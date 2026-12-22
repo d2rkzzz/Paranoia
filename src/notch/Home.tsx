@@ -175,7 +175,10 @@ function AudioToggles() {
 
 export const Home = memo(function Home({ media, cover, position }: { media: Media; cover: string | null; position: number }) {
   const [s, patch] = useSettings();
-  const { ly, idx } = useLyrics(media, position, s.lyrics);
+  // Non-minimalist lyrics are a temporary slot swap, not a permanent
+  // setting: toggling swaps Track details <-> lyrics inline only.
+  const [slotLyrics, setSlotLyrics] = useState(false);
+  const { ly, idx } = useLyrics(media, position, s.lyrics || slotLyrics);
   // Forced skeleton on the lyrics toggle: cached lyrics resolve instantly,
   // so without this hold the skeleton never paints and the split just pops
   // in. 900ms minimum, every toggle-on, cache or not.
@@ -402,10 +405,10 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
             )}
             <div className="controls">
               <button
-                className={`sec lyrics-btn ${s.lyrics ? "on" : ""}`}
-                onClick={() => patch({ lyrics: !s.lyrics })}
-                aria-label={s.lyrics ? "Hide lyrics" : "Show lyrics"} title={s.lyrics ? "Hide lyrics" : "Show lyrics"}
-                aria-pressed={s.lyrics}
+                className={`sec lyrics-btn ${(s.minimal ? s.lyrics : slotLyrics) ? "on" : ""}`}
+                onClick={() => s.minimal ? patch({ lyrics: !s.lyrics }) : setSlotLyrics(!slotLyrics)}
+                aria-label={(s.minimal ? s.lyrics : slotLyrics) ? "Hide lyrics" : "Show lyrics"} title={(s.minimal ? s.lyrics : slotLyrics) ? "Hide lyrics" : "Show lyrics"}
+                aria-pressed={s.minimal ? s.lyrics : slotLyrics}
               >
                 <Icon name="lyrics" size={19} />
               </button>
@@ -429,7 +432,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                   <LyricsView key={skelHold || ly === undefined ? "skel" : "lyrics"} ly={skelHold ? undefined : ly} idx={idx} onSeek={seekTo} minimal />
                 )}
               </div>
-            ) : s.lyrics ? (
+            ) : slotLyrics ? (
               <LyricsView ly={ly} idx={idx} onSeek={seekTo} />
             ) : (
               <div className="ambient">
@@ -442,17 +445,13 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                   </div>
                   <dl className="track-grid">
                     <div><dt>Album</dt><dd className="ellipsis">{media.album || "Not reported"}</dd></div>
-                    <div><dt>Artist</dt><dd className="ellipsis">{media.artist || "Not reported"}</dd></div>
-                    <div><dt>Source</dt><dd className="ellipsis">{media.app || "Not reported"}</dd></div>
                     <div><dt>Length</dt><dd className="tnum">{media.duration > 0 ? fmtDur(media.duration) : "Live / unknown"}</dd></div>
-                    <div><dt>Elapsed</dt><dd className="tnum">{fmtDur(position)}</dd></div>
-                    <div><dt>Left</dt><dd className="tnum">{media.duration > 0 ? fmtDur(Math.max(0, media.duration - position)) : "—"}</dd></div>
                   </dl>
                   <div className="ambient-actions">
-                    <button className="btn sm" onClick={() => patch({ lyrics: true })}>
+                    <button className="btn sm" onClick={() => setSlotLyrics(true)}>
                       <Icon name="lyrics" size={14} /> Turn lyrics on
                     </button>
-                    <button className="btn sm primary" onClick={() => invoke("ask_open", { mode: "ask", prefill: `Tell me about "${media.title}"${media.artist ? ` by ${media.artist}` : ""}` })}>
+                    <button className="btn sm ask-demoted" onClick={() => invoke("ask_open", { mode: "ask", prefill: `Tell me about "${media.title}"${media.artist ? ` by ${media.artist}` : ""}` })}>
                       <Icon name="spark" size={14} /> Ask about this song
                     </button>
                   </div>

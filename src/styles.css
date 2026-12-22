@@ -2883,3 +2883,28 @@ html[data-reduce-gpu="1"] .panel-pages .page-out { animation: none; }
 .pill-minimal.clock { display: flex; justify-content: center; align-items: center; gap: 14px; }
 .pill-minimal.clock .pill-clock { grid-column: auto; }
 .pill-minimal.clock .pill-bars, .pill-minimal.clock .pill-bt-ring { grid-column: auto; justify-self: auto; flex: none; }
+
+/* Non-minimalist Home compact: shorter panel, trimmed Track details,
+   demoted Ask, aligned title/artist, brighter muted text. */
+.island.home-open .panel-inner { height: 402px; }
+.home:not(.minimal) .music-top { align-items: center; }
+.home:not(.minimal) .music-top > .grow { display: flex; flex-direction: column; justify-content: center; }
+.home:not(.minimal) .m-title, .home:not(.minimal) .m-artist { padding-left: 2px; margin-left: 0; text-align: left; }
+.home:not(.minimal) .m-artist, .home:not(.minimal) .progress,
+.home:not(.minimal) .w-sub { color: #bcb8cc; }
+.home:not(.minimal) .w-head, .home:not(.minimal) .track-grid dt { color: #a8a4ba; }
+.home:not(.minimal) .track-details { gap: 6px; padding: 10px 14px; }
+.home:not(.minimal) .track-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; }
+.home:not(.minimal) .ambient-actions { margin-top: 4px; }
+.home:not(.minimal) .ask-demoted {
+  background: transparent; border: 1px solid rgba(255,255,255,.14);
+  color: #bcb8cc; box-shadow: none; font-weight: 500;
+}
+.home:not(.minimal) .ask-demoted:hover { color: #fff; background: rgba(255,255,255,.06); }
+/* Next prayer widget reads distinct from weather: cool violet tint. */
+.widget.w-prayer {
+  background: linear-gradient(155deg, rgba(142,124,255,.16), rgba(59,158,255,.07) 55%, var(--card));
+  border-color: rgba(142,124,255,.28);
+}
+.widget.w-prayer .w-head { color: #c4b8ff; }
+.widget.w-prayer .w-big { color: #e6e0ff; }
