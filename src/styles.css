@@ -2908,3 +2908,31 @@ html[data-reduce-gpu="1"] .panel-pages .page-out { animation: none; }
 }
 .widget.w-prayer .w-head { color: #c4b8ff; }
 .widget.w-prayer .w-big { color: #e6e0ff; }
+
+/* Animation audit 2026-12-22: remaining conditional mounts settle in
+   instead of popping; focus rings fade everywhere. Transform/opacity
+   only, reduced-motion + Reduce GPU opt out below. */
+.about-badge, .alarm-note, .hint, .clip-pin, .shelf-gone, .dock-badge,
+.cal-day i, .w-bolt, .session-dot, .drop-item svg, .check svg {
+  transition: opacity .2s var(--ease), transform .24s var(--ease-pop), background-color .18s var(--ease), color .18s var(--ease);
+}
+@starting-style {
+  .about-badge, .alarm-note, .hint, .shelf-gone { opacity: 0; transform: translateY(4px); }
+  .clip-pin, .dock-badge, .cal-day i, .w-bolt { opacity: 0; transform: scale(.4); }
+}
+button:focus-visible, a:focus-visible, [role="tab"]:focus-visible,
+[role="slider"]:focus-visible, select:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px; transition: outline-color .15s ease-out;
+}
+.field, select.field, input[type="date"].field, input[type="time"].field {
+  transition: border-color .18s var(--ease), box-shadow .18s var(--ease), background-color .18s var(--ease), opacity .18s var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-badge, .alarm-note, .hint, .clip-pin, .shelf-gone, .dock-badge,
+  .cal-day i, .w-bolt, .session-dot, .field, select.field { transition: none; }
+}
+html[data-reduce-gpu="1"] .about-badge, html[data-reduce-gpu="1"] .alarm-note,
+html[data-reduce-gpu="1"] .hint, html[data-reduce-gpu="1"] .clip-pin,
+html[data-reduce-gpu="1"] .shelf-gone, html[data-reduce-gpu="1"] .dock-badge,
+html[data-reduce-gpu="1"] .cal-day i, html[data-reduce-gpu="1"] .w-bolt { transition: none; }
