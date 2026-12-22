@@ -2449,3 +2449,23 @@ button:disabled { transition: opacity .2s var(--ease); }
   .home.minimal-lyrics .lyrics, .minimal-actions, .ambient, .track-details, .lyrics, .ocr-result { animation: none; }
 }
 html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics, html[data-reduce-gpu="1"] .minimal-actions { animation: none; }
+
+/* Animation audit fixes: entrance cascade, motion modes, minimal grid. */
+.island.open .panel-page .tool-card { transition: opacity .3s var(--ease), transform .38s var(--ease-spring), border-color .2s var(--ease), box-shadow .25s var(--ease); }
+.island.open .panel-page .tool-card:hover { transform: translateY(-2px); }
+.home { transition: grid-template-columns .45s var(--ease); }
+.home.minimal { grid-template-columns: minmax(0,1fr) 0px; }
+.home.minimal .widgets { display: flex; opacity: 0; transform: translateX(12px); pointer-events: none; overflow: hidden; }
+.widgets { transition: opacity .3s var(--ease), transform .38s var(--ease-spring); }
+.cover { transition: width .3s var(--ease), height .3s var(--ease), border-radius .35s var(--ease); }
+.lyrics .ly { will-change: auto; }
+html[data-reduce-gpu="1"] *, html[data-reduce-gpu="1"] *::before, html[data-reduce-gpu="1"] *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+html[data-motion="balanced"] .eq i, html[data-motion="balanced"] .thinking i, html[data-motion="balanced"] .mini-dot.pulse { animation-duration: 2.4s; }
+.session-dot { transition: background .2s var(--ease), box-shadow .2s var(--ease); }
+.lyrics-btn { transition: transform .18s var(--ease), color .18s var(--ease), filter .25s var(--ease); }
+.track { transition: height .18s var(--ease); }
+.cal-day .dots i { transition: background .18s var(--ease), transform .2s var(--ease-pop); }
+.drop-item { transition: background .12s var(--ease), color .12s var(--ease); }
+.welcome-tips > div { transition: background .2s var(--ease), transform .22s var(--ease-pop); animation: settings-in .3s var(--ease); }
+.welcome-tips > div:hover { transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .home, .widgets, .welcome-tips > div { transition: none; animation: none; } }
