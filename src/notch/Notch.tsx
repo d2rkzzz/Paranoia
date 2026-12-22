@@ -720,9 +720,9 @@ export function Notch() {
     ph = 40;
   }
   else if (s.minimal && !focusOn) {
-    // Clock + beatwaves with a little breathing room on each side.
-    pw = (s.use24h ? 54 : 86) + 41;
-    ph = 30;
+    // Clock centred, beatwaves right, a little wider so nothing crowds.
+    pw = (s.use24h ? 54 : 86) + 62;
+    ph = 32;
   }
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
@@ -795,7 +795,7 @@ export function Notch() {
           ) : ov ? (
             <OverlayView ov={ov} onDismiss={dismissOv} onHold={holdOv} />
           ) : s.minimal && !focusOn ? (
-            <span className="pill-minimal tnum">
+            <span className={`pill-minimal tnum ${showLyricPill ? "lyric" : "clock"}`}>
               {showLyricPill ? (
                 cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <span className="pill-cover" />
               ) : (
@@ -976,7 +976,7 @@ export function Notch() {
             <span className="panel-clock tnum"><OdoTime text={fmtTime(now, s.use24h)} /></span>
             {s.minimal && idleData.weather && (
               <>
-                <span className="panel-sep" aria-hidden="true">·</span>
+                <span className="panel-sep" aria-hidden="true" />
                 <span key={Math.round(idleData.weather.temp)} className="panel-temp tnum w-val">{Math.round(idleData.weather.temp)}{idleData.weather.unit}</span>
               </>
             )}

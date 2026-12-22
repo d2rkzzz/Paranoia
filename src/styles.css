@@ -2751,5 +2751,21 @@ html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics .ly { transition: none; a
 .pill-minimal { padding: 0 16px; }
 .pill-minimal .pill-lyric { flex: 1; min-width: 0; text-align: center; }
 .pill-minimal .pill-clock, .pill-minimal .pill-bars, .pill-minimal .pill-cover { flex: none; }
-/* Header time · weather: quiet separator, separated feel. */
-.panel-sep { color: var(--faint); font-size: 13px; font-weight: 600; margin: 0 1px; }
+/* Header time | weather: short vertical gradient line, fading at both
+   ends, 40% accent at its heart. Draws in from the centre on open. */
+.panel-sep {
+  width: 1px; height: 14px; flex: none; margin: 0 5px; border-radius: 1px;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent2) 40%, transparent) 50%, transparent);
+  transform-origin: center; animation: sep-draw .45s var(--ease) both;
+}
+@keyframes sep-draw { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .panel-sep { animation: none; } }
+html[data-reduce-gpu="1"] .panel-sep { animation: none; }
+/* Media info aligns with the header's left edge (x=8): no inset dead
+   space before cover/title/artist in either lyrics state. */
+.island.minimal-home:not(.minimal-home-lyrics) .panel-body,
+.island.minimal-home.minimal-home-lyrics .panel-body { padding: 4px 8px 8px; }
+/* Lyrics-off collapsed pill: time dead centre, beatwaves pinned right. */
+.pill-minimal.clock { display: grid; grid-template-columns: 1fr auto 1fr; }
+.pill-minimal.clock .pill-clock { grid-column: 2; }
+.pill-minimal.clock .pill-bars, .pill-minimal.clock .pill-bt-ring { grid-column: 3; justify-self: end; }
