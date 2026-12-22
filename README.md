@@ -128,6 +128,13 @@ before downloading or installing anything. Turn it off in Settings if you would 
 > "Windows protected your PC" the first time. That's expected for an unsigned build and
 > doesn't mean the file is infected. Click **More info**, then **Run anyway**.
 
+Prefer a package manager? Paranoia is on
+[Chocolatey](https://community.chocolatey.org/packages/paranoia):
+
+```powershell
+choco install paranoia
+```
+
 A winget package (`d2rkzzz.Paranoia`) is in review with Microsoft. Once it lands,
 `winget install d2rkzzz.Paranoia` will work too.
 
