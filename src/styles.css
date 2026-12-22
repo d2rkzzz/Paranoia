@@ -2694,7 +2694,7 @@ html[data-reduce-gpu="1"] .cal-grid { animation: none; }
   animation: lyric-line-in .48s var(--ease-spring);
 }
 @keyframes lyric-line-in {
-  from { opacity: .35; transform: translateY(12px) scale(.97); filter: blur(1px); }
+  from { opacity: .25; transform: translateY(16px) scale(.96); filter: blur(1.5px); }
   to { opacity: 1; transform: translateY(0) scale(1.03); filter: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2783,3 +2783,19 @@ html[data-reduce-gpu="1"] .panel-sep { animation: none; }
 @keyframes bar-mirror-d { 0%,100% { transform: scaleY(.8); } 52% { transform: scaleY(.4); } 80% { transform: scaleY(.65); } }
 .bars.paused i { animation: none; transform: scaleY(.22); }
 @media (prefers-reduced-motion: reduce) { .bars i { animation: none; } }
+
+/* Controls dead-centre under progress in minimal Home: full column
+   width, and the volume slider floats out instead of pushing play
+   sideways when it expands on hover. */
+.home.minimal .controls { width: 100%; justify-content: center; }
+.home.minimal .volume-bar { position: relative; }
+.home.minimal .volume-bar .volume-slider { position: absolute; left: calc(100% + 6px); top: 50%; translate: 0 -50%; }
+/* Lyric line change: lines are keyed by timestamp in Home.tsx, so each
+   new current line remounts and this animation actually replays
+   (same DOM node before = animation never restarted). */
+.home.minimal-lyrics .lyrics .ly.cur { animation: lyric-line-in .55s var(--ease-spring); }
+.home.minimal-lyrics .lyrics .ly-prev { animation: lyric-prev-in .5s var(--ease); }
+.home.minimal-lyrics .lyrics .ly-next { animation: lyric-next-in .5s var(--ease); }
+@keyframes lyric-prev-in { from { opacity: .9; transform: translateY(10px) scale(1.01); } to { opacity: .5; transform: translateY(2px) scale(.985); } }
+@keyframes lyric-next-in { from { opacity: 0; transform: translateY(14px) scale(.96); filter: blur(1px); } to { opacity: .5; transform: translateY(2px) scale(.985); filter: blur(.6px); } }
+@media (prefers-reduced-motion: reduce) { .home.minimal-lyrics .lyrics .ly { animation: none; } }

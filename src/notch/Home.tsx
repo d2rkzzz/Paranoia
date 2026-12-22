@@ -31,11 +31,11 @@ function LyricsView({ ly, idx, onSeek, minimal }: { ly: Lyrics | undefined; idx:
   const next = idx < 0 ? ly.synced[0] : ly.synced[idx + 1];
   const line = (cls: string, l: { t: number; text: string } | undefined, fallback = "") =>
     l ? (
-      <button type="button" className={`ly ${cls} ellipsis ly-seek`} title={`Jump to ${fmtDur(l.t)}`} aria-label={`Jump to ${fmtDur(l.t)}: ${l.text || "instrumental"}`} onClick={() => onSeek(l.t)}>
+      <button key={`${cls}-${l.t}-${l.text}`} type="button" className={`ly ${cls} ellipsis ly-seek`} title={`Jump to ${fmtDur(l.t)}`} aria-label={`Jump to ${fmtDur(l.t)}: ${l.text || "instrumental"}`} onClick={() => onSeek(l.t)}>
         {l.text || "♪"}
       </button>
     ) : (
-      <div className={`ly ${cls} ellipsis`}>{fallback}</div>
+      <div key={`${cls}-empty`} className={`ly ${cls} ellipsis`}>{fallback}</div>
     );
   return (
     <div className="lyrics ly-synced">
