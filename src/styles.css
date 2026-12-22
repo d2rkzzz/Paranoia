@@ -2727,3 +2727,22 @@ html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics .ly { transition: none; a
 .island.minimal-home:not(.minimal-home-lyrics) .panel-body { padding: 4px 54px 8px; }
 .island.minimal-home-lyrics .panel-inner { height: 248px; }
 .island.minimal-home-lyrics .panel-body { padding: 4px 14px 8px; }
+
+/* Minimal Home header truly edge-to-edge, both states. The 552 rule
+   above lost on specificity: lyrics-off :not() rule (4 classes) kept
+   the 460 inner centred, and lyrics-on kept the 540 inner centred, so
+   nav/time stayed inset ~46px/6px. These selectors outrank both.
+   Nav starts x=8, temp ends x=544 in the 552 island. Positions only,
+   no element scaling. Lyrics-on height 248 -> 224 cuts the remaining
+   top/bottom empty space; media stays Y-centred via spacer rows. */
+.island.minimal-home:not(.minimal-home-lyrics) .panel-inner,
+.island.minimal-home.minimal-home-lyrics .panel-inner {
+  width: 552px; margin-left: 0;
+}
+.island.minimal-home.minimal-home-lyrics .panel-inner { height: 224px; }
+.island.minimal-home .panel-head { padding: 6px 8px 2px; }
+.island.minimal-home .panel-temp { margin-right: 0; }
+.island.minimal-home .panel-clock { margin-right: 2px; }
+/* Minimal lyric pill: clock left, current line centre, beatwaves right. */
+.pill-minimal .pill-lyric { flex: 1; min-width: 0; }
+.pill-minimal .pill-clock, .pill-minimal .pill-bars { flex: none; }

@@ -713,6 +713,12 @@ export function Notch() {
   if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
+  else if (s.minimal && !focusOn && showLyricPill) {
+    // Minimal lyric pill mirrors the normal one (470x40, current line),
+    // keeping the minimal clock on the left and beatwaves on the right.
+    pw = 470;
+    ph = 40;
+  }
   else if (s.minimal && !focusOn) {
     // Clock + beatwaves with a little breathing room on each side.
     pw = (s.use24h ? 54 : 86) + 41;
@@ -725,7 +731,7 @@ export function Notch() {
   // Minimal Home island hugs closer: 552 wide (was 600) so the centred
   // 460/540 inner layout loses the empty sides; element sizes unchanged.
   const openW = s.minimal ? (shownTab === "home" ? 552 : MIN_W) : OPEN_W;
-  const openH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 248 : 211) : MIN_H) : OPEN_H;
+  const openH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 224 : 211) : MIN_H) : OPEN_H;
   const w = open ? openW : pw;
   const h = open ? openH : ph;
   const scale = Math.min(s.notchScale, 150) / 100;
@@ -791,6 +797,9 @@ export function Notch() {
           ) : s.minimal && !focusOn ? (
             <span className="pill-minimal tnum">
               <span className={`pill-clock ${s.pillTitleGlow ? "pill-glow" : ""}`}>{fmtTime(now, s.use24h)}</span>
+              {showLyricPill && (
+                <span key={lyricLine} className="pill-lyric ellipsis ly-in">{lyricLine}</span>
+              )}
               {bt ? <BtRing battery={bt.battery} name={bt.name} /> : (
                 <span className={`bars pill-bars ${media.playing ? "" : "paused"}`} aria-hidden="true">
                   <i style={{ height: 6 }} /><i style={{ height: 10 }} /><i style={{ height: 7 }} /><i style={{ height: 12 }} />
