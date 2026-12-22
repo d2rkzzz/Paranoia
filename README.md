@@ -40,13 +40,20 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
 - **Synced lyrics.** Line-by-line lyrics from [LRCLIB](https://lrclib.net) with a glowing
   current line and skeleton bars while they load. Off by default, one button to toggle.
   While lyrics are on, the collapsed pill keeps showing the current line.
+- **Track details.** Home shows the album, artist, source app, length, elapsed and
+  time left for the current song, when Windows reports them.
 - **Widgets.** Pick 2 of 9 for Home: Weather, Next Prayer, World Clock, Moon, Focus,
   Battery, Countdown, This Week, Water.
+- **Minimalist mode.** Off until you turn it on in **Settings > Appearance**. Home
+  drops the widgets and track details, the panel shrinks, and the collapsed pill is
+  just the time and beatwaves. Lyrics open in a split: player on the left, lyrics on
+  the right, with skeleton bars while they load.
 - **To-do and calendar.** Month calendar with per-day to-dos, times and reminders.
   Google Calendar (secret iCal link) and iPhone/iCloud calendars (public link),
   read-only, no sign-in.
 - **Focus and water.** Pomodoro timer with an alarm when a session ends (music pauses,
-  then resumes), plus a simple water tracker. The alarm fills the screen by default;
+  then resumes), plus a water tracker with an optional drink reminder. Pick 30, 45,
+  60, 90 or 120 minutes in Tools and the pill flashes when it is time. It starts off. The alarm fills the screen by default;
   **Settings > Notch & widgets > Fullscreen alarm** switches it to a small window that
   still rings until you stop it. **Enter** or **Esc** stops the alarm, **S** snoozes it.
 - **Clipboard history.** Searchable and pinnable, text and images, **Ctrl+Alt+V**. Keeps
@@ -54,6 +61,8 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
   Copies that password managers
   mark as private are never recorded. **Settings > Clipboard & OCR > Keep clipboard
   history** stops recording new copies; what is saved stays until you clear it.
+  Unpinned history clears after a PC restart by default. Pinned items stay. Turn
+  that off in **Settings > Clipboard & OCR** if you want everything kept.
 - **Smart OCR.** **Ctrl+Alt+O**, drag a box over anything on screen, the text is read
   offline by Windows OCR and copied.
 - **Prayer times.** Worldwide via Aladhan, with the calculation method picked per
@@ -86,7 +95,8 @@ tray or Settings and it stays off.
 Classic sits attached to the top edge, Floating hovers below it, and Glass is a Liquid
 Glass pill with layered translucency, a specular edge and a tint sampled from your album
 art. You can also minimize the pill to a tiny square or circle that reopens on hover,
-and size the notch from 80% to 150%.
+and size the notch from 80% to 150%. **Settings > Appearance** also has an open
+size for the expanded panel and a motion choice: Fluid, Balanced or Battery saver.
 
 ## Ask and Translate
 
@@ -112,6 +122,25 @@ no key needed.
 - Shelf tiles lift when you press them, the panel clock rolls its digits,
   and Steam shortcut icons show on Shelf instead of a blank document.
 
+## Since 0.3.5
+
+These are on main and ship with the next release. The 0.3.5 download does not have
+them yet.
+
+- Minimalist mode, off by default. Smaller Home, split lyrics, time and beatwaves
+  in the collapsed pill.
+- Appearance page with shape, size, open size and motion in one place.
+- Track details on Home instead of the old widget pair when you want them.
+- Water reminder in Tools, off by default.
+- Clipboard history clears after a PC restart by default. Pinned items stay.
+- Update Later now leaves a banner in Settings with an X to dismiss that version.
+  Clicking the banner installs and restarts.
+- Settings sidebar uses plain icons, About fits one page, and Welcome has more
+  tips for settings worth turning on.
+- After updating, Paranoia turns on start with Windows, Windows notifications,
+  update checks, pill rotation and the spotlight border once. Turn any of them
+  off and they stay off. Minimalist is not in that list.
+
 ## Install
 
 1. Download `Paranoia_0.3.5_x64-setup.exe` from the
@@ -133,6 +162,13 @@ Prefer a package manager? Paranoia is on
 
 ```powershell
 choco install paranoia
+```
+
+Scoop works too, from Paranoia's own bucket:
+
+```powershell
+scoop bucket add paranoia https://github.com/d2rkzzz/Paranoia
+scoop install paranoia
 ```
 
 A winget package (`d2rkzzz.Paranoia`) is in review with Microsoft. Once it lands,
@@ -189,7 +225,8 @@ same page and keeps your old shortcut. Nothing is saved until Windows accepts th
 Settings has a macOS System Settings feel (sidebar, grouped cards, search) and everything
 applies live:
 
-- **Appearance:** color themes (preset gradients, a solid color, your own two-color
+- **Appearance:** shape (Notch, Island or Glass), size, open size, motion,
+  Minimalist mode, color themes (preset gradients, a solid color, your own two-color
   gradient, or *Surprise me*), 13 built-in fonts, and **+ Add font** for your own
   `.ttf`/`.otf`/`.woff` file. Widget squares can wear a warm-to-cool gradient.
 - **Media Player:** cover styles (default, rounded, rotating, bouncy, off, with speed and
