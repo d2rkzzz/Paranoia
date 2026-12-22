@@ -194,8 +194,19 @@ function Welcome({ go }: { go: (s: string) => void }) {
         <div>Double-click a day in Calendar to add a to-do with a time and reminder.</div>
         <div>The pill hides over full-screen games and videos. Right-click the tray icon for the rest.</div>
       </div>
+      <h2>Worth turning on</h2>
+      <div className="welcome-tips">
+        <div>Turn on <b>Synced lyrics</b> and <b>Keep lyrics in the pill</b> in Media Player to get the current line without opening anything.</div>
+        <div>Turn on <b>Dynamic background</b> in Appearance and the open panel takes its colours from the cover art.</div>
+        <div>Turn on the <b>Bluetooth devices</b> overlay in General and buds or a controller flash in the pill with their battery.</div>
+        <div>Turn on <b>Windows notifications in the notch</b> and new notifications show in the pill, then wait in Calendar.</div>
+        <div>Pick a city in Location &amp; prayer to get weather, prayer times and a heads-up before each prayer.</div>
+        <div>Turn on <b>Hide in full screen</b> so games and videos get the whole screen. It comes back on its own.</div>
+        <div>Reorder or hide pages in Sections. Put the page you open most first and the wheel lands there sooner.</div>
+        <div>On a weaker GPU, turn on <b>Reduce GPU usage</b>. The loops stop and the pill still does everything.</div>
+      </div>
       <div className="row" style={{ marginTop: 16 }}>
-        <button className="btn primary" onClick={() => setOnboarded(true)}>Got it</button>
+        <button className="btn primary" onClick={() => { setOnboarded(true); go("general"); }}>Got it</button>
         <span className="faint">Paranoia keeps running in the tray. Everything stays on this PC.</span>
       </div>
     </>
