@@ -2799,3 +2799,80 @@ html[data-reduce-gpu="1"] .panel-sep { animation: none; }
 @keyframes lyric-prev-in { from { opacity: .9; transform: translateY(10px) scale(1.01); } to { opacity: .5; transform: translateY(2px) scale(.985); } }
 @keyframes lyric-next-in { from { opacity: 0; transform: translateY(14px) scale(.96); filter: blur(1px); } to { opacity: .5; transform: translateY(2px) scale(.985); filter: blur(.6px); } }
 @media (prefers-reduced-motion: reduce) { .home.minimal-lyrics .lyrics .ly { animation: none; } }
+
+/* Minimalist bottom dot dock: replaces section tabs only in Minimalist.
+   Resting dots centered ~12px above bottom edge, no capsule. Hover
+   expands island bottom +24px (Notch.tsx openH) and morphs dots into
+   an icon capsule; controls above never move. No glow, no overshoot. */
+.panel-pages { height: 100%; position: relative; }
+.panel-pages.minimal-slide { overflow-x: clip; }
+.panel-pages .panel-page { height: 100%; }
+.panel-pages .page-out {
+  position: absolute; inset: 0; pointer-events: none;
+  animation: minimal-page-out .22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.panel-pages .page-in { animation: minimal-page-in .22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes minimal-page-out { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-20px); } }
+@keyframes minimal-page-in { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+.island.minimal.open.dock-anim { transition: width .45s var(--ease), height .18s cubic-bezier(0.22, 1, 0.36, 1), border-radius .45s var(--ease), top .45s var(--ease), box-shadow .45s var(--ease), opacity .45s var(--ease), transform .45s var(--ease); }
+.island.minimal.open.dock-anim.dock-open { transition-duration: .45s, .15s, .45s, .45s, .45s, .45s, .45s; }
+.minimal-dock {
+  position: absolute; left: 50%; bottom: 0; z-index: 5;
+  width: 96px; height: 26px; transform: translateX(-50%);
+  border-radius: 999px; background: rgba(255, 255, 255, 0);
+  box-shadow: none; cursor: pointer;
+  transition: width .18s cubic-bezier(0.22, 1, 0.36, 1), height .18s cubic-bezier(0.22, 1, 0.36, 1),
+    bottom .18s cubic-bezier(0.22, 1, 0.36, 1), background-color .12s ease-out;
+}
+.minimal-dock.open {
+  width: 304px; height: 30px; bottom: 6px; cursor: default;
+  background: rgba(255, 255, 255, 0.10);
+  transition: width .15s cubic-bezier(0.22, 1, 0.36, 1), height .15s cubic-bezier(0.22, 1, 0.36, 1),
+    bottom .15s cubic-bezier(0.22, 1, 0.36, 1), background-color .1s ease-out;
+}
+.minimal-dock.open:hover { background: rgba(255, 255, 255, 0.16); }
+.dock-dots {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px;
+  opacity: 1; transition: opacity .1s ease-out .08s;
+}
+.dock-dots i {
+  width: 5px; height: 5px; border-radius: 999px; flex: none;
+  background: rgba(255, 255, 255, 0.38); box-shadow: none;
+  transition: width .15s cubic-bezier(0.22, 1, 0.36, 1), background-color .15s ease-out;
+}
+.dock-dots i.on { width: 15px; background: #ffffff; }
+.dock-dots em { width: 1px; height: 12px; flex: none; background: rgba(255, 255, 255, 0.20); }
+.minimal-dock.open .dock-dots { opacity: 0; transition: opacity .08s ease-out 0s; }
+.dock-icons {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 18px; opacity: 0; pointer-events: none;
+  transform: translateY(5px) scale(.92);
+  transition: opacity .12s ease-out, transform .12s ease-out;
+}
+.minimal-dock.open .dock-icons {
+  opacity: 1; pointer-events: auto; transform: none;
+  transition: opacity .12s ease-out .03s, transform .12s ease-out .03s;
+}
+.dock-btn {
+  position: relative; width: 30px; height: 30px; flex: none;
+  display: grid; place-items: center; border-radius: 999px;
+  color: rgba(255, 255, 255, 0.50); box-shadow: none; cursor: pointer;
+  transform: scale(.65);
+  transition: color .1s ease-out, transform .12s ease-out .03s;
+}
+.minimal-dock.open .dock-btn { transform: scale(1); }
+.dock-btn:hover { color: rgba(255, 255, 255, 0.95); }
+.dock-btn.on { color: var(--dock-accent); }
+.dock-btn:active { transform: scale(.92); }
+.dock-div { width: 1px; height: 13px; flex: none; background: rgba(255, 255, 255, 0.20); }
+.dock-badge {
+  position: absolute; top: 2px; right: 1px; min-width: 13px; height: 13px;
+  padding: 0 3px; border-radius: 999px; display: grid; place-items: center;
+  background: #f45d66; color: #fff; font-size: 8px; font-weight: 700; line-height: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .minimal-dock, .minimal-dock.open, .dock-dots, .dock-icons, .dock-btn,
+  .panel-pages .page-in, .panel-pages .page-out { transition: none; animation: none; }
+}
+html[data-reduce-gpu="1"] .panel-pages .page-in,
+html[data-reduce-gpu="1"] .panel-pages .page-out { animation: none; }
