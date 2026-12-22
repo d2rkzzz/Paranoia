@@ -277,7 +277,7 @@ function General() {
         <Toggle on={s.minimized} onChange={(v) => patch({ minimized: v })} />
       </Opt>
       <Opt title="Reduce GPU usage" desc="Stops the looping animations (beatwaves, spinning cover, title effects) and simplifies the Glass sheen. Turn this on if Task Manager shows the WebView2 GPU process eating CPU.">
-        <Toggle on={s.reduceGpu} onChange={(v) => patch({ reduceGpu: v })} />
+        <Toggle on={s.motion === "battery"} onChange={(v) => patch({ motion: v ? "battery" : "fluid", reduceGpu: v })} />
       </Opt>
       <Opt title="Windows notifications in the notch" desc="New Windows notifications flash in the pill and land in the Calendar list. Windows may ask for access the first time; titles never leave your PC.">
         <Toggle on={s.winNotifications} onChange={(v) => { patch({ winNotifications: v }); setWinNoteDenied(false); if (v) void invoke<string>("win_notifications_status", { request: true }).then((st) => setWinNoteDenied(st === "denied")).catch(() => setWinNoteDenied(true)); }} />
@@ -347,26 +347,6 @@ function Widgets() {
   return (
     <>
       <h1>Notch & widgets</h1>
-      <h2>Style</h2>
-      <div className="styles">
-        {(["classic", "floating", "glass"] as const).map((st) => (
-          <button key={st} className={`style-opt ${s.notchStyle === st ? "on" : ""}`} aria-pressed={s.notchStyle === st} onClick={() => patch({ notchStyle: st })}>
-            <div
-              className="style-prev"
-              style={
-                st === "classic"
-                  ? { top: 0, borderRadius: "0 0 10px 10px" }
-                  : st === "floating"
-                    ? { top: 10, borderRadius: 12 }
-                    : { top: 10, borderRadius: 12, background: "rgba(60,56,80,.6)", border: "1px solid rgba(255,255,255,.2)" }
-              }
-            />
-            <div style={{ textTransform: "capitalize", fontWeight: 500 }}>{st}</div>
-          </button>
-        ))}
-      </div>
-
-      <Slider title="Notch size" desc="Scales the pill and panel. Switch pages with the mouse wheel or Left/Right arrows while the panel is open." value={s.notchScale} min={80} max={150} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
       <Opt
         title="Monitor"
         desc={
@@ -751,7 +731,23 @@ function Appearance() {
   return (
     <>
       <h1>Appearance</h1>
-      <p className="lead">Accent colours and font for the notch and settings. Changes apply live.</p>
+      <p className="lead">Shape, size and motion first. Colours and font below. Changes apply live.</p>
+      <Opt title="Shape" desc="Notch hangs from the top edge. Island floats below it. Glass floats with a translucent rim.">
+        <div className="segmented" style={{ width: 230 }}>
+          {([["classic", "Notch"], ["floating", "Island"], ["glass", "Glass"]] as const).map(([id, name]) => (
+            <button key={id} className={`wopt ${s.notchStyle === id ? "on" : ""}`} aria-pressed={s.notchStyle === id} onClick={() => patch({ notchStyle: id })}><span>{name}</span></button>
+          ))}
+        </div>
+      </Opt>
+      <Slider title="Size" desc="The pill, its card and text scale together." value={s.notchScale} min={80} max={150} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
+      <Slider title="Open size" desc="How big Paranoia grows when it opens. The resting pill stays the size above." value={s.openScale} min={70} max={130} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ openScale: v })} />
+      <Opt title="Motion" desc="Fluid keeps every loop. Balanced slows the loops and drops the cursor spotlight. Battery saver stops loops, like Reduce GPU.">
+        <div className="segmented" style={{ width: 260 }}>
+          {([["fluid", "Fluid"], ["balanced", "Balanced"], ["battery", "Battery saver"]] as const).map(([id, name]) => (
+            <button key={id} className={`wopt ${s.motion === id ? "on" : ""}`} aria-pressed={s.motion === id} onClick={() => patch({ motion: id, reduceGpu: id === "battery" })}><span>{name}</span></button>
+          ))}
+        </div>
+      </Opt>
       <Opt title="Dynamic background" desc="While media plays, the panel background uses its cover art. Off, or Reduce GPU, removes it completely.">
         <Toggle on={s.dynamicBg} onChange={(v) => patch({ dynamicBg: v })} />
       </Opt>

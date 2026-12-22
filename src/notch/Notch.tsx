@@ -717,13 +717,15 @@ export function Notch() {
   else if (focusOn) (pw = 220), (ph = 34);
   const w = open ? OPEN_W : pw;
   const h = open ? OPEN_H : ph;
-  const scale = Math.min(s.notchScale, 150) / 100; // window grows with scale past 105% so 680*1.5=1020 never clips
+  const scale = Math.min(s.notchScale, 150) / 100;
+  const openScale = Math.min(1.5, scale * (s.openScale / 100));
+  const winScale = Math.max(scale, openScale);
   useEffect(() => {
     invoke("notch_set_rects", {
-      pill: { x: (winW(scale) - pw * scale) / 2, y: top, w: pw * scale, h: ph * scale },
-      panel: { x: (winW(scale) - OPEN_W * scale) / 2, y: top, w: OPEN_W * scale, h: OPEN_H * scale },
+      pill: { x: (winW(winScale) - pw * scale) / 2, y: top, w: pw * scale, h: ph * scale },
+      panel: { x: (winW(winScale) - OPEN_W * openScale) / 2, y: top, w: OPEN_W * openScale, h: OPEN_H * openScale },
     });
-  }, [pw, ph, top, scale]);
+  }, [pw, ph, top, scale, openScale, winScale]);
 
   useEffect(() => {
     invoke("notch_set_hide_fullscreen", { value: s.hideFullscreen });
@@ -751,11 +753,11 @@ export function Notch() {
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
         className={`island s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
-        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
-        onPointerMove={(e) => { if (s.spotlight && !s.reduceGpu) onSpotMove(e); }}
+        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
+        onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
       >
-        {s.spotlight && !s.reduceGpu && <span className="spot-wash" aria-hidden="true" />}
-        {s.spotlight && !s.reduceGpu && <span className="spot-ring" aria-hidden="true" />}
+        {s.spotlight && s.motion === "fluid" && <span className="spot-wash" aria-hidden="true" />}
+        {s.spotlight && s.motion === "fluid" && <span className="spot-ring" aria-hidden="true" />}
         <div className="pill" aria-hidden={open} inert={open}>
           <div className="pill-row">
           {mini ? (

@@ -2373,3 +2373,15 @@ html[data-reduce-gpu="1"] .shelf-tile:active { transform: none; box-shadow: none
 .content .list .item.about-row { min-height: 28px; padding: 4px 12px; font-size: 12.5px; }
 .content .list .item.about-news { min-height: 0; padding: 6px 12px; font-size: 11.5px; line-height: 1.4; }
 .about-privacy { margin: 0 2px; font-size: 11.5px; line-height: 1.45; color: var(--set-dim); }
+
+/* Classic notch: shallower bottom curve, content optically up. */
+.island.s-classic:not(.open) { border-radius: 0 0 12px 12px; }
+.island.s-classic.mini { border-radius: 0 0 10px 10px; }
+.island.s-classic:not(.open) .pill { padding-bottom: 4px; }
+/* Balanced motion: loops run slower, morph a touch quicker. */
+html[data-motion="balanced"] .bars i { animation-duration: 1.6s; }
+html[data-motion="balanced"] .cover-spin.playing { animation-duration: calc(var(--spin-seconds, 14s) * 1.6); }
+html[data-motion="balanced"] .island { transition-duration: 0.3s, 0.3s, 0.25s, 0.25s, 0.25s, 0.18s, 0.2s; }
+@media (prefers-reduced-motion: reduce) { html[data-motion="balanced"] .bars i { animation: none; } }
+
+.island.s-classic:not(.open) .pill-row { transform: translateY(-2px); }

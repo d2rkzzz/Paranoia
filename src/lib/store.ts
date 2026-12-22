@@ -264,6 +264,8 @@ export type Settings = {
   clipboardHistory: boolean;
   autoUpdateCheck: boolean;
   notchScale: number;
+  openScale: number;
+  motion: "fluid" | "balanced" | "battery";
   shortcuts: Record<string, string>;
   ocrLang: string;
   use24h: boolean;
@@ -330,6 +332,8 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardHistory: true,
   autoUpdateCheck: true,
   notchScale: 100,
+  openScale: 100,
+  motion: "fluid",
   shortcuts: { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T" },
   ocrLang: "auto",
   use24h: true,
@@ -492,11 +496,13 @@ export function sanitizeSettings(raw: unknown): Settings {
       .slice(0, 6),
     widgetGradients: bool(s.widgetGradients, d.widgetGradients),
     spotlight: bool(s.spotlight, d.spotlight),
-    reduceGpu: bool(s.reduceGpu, d.reduceGpu),
+    reduceGpu: oneOf(s.motion, ["fluid", "balanced", "battery"] as const, bool(s.reduceGpu, false) ? "battery" : "fluid") === "battery",
     winNotifications: bool(s.winNotifications, d.winNotifications),
     clipboardHistory: bool(s.clipboardHistory, d.clipboardHistory),
     autoUpdateCheck: bool(s.autoUpdateCheck, d.autoUpdateCheck),
     notchScale: clampNum(s.notchScale, 80, 150, 100),
+    openScale: clampNum(s.openScale, 70, 130, 100),
+    motion: oneOf(s.motion, ["fluid", "balanced", "battery"] as const, bool(s.reduceGpu, false) ? "battery" : "fluid"),
     shortcuts,
     ocrLang: str(s.ocrLang) || d.ocrLang,
     use24h: bool(s.use24h, d.use24h),
@@ -507,7 +513,7 @@ export function sanitizeSettings(raw: unknown): Settings {
 export function useSettings(): [Settings, (patch: Partial<Settings>) => void, boolean] {
   const [s, , ready] = useKv<Partial<Settings>>("settings", {});
   const merged = sanitizeSettings(s);
-  useEffect(() => { applyAppearance(merged); }, [JSON.stringify(merged.theme), merged.font, merged.widgetGradients, merged.spotlight, merged.reduceGpu, merged.dynamicBg, JSON.stringify(merged.customFonts.map((f) => f.id))]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { applyAppearance(merged); }, [JSON.stringify(merged.theme), merged.font, merged.widgetGradients, merged.spotlight, merged.reduceGpu, merged.motion, merged.dynamicBg, JSON.stringify(merged.customFonts.map((f) => f.id))]); // eslint-disable-line react-hooks/exhaustive-deps
   const patch = useCallback((p: Partial<Settings>) => {
     void kvPatch("settings", p as Record<string, unknown>).catch(() => window.dispatchEvent(new CustomEvent("paranoia-overlay", { detail: { kind: "note", value: 0, on: true, label: "Settings could not be saved", icon: "bell" } })));
   }, []);
@@ -596,7 +602,8 @@ export function applyAppearance(s: Settings) {
   root.dataset.spotlight = s.spotlight ? "1" : "0";
   delete root.dataset.colorMode;
   root.dataset.dynamicBg = s.dynamicBg ? "1" : "0";
-  root.dataset.reduceGpu = s.reduceGpu ? "1" : "0";
+  root.dataset.reduceGpu = s.motion === "battery" ? "1" : "0";
+  root.dataset.motion = s.motion;
   const custom = s.customFonts.find((x) => `custom:${x.id}` === s.font);
   if (custom) {
     // Fallback stack first paint, custom family swaps in once registered.
