@@ -148,10 +148,11 @@ export function fmtDur(sec: number) {
 export function fmtTime(d: Date, use24h: boolean, tz?: string, offMin?: number) {
   // Fixed offset (prayer times): format in that offset, not via the IANA
   // name — ICU tz data can disagree with the place's real clock.
-  if (offMin !== undefined) {
-    return new Date(d.getTime() + offMin * 60000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: "UTC" });
-  }
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: tz });
+  const raw = offMin !== undefined
+    ? new Date(d.getTime() + offMin * 60000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: "UTC" })
+    : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: tz });
+  // Always "03:18 AM": one space, uppercase, whatever the locale gives.
+  return raw.replace(/\s*(am|pm)$/i, (_, ap: string) => ` ${ap.toUpperCase()}`);
 }
 
 /** "HH:MM" (stored 24h) shown in the user's clock format. */

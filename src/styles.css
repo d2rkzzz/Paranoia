@@ -2402,8 +2402,12 @@ html[data-motion="balanced"] .island { transition-duration: 0.3s, 0.3s, 0.25s, 0
 html[data-minimal="1"] .ambient-bg, html[data-minimal="1"] .eq, html[data-minimal="1"] .spot-wash, html[data-minimal="1"] .spot-ring { display: none; }
 html[data-minimal="1"] .widget, html[data-minimal="1"] .card { box-shadow: none; }
 
-/* Settings: no top horizontal line, vertical divider stays. */
-.set-titlebar { border-bottom: 0; }
+/* Settings: no top horizontal line. The vertical divider runs the full
+   height, titlebar row included: a 1px stripe at the 232px split. */
+.set-titlebar {
+  border-bottom: 0;
+  background: linear-gradient(90deg, #2a2a2c 0 231px, rgba(255, 255, 255, 0.09) 231px 232px, #1e1e1e 232px);
+}
 
 /* About expanded a bit, still one page. */
 .about-page .about-hero { gap: 8px 18px; }
@@ -2474,3 +2478,45 @@ html[data-motion="balanced"] .eq i, html[data-motion="balanced"] .thinking i, ht
 .island.minimal .shelf-tile img, .island.minimal .shelf-tile .ext { width: 36px; height: 36px; }
 .about-page .about-icon-wrap img { width: 96px; }
 .content .list .item.about-row { min-height: 30px; }
+
+
+/* Minimal pill: time + temperature only, centred as one quiet group. */
+.pill-minimal { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
+.pill-temp { font-size: 12px; font-weight: 600; color: var(--dim); }
+.panel-temp { font-size: 12px; font-weight: 600; color: var(--dim); margin-right: 6px; }
+
+/* Lyrics switch in minimalist: the split slides in, skeleton lines up
+   with the left-aligned final lines so nothing jumps sideways. */
+.home.minimal-lyrics .lyrics { animation: lyric-split-in .38s var(--ease); }
+.home.minimal-lyrics .ly-skel-row { justify-content: flex-start; }
+.ly-skel-row span { animation: ly-shimmer 1.4s linear infinite, settings-in .3s var(--ease); }
+.home.minimal .music > *:not(.lyrics) { transition: margin-right .38s var(--ease); }
+
+/* Water: fill rises per glass, goal bar glides, done state stays quiet. */
+.glass::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(180deg, #7fb8ff, #4d7dff); transition: height .38s var(--ease); }
+.glass.full::after { height: 75%; }
+.water-bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.water-bar > span { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #7fb8ff, #4d7dff); transform-origin: left; transition: transform .45s var(--ease); }
+.water-done { color: var(--ok); }
+.water-remind-row .btn { height: 26px; }
+.water-remind-select {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding: 0 24px 0 9px;
+  background-color: rgba(255,255,255,.08);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23a4a2b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 7px center;
+}
+.water-remind-select:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent); outline-offset: 2px; }
+
+/* Audit: native selects outside Settings get the same chevron + focus. */
+.ask-card select.field {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23a4a2b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 8px center;
+  transition: border-color .18s var(--ease), box-shadow .18s var(--ease), background-color .18s var(--ease);
+}
+.ask-card select.field:focus-visible { outline: none; border-color: color-mix(in srgb, var(--accent) 65%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .glass::after, .water-bar > span, .home.minimal .music > *:not(.lyrics) { transition: none; }
+  .ly-skel-row span { animation: none; }
+}
+html[data-reduce-gpu="1"] .glass::after, html[data-reduce-gpu="1"] .water-bar > span { transition: none; }

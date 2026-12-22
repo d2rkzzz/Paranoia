@@ -278,7 +278,7 @@ type IdleData = { weather: Weather | null; weatherAt: number; prayer: { name: st
  *  and the item is selected (world.ts caches both). */
 function useIdleData(s: Settings, active: boolean): IdleData {
   const [data, setData] = useState<IdleData>({ weather: null, weatherAt: 0, prayer: null });
-  const wantWeather = active && s.idleRotation.items.includes("weather");
+  const wantWeather = active && (s.idleRotation.items.includes("weather") || s.minimal);
   const wantPrayer = active && s.idleRotation.items.includes("prayer");
   const placeKey = `${s.useMyLocation}:${s.place?.lat ?? ""},${s.place?.lon ?? ""}`;
   const idleKey = `${placeKey}:${s.tempUnit}:${s.prayerMethod}:${s.prayerSchool}`;
@@ -648,7 +648,7 @@ export function Notch() {
   // Media, overlays and mini always win; a running focus session wins too
   // unless Focus is one of the rotating items.
   const rot = s.idleRotation;
-  const idleData = useIdleData(s, rot.enabled);
+  const idleData = useIdleData(s, rot.enabled || s.minimal);
   const focusOnEarly = focus.mode !== "idle";
   const worldTz = rot.worldTz && s.clocks.includes(rot.worldTz) ? rot.worldTz : s.clocks[0];
   const available: IdleItemId[] = rot.items.filter((id) => {
@@ -713,6 +713,7 @@ export function Notch() {
   if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
+  else if (s.minimal && !focusOn) (pw = idleData.weather ? 148 : 112), (ph = 32);
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
@@ -781,6 +782,11 @@ export function Notch() {
             )
           ) : ov ? (
             <OverlayView ov={ov} onDismiss={dismissOv} onHold={holdOv} />
+          ) : s.minimal && !focusOn ? (
+            <span className="pill-minimal tnum">
+              <span className={`pill-clock ${s.pillTitleGlow ? "pill-glow" : ""}`}>{fmtTime(now, s.use24h)}</span>
+              {idleData.weather && <span key={Math.round(idleData.weather.temp)} className="pill-temp w-val">{Math.round(idleData.weather.temp)}{idleData.weather.unit}</span>}
+            </span>
           ) : media.has ? (
             <>
               {s.coverStyle !== "off" && (cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <div className="pill-cover" />)}
@@ -927,9 +933,11 @@ export function Notch() {
               ))}
             </div>
             <div className="grow" />
-            <button className="icon-btn" aria-label="Ask Paranoia" title="Ask Paranoia" onClick={() => invoke("ask_open", { mode: "ask" })}>
-              <Icon name="spark" size={16} />
-            </button>
+            {!s.minimal && (
+              <button className="icon-btn" aria-label="Ask Paranoia" title="Ask Paranoia" onClick={() => invoke("ask_open", { mode: "ask" })}>
+                <Icon name="spark" size={16} />
+              </button>
+            )}
             <button
               className={`icon-btn ${s.minimized ? "on" : ""}`}
               aria-label={s.minimized ? "Un-minimize: back to the normal pill" : "Minimize to a tiny square/circle (hover it to reopen)"} title={s.minimized ? "Un-minimize: back to the normal pill" : "Minimize to a tiny square/circle (hover it to reopen)"}
@@ -937,10 +945,15 @@ export function Notch() {
             >
               <Icon name={s.minimized ? "expand" : "minus"} size={16} />
             </button>
-            <button className="icon-btn" aria-label="Settings" title="Settings" onClick={() => invoke("show_settings", {})}>
-              <Icon name="gear" size={16} />
-            </button>
+            {!s.minimal && (
+              <button className="icon-btn" aria-label="Settings" title="Settings" onClick={() => invoke("show_settings", {})}>
+                <Icon name="gear" size={16} />
+              </button>
+            )}
             <span className="panel-clock tnum"><OdoTime text={fmtTime(now, s.use24h)} /></span>
+            {s.minimal && idleData.weather && (
+              <span key={Math.round(idleData.weather.temp)} className="panel-temp tnum w-val">{Math.round(idleData.weather.temp)}{idleData.weather.unit}</span>
+            )}
           </div>
           <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
             <PanelPage tab={shownTab} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} shelfPage={shelfPage} setShelfPage={setShelfPage} />

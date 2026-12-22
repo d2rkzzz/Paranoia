@@ -8,7 +8,7 @@ import { Widget, WIDGETS } from "../widgets/Widgets";
 
 function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; onSeek: (timeSec: number) => void }) {
   if (ly === undefined) return (
-    <div className="lyrics ly-skel" aria-hidden="true">
+    <div className="lyrics ly-skel" role="status" aria-busy="true" aria-label="Loading lyrics">
       <div className="ly-skel-row"><span style={{ width: "52%" }} /></div>
       <div className="ly-skel-row cur"><span style={{ width: "76%" }} /></div>
       <div className="ly-skel-row"><span style={{ width: "61%" }} /></div>
@@ -293,7 +293,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
       <div className="music" style={musicStyle}>
         {media.has ? (
           <>
-            {media.sessions.length > 1 && (
+            {!s.minimal && media.sessions.length > 1 && (
               <div className="session-chips" role="group" aria-label="Music apps">
                 {media.sessions.map((x) => (
                   <button
@@ -326,14 +326,14 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                   <div key={media.title} className={`${titleCls} title-swap`} title={media.title} data-text={media.title}>{media.title}</div>
                 )}
                 {s.showArtist && <div className="m-artist ellipsis">{media.artist || "Unknown artist"}</div>}
-                {(s.showSourceApp || (s.showAlbum && media.album)) && (
+                {((s.showSourceApp && !s.minimal) || (s.showAlbum && media.album)) && (
                   <div className="m-app">
-                    {s.showSourceApp && media.app && <span className="chip">{media.app}</span>}
+                    {s.showSourceApp && !s.minimal && media.app && <span className="chip">{media.app}</span>}
                     {s.showAlbum && media.album && <span className="ellipsis">{media.album}</span>}
                   </div>
                 )}
               </div>
-              <AudioToggles />
+              {!s.minimal && <AudioToggles />}
             </div>
             {media.duration > 0 && (
               <div className="progress tnum">
@@ -415,7 +415,6 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
             ) : s.minimal ? (
               <div className="minimal-actions">
                 <button className="btn sm" onClick={() => patch({ lyrics: true })}><Icon name="lyrics" size={14} /> Turn lyrics on</button>
-                <button className="btn sm primary" onClick={() => invoke("ask_open", { mode: "ask", prefill: `Tell me about "${media.title}"${media.artist ? ` by ${media.artist}` : ""}` })}><Icon name="spark" size={14} /> Ask about this song</button>
               </div>
             ) : (
               <div className="ambient">

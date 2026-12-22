@@ -67,16 +67,20 @@ export function Tools() {
 
       <div className="card col tool-card">
         <div className="label">Water</div>
-        <div style={{ textAlign: "center" }}>
-          <span key={water} style={{ fontSize: 30, fontWeight: 600 }} className="tnum w-val">{water}</span>
+        <div style={{ textAlign: "center" }} aria-live="polite">
+          <span key={water} style={{ fontSize: 30, fontWeight: 600 }} className={`tnum w-val ${water >= s.waterGoal ? "water-done" : ""}`}>{water}</span>
           <span className="muted"> / {s.waterGoal} glasses</span>
         </div>
-        <div className="glasses">
+        <div className="glasses" aria-hidden="true">
           {Array.from({ length: Math.max(s.waterGoal, water) }, (_, i) => (
-            <div key={i} className={`glass ${i < water ? "full" : ""}`} />
+            <div key={i} className={`glass ${i < water ? "full" : ""}`} style={{ transitionDelay: `${Math.min(i, 11) * 25}ms` }} />
           ))}
         </div>
-        <div className="faint" style={{ textAlign: "center", fontSize: 12 }}>
+        <div className="water-bar" role="progressbar" aria-label="Water goal" aria-valuemin={0} aria-valuemax={s.waterGoal} aria-valuenow={Math.min(water, s.waterGoal)}>
+          <span style={{ transform: `scaleX(${Math.min(1, s.waterGoal > 0 ? water / s.waterGoal : 0)})` }} />
+        </div>
+        <div className="faint" style={{ textAlign: "center", fontSize: 12 }} aria-live="polite">
+          {water >= s.waterGoal ? "Goal reached · " : ""}
           <span key={water} className="w-val">{water * s.waterGlassMl}</span> ml of {s.waterGoal * s.waterGlassMl} ml
         </div>
         <div className="row water-remind-row" style={{ justifyContent: "center" }}>
@@ -88,7 +92,7 @@ export function Tools() {
           </select>
         </div>
         <div className="row" style={{ justifyContent: "center", marginTop: "auto" }}>
-          <button className="btn sm" onClick={() => addWater(-1)} aria-label="Remove a glass">−</button>
+          <button className="btn sm" onClick={() => addWater(-1)} disabled={water <= 0} aria-label="Remove a glass" title="Remove a glass">−</button>
           <button className="btn sm primary" onClick={() => addWater(1)}><Icon name="drop" size={12} /> Add glass</button>
         </div>
       </div>
