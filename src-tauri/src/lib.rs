@@ -733,7 +733,7 @@ pub fn run() {
                 let kv = app.state::<kv::Kv>();
                 if kv.get("defaultsV2").is_none() {
                     let mut settings = kv.get("settings").and_then(|v| v.as_object().cloned()).unwrap_or_default();
-                    for k in ["winNotifications", "autoUpdateCheck", "spotlight", "minimal"] {
+                    for k in ["winNotifications", "autoUpdateCheck", "spotlight"] {
                         settings.insert(k.into(), serde_json::Value::Bool(true));
                     }
                     let mut idle = settings.get("idleRotation").and_then(|v| v.as_object().cloned()).unwrap_or_default();
@@ -746,6 +746,21 @@ pub fn run() {
                         let _ = kv.set("defaultsV2", serde_json::Value::Bool(true));
                         let _ = kv.set("autostartInitialized", serde_json::Value::Bool(true));
                     }
+                }
+            }
+
+            // Minimalist is opt-in only: an earlier defaults pass forced
+            // it on, so turn it back off once for those installs. The
+            // user can enable it themselves in Settings > Appearance.
+            {
+                let kv = app.state::<kv::Kv>();
+                if kv.get("defaultsV3").is_none() {
+                    if kv.get("defaultsV2").is_some() {
+                        let mut settings = kv.get("settings").and_then(|v| v.as_object().cloned()).unwrap_or_default();
+                        settings.insert("minimal".into(), serde_json::Value::Bool(false));
+                        kv.set_and_emit(&handle, "settings", serde_json::Value::Object(settings));
+                    }
+                    let _ = kv.set("defaultsV3", serde_json::Value::Bool(true));
                 }
             }
 

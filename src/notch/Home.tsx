@@ -6,12 +6,12 @@ import { useLyrics, type Lyrics } from "../lib/lyrics";
 import { useSettings, type WidgetId } from "../lib/store";
 import { Widget, WIDGETS } from "../widgets/Widgets";
 
-function LyricsView({ ly, idx, onSeek }: { ly: Lyrics | undefined; idx: number; onSeek: (timeSec: number) => void }) {
+function LyricsView({ ly, idx, onSeek, minimal }: { ly: Lyrics | undefined; idx: number; onSeek: (timeSec: number) => void; minimal?: boolean }) {
   if (ly === undefined) return (
     <div className="lyrics ly-skel" role="status" aria-busy="true" aria-label="Loading lyrics">
-      <div className="ly-skel-row"><span style={{ width: "52%" }} /></div>
-      <div className="ly-skel-row cur"><span style={{ width: "76%" }} /></div>
-      <div className="ly-skel-row"><span style={{ width: "61%" }} /></div>
+      {(minimal ? [44, 68, 82, 57, 71] : [52, 76, 61]).map((w, i) => (
+        <div key={i} className={`ly-skel-row${i === (minimal ? 2 : 1) ? " cur" : ""}`}><span style={{ width: `${w}%` }} /></div>
+      ))}
     </div>
   );
   if (ly === null) return <div className="lyrics ly-state"><div className="ly">No lyrics found on LRCLIB</div></div>;
@@ -411,7 +411,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
               <VolumeBar />
             </div>
             {s.lyrics ? (
-              <LyricsView ly={ly} idx={idx} onSeek={seekTo} />
+              <LyricsView ly={ly} idx={idx} onSeek={seekTo} minimal={s.minimal} />
             ) : s.minimal ? (
               <div className="minimal-actions">
                 <button className="btn sm" onClick={() => patch({ lyrics: true })}><Icon name="lyrics" size={14} /> Turn lyrics on</button>

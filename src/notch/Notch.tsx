@@ -41,7 +41,7 @@ function OdoTime({ text }: { text: string }) {
   return (
     <span className="odo" aria-label={text}>
       {[...text].map((ch, i) => (
-        <span key={`${i}-${ch}`} className={/\d/.test(ch) ? "odo-digit" : undefined} aria-hidden="true">{ch}</span>
+        <span key={`${i}-${ch}`} className={/\d/.test(ch) ? "odo-digit" : undefined} aria-hidden="true">{ch === " " ? "\u00A0" : ch}</span>
       ))}
     </span>
   );
@@ -713,13 +713,18 @@ export function Notch() {
   if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
-  else if (s.minimal && !focusOn) (pw = idleData.weather ? 148 : 112), (ph = 32);
+  else if (s.minimal && !focusOn) {
+    // Hug the text: clock + temp measured, no dead side gap.
+    const temp = idleData.weather ? `${Math.round(idleData.weather.temp)}${idleData.weather.unit}` : "";
+    pw = (s.use24h ? 54 : 86) + (temp ? temp.length * 7 + 14 : 0);
+    ph = 28;
+  }
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
   else if (focusOn) (pw = 220), (ph = 34);
   const openW = s.minimal ? MIN_W : OPEN_W;
-  const openH = s.minimal ? MIN_H : OPEN_H;
+  const openH = s.minimal ? (shownTab === "home" ? 296 : MIN_H) : OPEN_H;
   const w = open ? openW : pw;
   const h = open ? openH : ph;
   const scale = Math.min(s.notchScale, 150) / 100;
@@ -757,7 +762,7 @@ export function Notch() {
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
-        className={`island ${s.minimal ? "minimal" : ""} s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
+        className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
       >

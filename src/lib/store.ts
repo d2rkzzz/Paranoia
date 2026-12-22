@@ -341,7 +341,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notchScale: 100,
   openScale: 100,
   motion: "fluid",
-  minimal: true,
+  minimal: false,
   shortcuts: { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T" },
   ocrLang: "auto",
   use24h: true,

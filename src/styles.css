@@ -2520,3 +2520,22 @@ html[data-motion="balanced"] .eq i, html[data-motion="balanced"] .thinking i, ht
   .ly-skel-row span { animation: none; }
 }
 html[data-reduce-gpu="1"] .glass::after, html[data-reduce-gpu="1"] .water-bar > span { transition: none; }
+
+/* Minimal pill: time + temp one colour, one size, centred on the pill.
+   Classic optical lift is for cover/bars; time-only sits dead centre. */
+.pill-temp, .panel-temp { color: var(--text); font-size: 13px; font-weight: 700; }
+.panel-temp { font-weight: 600; }
+.pill-minimal { gap: 7px; }
+.island.minimal.s-classic:not(.open) .pill { padding-bottom: 0; }
+.island.minimal.s-classic:not(.open) .pill-row { transform: none; }
+/* Minimal Home panel hugs its content; other sections keep 388. */
+.island.minimal-home .panel-inner { height: 296px; }
+/* Lyrics skeleton in minimalist: taller, brighter bars, left split. */
+.home.minimal-lyrics .ly-skel { justify-content: center; gap: 10px; min-height: 150px; }
+.home.minimal-lyrics .ly-skel-row { height: 18px; }
+.home.minimal-lyrics .ly-skel-row span { height: 12px; border-radius: 6px; background-image: linear-gradient(90deg, rgba(255,255,255,0.14) 25%, rgba(255,255,255,0.34) 50%, rgba(255,255,255,0.14) 75%); }
+.home.minimal-lyrics .ly-skel-row.cur span { height: 15px; }
+/* Settings divider: one explicit full-height line over the titlebar split,
+   so it cannot break at the top row. */
+.settings { position: relative; }
+.settings::before { content: ""; position: absolute; left: 231px; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.09); z-index: 3; pointer-events: none; }

@@ -133,9 +133,16 @@ export function useLyrics(media: Media, position: number, enabled: boolean) {
     if (!enabled || !media.has) { setLy(undefined); return; }
     let alive = true;
     setLy(undefined);
+    const started = Date.now();
     const t = setTimeout(() => {
       fetchLyrics(media.title, media.artist, media.album, media.duration)
-        .then((r) => alive && setLy(r))
+        .then(async (r) => {
+          // Skeleton stays up at least 550ms: a cached/fast reply used to
+          // flash past it, so it read as "no skeleton at all".
+          const wait = 550 - (Date.now() - started);
+          if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+          if (alive) setLy(r);
+        })
         .catch(() => alive && setLy(null));
     }, 300);
     return () => {

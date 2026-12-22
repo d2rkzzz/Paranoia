@@ -152,7 +152,7 @@ export function fmtTime(d: Date, use24h: boolean, tz?: string, offMin?: number) 
     ? new Date(d.getTime() + offMin * 60000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: "UTC" })
     : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: !use24h, timeZone: tz });
   // Always "03:18 AM": one space, uppercase, whatever the locale gives.
-  return raw.replace(/\s*(am|pm)$/i, (_, ap: string) => ` ${ap.toUpperCase()}`);
+  return raw.replace(/\s*(am|pm)$/i, (_, ap: string) => `\u00A0${ap.toUpperCase()}`);
 }
 
 /** "HH:MM" (stored 24h) shown in the user's clock format. */
