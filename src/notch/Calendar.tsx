@@ -189,7 +189,7 @@ export function Calendar() {
             <Icon name="chevR" size={14} />
           </button>
         </div>
-        <div className="cal-grid" role="grid" aria-label="Calendar month">
+        <div key={ymd(month)} className="cal-grid" role="grid" aria-label="Calendar month">
           {DOW.map((d) => <div key={d} className="cal-dow">{d}</div>)}
           {cells.map((d) => {
             const k = ymd(d);

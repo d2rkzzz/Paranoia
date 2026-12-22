@@ -2632,3 +2632,22 @@ input[type="color"]:hover { transform: scale(1.06); }
 .home.minimal .lyrics-slot .lyrics { padding-left: 12px; padding-right: 0; }
 .home.minimal-lyrics .ly-skel { align-items: stretch; }
 .home.minimal-lyrics .ly-skel-row { width: 100%; }
+
+/* Animation audit, remaining mounts that popped: OCR overlay hint/dim,
+   alarm screen entrance, calendar month grid. Transform/opacity only,
+   reduced-motion and Reduce GPU both opt out. */
+.ocr-dim { animation: fade .25s var(--ease); }
+.ocr-hint { animation: ocr-hint-in .35s var(--ease-spring); }
+@keyframes ocr-hint-in { from { opacity: 0; transform: translateX(-50%) translateY(-8px); } to { opacity: 1; transform: translateX(-50%); } }
+.alarm-top, .alarm-clock, .alarm-msg, .alarm-actions { animation: rise-in .45s var(--ease-spring) backwards; }
+.alarm-clock { animation-delay: .06s; }
+.alarm-msg { animation-delay: .12s; }
+.alarm-actions { animation-delay: .18s; }
+.cal-grid { animation: page-in .3s var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  .ocr-dim, .ocr-hint, .alarm-top, .alarm-clock, .alarm-msg, .alarm-actions, .cal-grid { animation: none; }
+}
+html[data-reduce-gpu="1"] .ocr-dim, html[data-reduce-gpu="1"] .ocr-hint,
+html[data-reduce-gpu="1"] .alarm-top, html[data-reduce-gpu="1"] .alarm-clock,
+html[data-reduce-gpu="1"] .alarm-msg, html[data-reduce-gpu="1"] .alarm-actions,
+html[data-reduce-gpu="1"] .cal-grid { animation: none; }
