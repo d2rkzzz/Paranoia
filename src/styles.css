@@ -2994,11 +2994,10 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 .island.s-glass .cal-day:hover { background: rgba(255,255,255,0.10); }
 .island.s-glass .cal-day.today { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.34), inset 0 1px 0 rgba(255,255,255,0.25); }
 
-/* Ask/Translate in HyperGlass mode: rf-glass bends/frosts the screen
-   behind the card (ask_set_glass), so the card and its inner surfaces go
-   translucent milky like the island's inner cards and the real glass
-   shows through. Fallback (engine failed / Battery motion) keeps a
-   deeper frosted wash so text stays readable with nothing behind it. */
+/* Ask/Translate in HyperGlass mode: frosted CSS wash only (the rf-glass
+   engine on this second window showed a glass square instead of the
+   card, #231; the island keeps the real engine). The deeper wash keeps
+   text readable with nothing behind it. */
 .ask-card.glass {
   background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04) 46%, rgba(255,255,255,0.06)),
     linear-gradient(180deg, rgba(20,20,28,0.34), rgba(14,14,20,0.42));
