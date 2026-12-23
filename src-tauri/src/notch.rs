@@ -357,8 +357,16 @@ fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: boo
     }
     if value {
         set_height(win, true, st.scale());
+        let _ = win.set_ignore_cursor_events(false);
+    } else if !st.hold_pill && !st.dragging && !left_button_down() {
+        // Collapsing must not make the pill click-through while it is
+        // meant to stay clickable (snooze/update hold, file drag, or a
+        // drag approaching with the button held): the poller tracks the
+        // state it last applied, so a toggle it did not make is never
+        // undone until the wanted state flips again. The poller turns
+        // click-through back on once the hold/drag/button ends.
+        let _ = win.set_ignore_cursor_events(true);
     }
-    let _ = win.set_ignore_cursor_events(!value);
     let _ = app.emit_to("notch", "notch-expanded", value);
     if !value {
         shrink_later(app);
@@ -600,8 +608,10 @@ pub fn start_poller(app: AppHandle) {
                         let scale = app.state::<NotchState>().0.lock().map(|st| st.scale()).unwrap_or(1.0);
                         set_height(&win, true, scale);
                     }
-                    let _ = win.set_ignore_cursor_events(!open);
-                    ignore_applied = !open;
+                    // Click-through was already applied above from
+                    // want_ignore, which knows about the pill hold and
+                    // an approaching drag; forcing !open here undid it
+                    // for a poll and desynced ignore_applied.
                     let _ = app.emit_to("notch", "notch-expanded", open);
                     if !open {
                         shrink_later(&app);
