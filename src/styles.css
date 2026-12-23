@@ -2930,3 +2930,11 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 }
 .island.minimal-home .panel-head { padding: 6px 7px 2px; }
 .island.minimal-home .panel-temp { margin-right: 13px; } /* whole minimize+time+temp group 15px left of #211 */
+
+/* P0/P1 audit: visible keyboard focus (was outline:none), DropSelect parity */
+.set-close:focus-visible, .ask-input:focus-visible, .drop-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent); outline-offset: 2px;
+}
+.side-search:focus-within { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
+.drop-btn:disabled { opacity: .45; cursor: default; }
+.drop-menu { max-height: 260px; overflow-y: auto; }

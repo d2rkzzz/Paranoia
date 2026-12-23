@@ -8,6 +8,7 @@ import { ask, translate, type Turn } from "../lib/gemini";
 import { useEvent } from "../lib/hooks";
 import { quick, type QuickResult } from "../lib/math";
 import { useSettings } from "../lib/store";
+import { DropSelect } from "../ui/DropSelect";
 
 export const LANGUAGES = [
   "English", "Indonesian", "Malay", "Arabic", "Chinese (Simplified)", "Chinese (Traditional)", "Japanese", "Korean",
@@ -384,9 +385,9 @@ export function Ask() {
           ) : (
             <div className="grow" style={{ fontSize: 15, color: "var(--dim)" }}>
               Translate to{" "}
-              <select aria-label="Translate into" className="field" style={{ width: "auto", display: "inline-block", height: 28 }} value={s.translateTarget} onChange={(e) => { trGen.current++; patch({ translateTarget: e.target.value }); }}>
+              <DropSelect aria-label="Translate into" style={{ width: 150, display: "inline-block", verticalAlign: "middle" }} value={s.translateTarget} onChange={(v) => { trGen.current++; patch({ translateTarget: v }); }}>
                 {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
-              </select>
+              </DropSelect>
             </div>
           )}
           <div className="mode" title="Switch with Tab" ref={modeRef} role="tablist" aria-label="Ask or Translate">

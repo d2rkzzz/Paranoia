@@ -11,6 +11,7 @@ export function DropSelect({
   value,
   onChange,
   onFocus,
+  disabled,
   style,
   children,
   "aria-label": ariaLabel,
@@ -18,6 +19,7 @@ export function DropSelect({
   value: string | number;
   onChange: (v: string) => void;
   onFocus?: () => void;
+  disabled?: boolean;
   style?: React.CSSProperties;
   children: React.ReactNode;
   "aria-label"?: string;
@@ -45,6 +47,7 @@ export function DropSelect({
     timer.current = window.setTimeout(() => setClosing(false), 160);
   };
   const toggle = () => {
+    if (disabled) return;
     if (open) return close();
     onFocus?.();
     setHi(Math.max(0, opts.findIndex((o) => o.value === String(value))));
@@ -97,6 +100,7 @@ export function DropSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
+        disabled={disabled}
         onClick={toggle}
         onKeyDown={onKey}
       >

@@ -5,6 +5,7 @@ import { useEvent, useHotkeys, useNow } from "../lib/hooks";
 import { focusAction, focusRemaining, useFocus, useWater } from "../lib/data";
 import { useSettings } from "../lib/store";
 import { fmtClock } from "../widgets/Widgets";
+import { DropSelect } from "../ui/DropSelect";
 
 export function Tools() {
   const [s, patch] = useSettings();
@@ -84,9 +85,9 @@ export function Tools() {
           <button className={`btn sm ${s.waterReminder ? "primary" : ""}`} aria-pressed={s.waterReminder} onClick={() => patch({ waterReminder: !s.waterReminder })}>
             <Icon name="bell" size={12} /> {s.waterReminder ? "Reminder on" : "Remind me"}
           </button>
-          <select className="field water-remind-select" aria-label="Water reminder interval" value={s.waterReminderMinutes} disabled={!s.waterReminder} onChange={(e) => patch({ waterReminderMinutes: Number(e.target.value) })}>
+          <DropSelect aria-label="Water reminder interval" value={s.waterReminderMinutes} disabled={!s.waterReminder} onChange={(v) => patch({ waterReminderMinutes: Number(v) })}>
             {[30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m}m</option>)}
-          </select>
+          </DropSelect>
         </div>
         <div className="row" style={{ justifyContent: "center", marginTop: "auto" }}>
           <button className="btn sm" onClick={() => addWater(-1)} disabled={water <= 0} aria-label="Remove a glass" title="Remove a glass">−</button>

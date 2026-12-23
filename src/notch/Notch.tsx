@@ -27,6 +27,7 @@ const preloadTabs = () => { void import("./Calendar"); void import("./Tasks"); v
 // Open-window width; must match dims() in src-tauri/src/notch.rs.
 const winW = (scale: number) => (scale <= 1.05 ? 760 : 680 * scale + 46);
 const OPEN_W = 680;
+const MINIMAL_HOME_W = 552; // single source: CSS inner is width:100% of content box
 const OPEN_H = 402;
 const MIN_W = 600;
 const MIN_H = 356;
@@ -738,7 +739,7 @@ export function Notch() {
   else if (focusOn) (pw = 220), (ph = 34);
   // Minimal Home island hugs closer: 552 wide (was 600) so the centred
   // 460/540 inner layout loses the empty sides; element sizes unchanged.
-  const openW = s.minimal ? (shownTab === "home" ? 552 : MIN_W) : OPEN_W;
+  const openW = s.minimal ? (shownTab === "home" ? MINIMAL_HOME_W : MIN_W) : OPEN_W;
   const baseOpenH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 224 : 211) : MIN_H) : (shownTab === "home" ? 402 : OPEN_H);
   const openH = baseOpenH;
   const w = open ? openW : pw;

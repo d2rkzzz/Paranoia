@@ -510,3 +510,23 @@ pub fn copy_text(app: AppHandle, window: tauri::WebviewWindow, text: String, rec
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hash_is_stable_and_distinct() {
+        assert_eq!(hash_bytes(b"paranoia"), hash_bytes(b"paranoia"));
+        assert_ne!(hash_bytes(b"paranoia"), hash_bytes(b"Paranoia"));
+    }
+    #[test]
+    fn trim_drops_expired_unpinned_keeps_pinned() {
+        let old = now_ms().saturating_sub(TTL_MS + 1);
+        let mk = |pinned: bool| ClipItem { id: 1, kind: "text".into(), text: "x".into(), image: String::new(), width: 0, height: 0, hash: 0, pinned, ts: old };
+        let mut items = vec![mk(false), mk(true)];
+        let removed = trim(&mut items);
+        assert_eq!(removed.len(), 1);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].pinned);
+    }
+}
