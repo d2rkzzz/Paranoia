@@ -2939,3 +2939,57 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 
 /* Perf: off-screen clipboard rows skip layout/paint until scrolled near. */
 .clip-item { content-visibility: auto; contain-intrinsic-size: auto 48px; }
+
+/* HyperGlass inner surfaces: rf-glass draws one bent/frosted shape
+   behind the whole island, so inner cards cannot each run the engine.
+   Instead they go translucent milky (rustyfiles tint/frost look: pale
+   wash, hairline rim, inset top light) and the real glass shows
+   through them. Scoped to glass mode; classic/island stay opaque. */
+.island.s-glass {
+  --glass-card: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04) 46%, rgba(255,255,255,0.06));
+  --glass-card-deep: linear-gradient(180deg, rgba(20,20,28,0.34), rgba(14,14,20,0.42));
+  --glass-rim: rgba(255,255,255,0.20);
+  --glass-inset: inset 0 1px 0 rgba(255,255,255,0.32), inset 0 -12px 22px rgba(255,255,255,0.04);
+}
+.island.s-glass .card,
+.island.s-glass .widget,
+.island.s-glass .todo-card,
+.island.s-glass .shelf-tile,
+.island.s-glass .cal-grid {
+  background: var(--glass-card), var(--glass-card-deep);
+  border: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-inset), 0 6px 18px rgba(0,0,0,0.16);
+}
+.island.s-glass .cal-grid { border-radius: var(--r); padding: 8px; }
+.island.s-glass .item,
+.island.s-glass .todo-card .item,
+.island.s-glass .todo-filter,
+.island.s-glass .field,
+.island.s-glass .chip {
+  background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03)), rgba(16,16,24,0.30);
+  border: 1px solid rgba(255,255,255,0.14);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+}
+.island.s-glass .item:hover,
+.island.s-glass .shelf-tile:hover,
+.island.s-glass .tool-card:hover {
+  background: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0.06)), rgba(20,20,30,0.36);
+  border-color: rgba(255,255,255,0.30);
+}
+.island.s-glass .clip-item.copied { background: color-mix(in srgb, var(--ok) 14%, rgba(16,16,24,0.30)); }
+.island.s-glass .btn:not(.primary) {
+  background: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.05)), rgba(16,16,24,0.28);
+  border-color: rgba(255,255,255,0.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.26);
+}
+/* Track details: let the glass carry it, cover tint only whispers. */
+.island.s-glass .ambient {
+  border-color: var(--glass-rim);
+  box-shadow: var(--glass-inset), 0 6px 18px rgba(0,0,0,0.16);
+  background: var(--glass-card-deep);
+}
+.island.s-glass .ambient-bg { opacity: 0.32; }
+.island.s-glass .ambient-fallback { opacity: 0.12; }
+.island.s-glass .ambient-shade { background: linear-gradient(180deg, rgba(5,5,9,0.10), rgba(5,5,9,0.46)); }
+.island.s-glass .cal-day:hover { background: rgba(255,255,255,0.10); }
+.island.s-glass .cal-day.today { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.34), inset 0 1px 0 rgba(255,255,255,0.25); }
