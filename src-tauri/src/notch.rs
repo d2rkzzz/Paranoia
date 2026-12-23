@@ -820,6 +820,11 @@ static GLASS: Mutex<GlassCtl> = Mutex::new(GlassCtl { enabled: false, radius: 20
 #[tauri::command]
 pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bool, radius: f64) {
     if window.label() != "notch" { return; }
+    if enabled {
+        // Half the shipped blur (frost 52 -> 26, ~10.35px -> ~5.2px
+        // deviation); tint/refraction/saturation keep the default look.
+        rf_glass::set_look(rf_glass::LookParams { frost: 26.0, ..rf_glass::LookParams::DEFAULT });
+    }
     let spawn = {
         let Ok(mut g) = GLASS.lock() else { return };
         g.enabled = enabled;
