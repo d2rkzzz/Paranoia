@@ -5,7 +5,9 @@
 // no release exists (404 = no nag).
 import { getJson } from "./net";
 
-export const CURRENT_VERSION = "0.3.5";
+// Injected from package.json by vite.config.ts; the typeof guard keeps the
+// node logic tests (esbuild, no define) importable.
+export const CURRENT_VERSION = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0";
 export const RELEASES_URL = "https://github.com/d2rkzzz/Paranoia/releases";
 
 export type UpdateResult =

@@ -805,6 +805,7 @@ pub fn run() {
             kv::kv_patch,
             notch::notch_set_rects,
             notch::notch_set_glass,
+            notch::notch_glass_capture_mode,
             notch::notch_set_pinned,
             notch::notch_set_dragging,
             notch::notch_set_hold,

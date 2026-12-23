@@ -1,5 +1,6 @@
 // Synced lyrics from LRCLIB (free, no key).
 import { getJson } from "./net";
+import { CURRENT_VERSION } from "./update";
 
 export type LyricLine = { t: number; text: string };
 export type Lyrics = { synced: LyricLine[]; plain: string; instrumental: boolean } | null;
@@ -21,7 +22,7 @@ export const lyricsKey = (artist: string, title: string, album: string, duration
   `${artist.toLowerCase()}|${title.toLowerCase()}|${album.trim().toLowerCase()}|${Math.round(duration)}`;
 export const lyricsFresh = (hit: { at: number; v: Lyrics } | undefined, now = Date.now()) =>
   !!hit && (hit.v !== null || now - hit.at < LYRICS_MISS_TTL);
-const UA = { "Lrclib-Client": "Paranoia 0.3.5" };
+const UA = { "Lrclib-Client": `Paranoia ${CURRENT_VERSION}` };
 
 export function parseLrc(lrc: string): LyricLine[] {
   const out: LyricLine[] = [];

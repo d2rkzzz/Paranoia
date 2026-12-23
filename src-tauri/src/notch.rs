@@ -208,6 +208,11 @@ pub fn make_tool_window(win: &WebviewWindow) {
 /// `focused(false)`, so showing it does not take focus from the app the user is in.
 pub fn show_no_activate(win: &WebviewWindow) {
     let _ = win.show();
+    // Fresh glass frame on return from hidden, instead of the stale one
+    // from before the hide (no-op when glass is off).
+    if let Some(h) = hwnd_of(win) {
+        rf_glass::shown(h.0 as isize);
+    }
 }
 
 fn hide(win: &WebviewWindow) {
@@ -449,6 +454,8 @@ pub fn start_poller(app: AppHandle) {
         // built click-through). Tracked so we only call into Tauri when it
         // actually flips, not every poll.
         let mut ignore_applied = true;
+        // Pointer inside the pill/panel last poll, for the enter edge.
+        let mut pointer_was_in = false;
         loop {
             thread::sleep(Duration::from_millis(sleep_ms));
             // Window geometry and cursor straight from Win32 (no main-thread round trip).
@@ -477,7 +484,7 @@ pub fn start_poller(app: AppHandle) {
                 let scale = app.state::<NotchState>().0.lock().map(|st| st.scale()).unwrap_or(1.0);
                 (dims(true, scale).0 - dims(false, scale).0) / 2.0
             };
-            let (act, next_sleep, want_ignore) = {
+            let (act, next_sleep, want_ignore, pointer_entered) = {
                 let state = app.state::<NotchState>();
                 let Ok(mut st) = state.0.lock() else { continue };
                 let mut act = Act::None;
@@ -588,9 +595,23 @@ pub fn start_poller(app: AppHandle) {
                 } else {
                     120
                 };
-                (act, next_sleep, want_ignore)
+                // Enter edge only: the collapsed pill is click-through, so
+                // no DOM hover fires; this poller is the hover source.
+                let pointer_in = !st.user_hidden && !st.hidden_for_fullscreen
+                    && if st.expanded {
+                        st.panel.w > 0.0 && st.panel.contains(lx, ly, 14.0)
+                    } else {
+                        st.pill.w > 0.0 && st.pill.contains(lx + pill_shift, ly, 4.0)
+                    };
+                let pointer_entered = pointer_in && !pointer_was_in;
+                pointer_was_in = pointer_in;
+                (act, next_sleep, want_ignore, pointer_entered)
             };
             sleep_ms = next_sleep;
+            if pointer_entered {
+                // Full-rate glass + thaw on hover, once per enter.
+                rf_glass::pointer_over(hwnd.0 as isize);
+            }
             if want_ignore != ignore_applied {
                 if let Some(win) = app.get_webview_window("notch") {
                     let _ = win.set_ignore_cursor_events(want_ignore);
@@ -843,7 +864,23 @@ pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bo
     if !enabled {
         if let Some(h) = hwnd_of(&window) {
             rf_glass::detach(h.0 as isize);
+            // A leftover capture exclusion would keep the plain pill out
+            // of screenshots and screen sharing with no glass to show for it.
+            rf_glass::lift_leftover_exclusion(h.0 as isize);
         }
+    }
+}
+
+/// How HyperGlass keeps the notch out of its own capture, for the Settings
+/// notice: "affinity" also hides Paranoia from screenshots, recordings and
+/// screen sharing; "session" and "off" do not.
+#[tauri::command]
+pub fn notch_glass_capture_mode(window: tauri::WebviewWindow) -> &'static str {
+    if window.label() != "settings" { return "off"; }
+    match rf_glass::capture_mode() {
+        rf_glass::CaptureMode::Affinity => "affinity",
+        rf_glass::CaptureMode::Session => "session",
+        rf_glass::CaptureMode::Off => "off",
     }
 }
 
@@ -923,6 +960,7 @@ fn glass_thread(app: AppHandle) {
             // Engine gave up (no D3D11, capture refused): frontend falls
             // back to the frosted CSS wash, nothing breaks.
             rf_glass::detach(hwnd);
+            rf_glass::lift_leftover_exclusion(hwnd);
             let _ = app.emit_to("notch", "notch-glass-failed", ());
             failed = true;
             break;

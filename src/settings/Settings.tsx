@@ -674,6 +674,21 @@ function hslToHex(h: number, s: number, l: number): string {
 function Appearance() {
   const [s, patch] = useSettings();
   const [fontErr, setFontErr] = useState("");
+  // On some PCs HyperGlass can only keep itself out of its capture by
+  // hiding Paranoia from every screenshot, recording and screen share.
+  // Say so where the style is picked, not after a stream misses the notch.
+  const [glassAffinity, setGlassAffinity] = useState(false);
+  useEffect(() => {
+    if (s.notchStyle !== "glass") { setGlassAffinity(false); return; }
+    let alive = true;
+    const ask = () => invoke<string>("notch_glass_capture_mode")
+      .then((m) => { if (alive) setGlassAffinity(m === "affinity"); })
+      .catch(() => {});
+    ask();
+    // The engine picks its mode as it starts; ask again once it has.
+    const t = setTimeout(ask, 1500);
+    return () => { alive = false; clearTimeout(t); };
+  }, [s.notchStyle]);
   const [removedFont, setRemovedFont] = useState<{ id: string; name: string; dataUrl: string; wasActive: boolean } | null>(null);
   const fontFile = useRef<HTMLInputElement>(null);
   const fontBusy = useRef(false);
@@ -739,6 +754,11 @@ function Appearance() {
           ))}
         </div>
       </Opt>
+      {glassAffinity && (
+        <p className="faint" style={{ fontSize: 12, lineHeight: 1.5, margin: "8px 2px" }}>
+          On this PC, HyperGlass hides Paranoia from screenshots, recordings and screen sharing. Switch to Notch or Island if you need it visible there.
+        </p>
+      )}
       <Slider title="Size" desc="The pill, its card and text scale together." value={s.notchScale} min={80} max={150} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
       <Slider title="Open size" desc="How big Paranoia grows when it opens. The resting pill stays the size above." value={s.openScale} min={70} max={130} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ openScale: v })} />
       <Opt title="Motion" desc="Fluid keeps every loop. Balanced slows the loops and drops the cursor spotlight. Battery saver stops loops, like Reduce GPU.">
