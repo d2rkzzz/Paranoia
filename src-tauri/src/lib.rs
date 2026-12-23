@@ -69,11 +69,9 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
         let _ = w.hide();
         return;
     }
-    // Recover from any collapsed window state left by an older build
-    // (Ask showed as a tiny square, #231/#234): no glass engine on this
-    // window, and the full size is restored before every show. The
-    // frontend ResizeObserver then shrinks height to the card.
-    notch::ask_glass_detach(&w);
+    // Full size before every show, so a collapsed window state from an
+    // older build can never carry over. The frontend ResizeObserver
+    // then shrinks height to the card.
     let _ = w.set_size(tauri::LogicalSize::new(760.0, 560.0));
     // Center on the monitor that has the cursor, a little above the middle.
     if let Ok(pos) = app.cursor_position() {
@@ -100,7 +98,6 @@ fn ask_open(app: AppHandle, window: tauri::WebviewWindow, mode: String, prefill:
 fn ask_hide(app: AppHandle, window: tauri::WebviewWindow) {
     if window.label() != "ask" { return; }
     if let Some(w) = app.get_webview_window("ask") {
-        notch::ask_glass_detach(&w);
         let _ = w.hide();
     }
 }

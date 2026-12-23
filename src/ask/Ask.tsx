@@ -119,11 +119,6 @@ export function Ask() {
     const next = modeStr === "translate" ? "translate" : "ask";
     setMode(next);
     requestAnimationFrame(() => {
-      // Rust restored the full 760x560 on open; shrink back to the card.
-      const card = cardRef.current;
-      if (card && card.getBoundingClientRect().height >= 80) {
-        getCurrentWindow().setSize(new LogicalSize(760, Math.max(180, Math.ceil(card.getBoundingClientRect().height) + 52)));
-      }
       const el = next === "ask" ? inputRef.current : srcRef.current;
       el?.focus();
       el?.select();
@@ -155,28 +150,17 @@ export function Ask() {
     };
   }, []);
 
-  // Glass mode: frosted CSS wash only on this card. shortcut: attaching
-  // the rf-glass engine to this second window showed a glass square
-  // instead of the card on screen (#231), so Ask does not attach it;
-  // the island keeps the real engine. Retry the engine here only with
-  // a changed mechanism and a screen test.
   // Size the window to the card so nothing invisible blocks clicks.
-  // Never trust a collapsed measurement: a tiny rect here shrank the
-  // whole window to a square with only the mode icon visible.
-  const syncSize = () => {
-    const el = cardRef.current;
-    if (!el) return;
-    const h = el.getBoundingClientRect().height;
-    if (h < 80) return;
-    getCurrentWindow().setSize(new LogicalSize(760, Math.max(180, Math.ceil(h) + 52)));
-  };
   useLayoutEffect(() => {
     const el = cardRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(syncSize);
+    const ro = new ResizeObserver(() => {
+      const rect = el.getBoundingClientRect();
+      getCurrentWindow().setSize(new LogicalSize(760, Math.ceil(rect.height) + 52));
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight, behavior: "smooth" });
@@ -367,7 +351,7 @@ export function Ask() {
   return (
     <div className="ask-root" onMouseDown={(e) => e.target === e.currentTarget && hide()} onKeyDown={onKey}>
      <div className="ask-wrap">
-      <div className={`ask-card${closing ? " closing" : ""}${s.notchStyle === "glass" ? " glass glass-fallback" : ""}`} ref={cardRef}>
+      <div className={`ask-card${closing ? " closing" : ""}`} ref={cardRef}>
         <div className="ask-top">
           <span className={`ask-ico ${mode === "ask" ? "is-a" : "is-b"}`} aria-hidden>
             <span><Icon name="spark" size={20} className="grad-icon" /></span>

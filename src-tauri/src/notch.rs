@@ -890,17 +890,6 @@ pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bo
     }
 }
 
-/// Ask never attaches the glass engine (it showed a tiny square
-/// instead of the card, #231). Detach unconditionally on open/hide so
-/// any leftover engine or capture exclusion from an older build in
-/// this process is cleared; a no-op when nothing was attached.
-pub fn ask_glass_detach(window: &tauri::WebviewWindow) {
-    if let Some(hwnd) = hwnd_of(window) {
-        rf_glass::detach(hwnd.0 as isize);
-        rf_glass::lift_leftover_exclusion(hwnd.0 as isize);
-    }
-}
-
 /// How HyperGlass keeps the notch out of its own capture, for the Settings
 /// notice: "affinity" also hides Paranoia from screenshots, recordings and
 /// screen sharing; "session" and "off" do not.

@@ -302,7 +302,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 6p
 .ask-root { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: 22px 26px 30px; }
 .ask-wrap { position: relative; width: 100%; }
 .ask-card {
-  width: 100%; min-height: 120px; background: #100f16; border: 1px solid var(--line2); border-radius: 20px;
+  width: 100%; background: #100f16; border: 1px solid var(--line2); border-radius: 20px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55); overflow: hidden; display: flex; flex-direction: column;
   animation: pop 0.16s ease-out;
 }
@@ -3003,46 +3003,6 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 .island.s-glass .ambient-shade { background: linear-gradient(180deg, rgba(5,5,9,0.10), rgba(5,5,9,0.46)); }
 .island.s-glass .cal-day:hover { background: rgba(255,255,255,0.10); }
 .island.s-glass .cal-day.today { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.34), inset 0 1px 0 rgba(255,255,255,0.25); }
-
-/* Ask/Translate in HyperGlass mode: frosted CSS wash only (the rf-glass
-   engine on this second window showed a glass square instead of the
-   card, #231; the island keeps the real engine). The deeper wash keeps
-   text readable with nothing behind it. */
-.ask-card.glass {
-  background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04) 46%, rgba(255,255,255,0.06)),
-    linear-gradient(180deg, rgba(20,20,28,0.34), rgba(14,14,20,0.42));
-  border-color: rgba(255,255,255,0.28);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.32), inset 0 -12px 22px rgba(255,255,255,0.04), 0 10px 26px rgba(0,0,0,0.40);
-}
-.ask-card.glass.glass-fallback {
-  background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04) 46%, rgba(255,255,255,0.06)),
-    linear-gradient(180deg, rgba(24,24,34,0.88), rgba(16,16,24,0.92));
-}
-.ask-card.glass .mode,
-.ask-card.glass .field,
-.ask-card.glass .btn:not(.primary) {
-  background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03)), rgba(16,16,24,0.30);
-  border: 1px solid rgba(255,255,255,0.14);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
-}
-.ask-card.glass .msg-user {
-  background: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.05)), rgba(16,16,24,0.32);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.24);
-}
-.ask-card.glass .mode button.on { background: rgba(255,255,255,0.14); }
-.ask-card.glass .ask-body,
-.ask-card.glass .quick,
-.ask-card.glass .tr,
-.ask-card.glass .ask-foot { border-top-color: rgba(255,255,255,0.16); }
-.ask-card.glass .tr > div + div {
-  border-left-color: rgba(255,255,255,0.16);
-  background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02)), rgba(16,16,24,0.22);
-}
-.ask-card.glass .msg-model code { background: rgba(255,255,255,0.10); }
-.ask-card.glass .msg-model pre {
-  background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02)), rgba(16,16,24,0.34);
-  border-color: rgba(255,255,255,0.16);
-}
 /* One-click open affordance */
 .shelf-tile:not(.gone) { cursor: pointer; }
 .island[data-state="closed"], .island[data-state="mini"] { cursor: pointer; }
