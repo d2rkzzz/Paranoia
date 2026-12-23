@@ -4,6 +4,7 @@ import { Icon } from "../ui/Icon";
 import { fmtDur, mediaControl, mediaSelect, useEvent, usePanelOpen, type Media } from "../lib/hooks";
 import { useLyrics, type Lyrics } from "../lib/lyrics";
 import { useSettings, type WidgetId } from "../lib/store";
+import { useMotionOK } from "../lib/motion";
 import { Widget, WIDGETS } from "../widgets/Widgets";
 
 function LyricsView({ ly, idx, onSeek, minimal }: { ly: Lyrics | undefined; idx: number; onSeek: (timeSec: number) => void; minimal?: boolean }) {
@@ -267,6 +268,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
   const displayRef = useRef(targetPct);
   const rafRef = useRef(0);
   const panelOpen = usePanelOpen();
+  const motionOK = useMotionOK();
   useEffect(() => {
     // Closed panel: no rAF glide behind the pill; snap so reopening is current.
     if (!panelOpen) {
@@ -283,8 +285,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
     const instant =
       scrubPct != null ||
       seekPct == null ||
-      document.documentElement.dataset.reduceGpu === "1" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      !motionOK;
     if (instant) {
       displayRef.current = to;
       setDisplayPct(to);
@@ -303,7 +304,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
     };
     rafRef.current = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [targetPct, panelOpen, scrubPct, seekPct]);
+  }, [targetPct, panelOpen, scrubPct, seekPct, motionOK]);
   const coverCls = `cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`;
   const titleCls = `m-title ellipsis title-${s.titleEffect}`;
   return (

@@ -13,6 +13,7 @@ import { Home } from "./Home";
 import { useLyrics } from "../lib/lyrics";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 import { installUpdate } from "../lib/update";
+import { useMotionOK, springAt, springRetarget, type Spring } from "../lib/motion";
 
 // Lazy tabs: only Home loads with the pill; the rest split out and
 // preload on idle so first click still feels instant.
@@ -354,8 +355,8 @@ function ShelfSection({ page, setPage, dragOver }: { page: ShelfPage; setPage: (
  *  twice a second while music plays, and the invisible panel page must
  *  not re-render with it. Callers freeze `position` while closed, so the
  *  props only change when something the page shows actually changes. */
-const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, dragOver, shelfPage, setShelfPage }: {
-  tab: Tab; open: boolean; media: Media; cover: string | null; position: number; dragOver: boolean;
+const PanelPage = memo(function PanelPage({ tab, dir, open, media, cover, position, dragOver, shelfPage, setShelfPage }: {
+  tab: Tab; dir: "forward" | "back" | "none"; open: boolean; media: Media; cover: string | null; position: number; dragOver: boolean;
   shelfPage: ShelfPage; setShelfPage: (p: ShelfPage) => void;
 }) {
   const page = (t: Tab) => (<>
@@ -368,7 +369,7 @@ const PanelPage = memo(function PanelPage({ tab, open, media, cover, position, d
   return (
     <PanelOpen.Provider value={open}>
       <div className="panel-pages">
-        <div key={tab} className="panel-page"><Suspense fallback={null}>{page(tab)}</Suspense></div>
+        <div key={tab} className="panel-page" data-dir={dir}><Suspense fallback={null}>{page(tab)}</Suspense></div>
       </div>
     </PanelOpen.Provider>
   );
@@ -690,6 +691,18 @@ export function Notch() {
   // A file drag always lands on the Shelf section, even from Home or the
   // collapsed pill: no pre-selecting Shelf before dragging.
   const shownTab: Tab = dragOver ? "shelf" : tab;
+  const motionOK = useMotionOK();
+  // Directional page slide: compare tab order (visible order, full order
+  // for a hidden section opened explicitly). Same tab = no slide.
+  const prevTabRef = useRef<Tab>(shownTab);
+  const dirRef = useRef<"forward" | "back" | "none">("none");
+  if (prevTabRef.current !== shownTab) {
+    const order = visibleTabs.length ? visibleTabs.map((t) => t.id) : TABS.map((t) => t.id);
+    const a = order.indexOf(prevTabRef.current), b = order.indexOf(shownTab);
+    dirRef.current = a < 0 || b < 0 || a === b ? "none" : b > a ? "forward" : "back";
+    prevTabRef.current = shownTab;
+  }
+  const pageDir = motionOK ? dirRef.current : "none";
   // Sliding tab indicator: one highlight that glides to the active tab and
   // stretches to its width (the label expands, so widths differ per tab).
   // Measured from real geometry; ResizeObserver keeps it glued while the
@@ -698,17 +711,38 @@ export function Notch() {
   const tabsRef = useRef<HTMLDivElement>(null);
   const tabIndRef = useRef<HTMLSpanElement>(null);
   const tabBtnRefs = useRef(new Map<Tab, HTMLButtonElement>());
+  // Velocity spring (x + width): retargeting mid-flight keeps velocity,
+  // rAF stops at settle. Snap on first paint, while closed, or when the
+  // motion gate is off. Label expansion retargets via ResizeObserver.
+  const indSpring = useRef<{ x: Spring; w: Spring; raf: number } | null>(null);
   const placeTabInd = () => {
     const ind = tabIndRef.current;
     const btn = tabBtnRefs.current.get(shownTab);
     if (!ind) return;
     if (!btn) { ind.style.opacity = "0"; return; }
-    ind.style.width = `${btn.offsetWidth}px`;
-    ind.style.transform = `translateX(${btn.offsetLeft}px)`;
     ind.style.opacity = "1";
+    const tx = btn.offsetLeft, tw = btn.offsetWidth, now = performance.now();
+    const paint = (x: number, w: number) => { ind.style.transform = `translateX(${x}px)`; ind.style.width = `${w}px`; };
+    if (!motionOK || !open || !indSpring.current) {
+      if (indSpring.current) cancelAnimationFrame(indSpring.current.raf);
+      indSpring.current = { x: { x: tx, v: 0, target: tx, t0: now }, w: { x: tw, v: 0, target: tw, t0: now }, raf: 0 };
+      paint(tx, tw);
+      return;
+    }
+    const st = indSpring.current;
+    st.x = springRetarget(st.x, now, tx);
+    st.w = springRetarget(st.w, now, tw);
+    if (st.raf) return;
+    const step = (t: number) => {
+      const a = springAt(st.x, t), b = springAt(st.w, t);
+      paint(a.x, b.x);
+      st.raf = a.done && b.done ? 0 : requestAnimationFrame(step);
+    };
+    st.raf = requestAnimationFrame(step);
   };
+  useEffect(() => () => { if (indSpring.current) cancelAnimationFrame(indSpring.current.raf); }, []);
   const visibleKey = visibleTabs.map((t) => t.id).join(",");
-  useLayoutEffect(placeTabInd, [shownTab, visibleKey, open]);
+  useLayoutEffect(placeTabInd, [shownTab, visibleKey, open, motionOK]);
   useEffect(() => {
     const el = tabsRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -717,7 +751,7 @@ export function Notch() {
     tabBtnRefs.current.forEach((b) => ro.observe(b));
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownTab, visibleKey]);
+  }, [shownTab, visibleKey, open, motionOK]);
   const focusOn = focus.mode !== "idle";
   const mini = s.minimized && !open && !ov;
   let pw = 186,
@@ -1015,7 +1049,7 @@ export function Notch() {
             )}
           </div>
           <div className="panel-body" role="tabpanel" aria-label={TABS.find((x) => x.id === shownTab)?.name}>
-            <PanelPage tab={shownTab} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} shelfPage={shelfPage} setShelfPage={setShelfPage} />
+            <PanelPage tab={shownTab} dir={pageDir} open={open} media={media} cover={cover} position={open ? position : 0} dragOver={dragOver} shelfPage={shelfPage} setShelfPage={setShelfPage} />
           </div>
          </div>
         </div>

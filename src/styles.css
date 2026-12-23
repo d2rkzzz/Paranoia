@@ -680,7 +680,16 @@ button.about-row:hover { background: rgba(255,255,255,0.04); }
 .pill { transition: opacity 0.16s var(--ease); }
 .panel { transform: translateY(8px) scale(0.99); transition: opacity 0.24s var(--ease), transform 0.38s var(--ease-spring); }
 .island.open .panel { transition-delay: 0.06s; }
-.panel-page { animation: page-in var(--dur-med) var(--ease); }
+/* Directional tab slide (Batch 4a A2): forward enters from +14px,
+   back from -14px, opacity done at 45% (90ms of 200ms) then held.
+   Header is outside .panel-page, so it never shifts. data-dir=none
+   (same tab / motion gate off) renders in place. Decelerate curve is
+   the app --ease cubic-bezier(0.22, 1, 0.36, 1). */
+.panel-page[data-dir="forward"] { animation: page-fwd 0.2s var(--ease); }
+.panel-page[data-dir="back"] { animation: page-back 0.2s var(--ease); }
+.panel-page[data-dir="none"] { animation: none; }
+@keyframes page-fwd { from { opacity: 0; transform: translateX(14px); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes page-back { from { opacity: 0; transform: translateX(-14px); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .ov { animation: ov-in 0.24s var(--ease-spring); }
 @keyframes rise-in { from { opacity: 0; transform: translateY(6px); } }
@@ -1373,7 +1382,7 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
   background: rgba(255, 255, 255, 0.11);
   border: 1px solid var(--line2);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  transition: transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring), opacity 0.18s var(--ease);
+  transition: opacity 0.18s var(--ease); /* transform/width: JS velocity spring (motion.ts) */
 }
 .tab { position: relative; z-index: 1; color: #c9c7d6; }
 .tab.on { background: transparent; border-color: transparent; box-shadow: none; color: #fff; }
@@ -1593,7 +1602,7 @@ html[data-reduce-gpu="1"] .wgrid, html[data-reduce-gpu="1"] .segmented { transit
   background: var(--card2); border: 1px solid var(--line2);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
   pointer-events: none;
-  transition: transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring), opacity 0.18s var(--ease);
+  transition: opacity 0.18s var(--ease); /* transform/width: JS velocity spring (motion.ts) */
 }
 .mode button { position: relative; z-index: 1; }
 .mode button.on { background: transparent; }

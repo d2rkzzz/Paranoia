@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtHM, useMinuteClock, ymd } from "../lib/hooks";
 import { uid, updateTodos, useKv, useSettings, type Todo } from "../lib/store";
+import { useMotionOK } from "../lib/motion";
 
 const PAGE = 5;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -21,6 +22,7 @@ const byWhen = (todayKey: string) => (a: Todo, b: Todo) => {
 };
 
 export function Tasks() {
+  const motionOK = useMotionOK();
   const [todos] = useKv<Todo[]>("todos", []);
   const [s] = useSettings();
   const now = useMinuteClock(false);
@@ -71,7 +73,7 @@ export function Tasks() {
       const top = el.offsetTop;
       next.set(id, top);
       const prev = rowTops.current.get(id);
-      const reduced = document.documentElement.dataset.reduceGpu === "1" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduced = !motionOK;
       if (!reduced && prev !== undefined && prev !== top) {
         el.animate(
           [{ transform: `translateY(${prev - top}px)` }, { transform: "translateY(0)" }],
@@ -80,7 +82,7 @@ export function Tasks() {
       }
     });
     rowTops.current = next;
-  }, [shownKey]);
+  }, [shownKey, motionOK]);
 
   const add = () => {
     const t = text.trim();

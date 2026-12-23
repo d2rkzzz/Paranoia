@@ -6,6 +6,7 @@ import { sanitizeFocus, sanitizeWater } from "../src/lib/data";
 import { parseIcs } from "../src/lib/ical";
 import { moon, methodFor, prayerInstant, prayerOffset, pickNextPrayer } from "../src/lib/world";
 import { isNewer } from "../src/lib/update";
+import { springAt, springRetarget, springSettleMs } from "../src/lib/motion";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -190,6 +191,27 @@ const win = one([
   "DTEND;TZID=Eastern Standard Time:20261207T100000", "RRULE:FREQ=DAILY;UNTIL=20261209", "END:VEVENT",
 ], "2026-12-01", "2026-12-31");
 eq("windows tz + until day", win.map((e) => e.start.toISOString()), ["2026-12-07T14:00:00.000Z", "2026-12-08T14:00:00.000Z", "2026-12-09T14:00:00.000Z"]);
+
+// Batch 4a A3 spring: closed form, retarget keeps velocity, bounce=0.
+{
+  const s0 = { x: 0, v: 0, target: 100, t0: 0 };
+  eq("spring start", springAt(s0, 0).x, 0);
+  eq("spring settles on target", springAt(s0, 2000), { x: 100, v: 0, done: true });
+  let overshoot = false, prev = -1, mono = true;
+  for (let ms = 0; ms <= 1000; ms += 8) { const { x } = springAt(s0, ms); if (x > 100) overshoot = true; if (x < prev - 1e-9) mono = false; prev = x; }
+  eq("spring bounce=0 no overshoot", overshoot, false);
+  eq("spring monotonic from rest", mono, true);
+  const mid = springAt(s0, 120);
+  eq("spring mid-flight velocity nonzero", mid.v > 50, true);
+  const re = springRetarget(s0, 120, 20);
+  eq("spring retarget keeps position", Math.abs(re.x - mid.x) < 1e-9, true);
+  eq("spring retarget keeps velocity", Math.abs(re.v - mid.v) < 1e-9, true);
+  eq("spring retarget lands new target", springAt(re, 2120).x, 20);
+  const settle = springSettleMs(s0);
+  eq("spring settle finite ~tab glide", settle > 150 && settle < 700, true);
+  eq("spring done at settle", springAt(s0, settle).done, true);
+  eq("spring at rest done now", springSettleMs({ x: 5, v: 0, target: 5, t0: 0 }), 0);
+}
 
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);
