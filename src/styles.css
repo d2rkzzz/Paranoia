@@ -2929,4 +2929,4 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
   width: 100%; margin-left: 0;
 }
 .island.minimal-home .panel-head { padding: 6px 7px 2px; }
-.island.minimal-home .panel-temp { margin-right: 0; }
+.island.minimal-home .panel-temp { margin-right: 13px; } /* whole minimize+time+temp group 15px left of #211 */
