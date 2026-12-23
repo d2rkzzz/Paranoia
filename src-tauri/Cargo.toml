@@ -76,3 +76,10 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Faster local iteration: cargo build --profile fast (not for releases).
+[profile.fast]
+inherits = "dev"
+opt-level = 1
+debug = false
+incremental = true

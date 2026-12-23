@@ -31,15 +31,15 @@ npm run app:dev
 `npm run app:dev` runs Paranoia with hot reload. To check your work:
 
 ```powershell
-npm run typecheck
-npm run test:logic
+npm run check
+cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
 If your change touches Rust, Tauri configuration or the installer, also run `npm run app:build` and make sure the build finishes.
 
 ## Before you open the pull request
 
-Run the typecheck and the logic tests, then test the change in the running app on a real Windows machine. The notch position, the tray, media controls and window behaviour cannot be verified from CI alone, and a green build has hidden broken screens here before. In the pull request description, say what you tested and on which Windows version.
+Run `npm run check` and the Rust tests (`cargo test --manifest-path src-tauri/Cargo.toml --locked`), then test the change in the running app on a real Windows machine. The notch position, the tray, media controls and window behaviour cannot be verified from CI alone, and a green build has hidden broken screens here before. In the pull request description, say what you tested and on which Windows version.
 
 For anything visual, attach a screenshot or a short clip. Show the wide pill and the open panel, because a change that fits one often breaks the other. Before and after shots make review much faster.
 

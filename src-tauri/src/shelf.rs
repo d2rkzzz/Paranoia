@@ -120,7 +120,7 @@ pub async fn shelf_meta(window: tauri::WebviewWindow, paths: Vec<String>) -> Vec
         paths
             .into_iter()
             .map(|path| {
-                let unc = path.starts_with("\\\\") || path.starts_with("//");
+                let unc = is_unc(&path);
                 let md = if unc { None } else { std::fs::metadata(&path).ok() };
                 ShelfMeta {
                     exists: md.is_some(),
@@ -134,6 +134,20 @@ pub async fn shelf_meta(window: tauri::WebviewWindow, paths: Vec<String>) -> Vec
     })
     .await
     .unwrap_or_default()
+}
+
+/// UNC paths (\\server\share, //server/share, \\?\UNC\...) can hang on a
+/// dead share or leak an SMB auth attempt, so they are never probed.
+/// \\?\C:\... is a local device path, not UNC.
+fn is_unc(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    if lower.starts_with("//") {
+        return true;
+    }
+    if lower.starts_with("\\\\?\\unc\\") {
+        return true;
+    }
+    lower.starts_with("\\\\") && !lower.starts_with("\\\\?\\")
 }
 
 /// The icon Explorer shows for this path, via SHGetFileInfoW (large icon),
@@ -154,7 +168,7 @@ fn icon_source_path(path: &str) -> String {
         if let Some((k, v)) = line.split_once('=') {
             if k.trim().eq_ignore_ascii_case("IconFile") {
                 let v = v.trim().trim_matches('"');
-                if !v.is_empty() && std::path::Path::new(v).exists() {
+                if !v.is_empty() && !is_unc(v) && std::path::Path::new(v).exists() {
                     return v.to_string();
                 }
             }
@@ -262,5 +276,19 @@ fn icon_data_url(path: &str) -> Option<String> {
             "data:image/png;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(out)
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_unc;
+    #[test]
+    fn unc_paths_detected_local_paths_allowed() {
+        assert!(is_unc(r"\\attacker\share\icon.ico"));
+        assert!(is_unc("//attacker/share/icon.ico"));
+        assert!(is_unc(r"\\?\UNC\attacker\share\icon.ico"));
+        assert!(!is_unc(r"C:\Games\icon.ico"));
+        assert!(!is_unc(r"\\?\C:\Games\icon.ico"));
+        assert!(!is_unc("relative/icon.ico"));
     }
 }

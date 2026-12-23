@@ -35,7 +35,10 @@
           "url": "https://calendar.google.com/*"
         },
         {
-          "url": "https://*.icloud.com/*"
+          "url": "https://p*-caldav.icloud.com/*"
+        },
+        {
+          "url": "https://p*-calendars.icloud.com/*"
         }
       ]
     }

@@ -57,6 +57,22 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Image paths come back from history.json on disk. Only ever open or
+/// delete a file that canonicalizes to directly inside the clipboard
+/// directory, so a tampered history cannot point at arbitrary files.
+fn image_inside(dir: &std::path::Path, image: &str) -> bool {
+    let (Ok(dir), Ok(file)) = (fs::canonicalize(dir), fs::canonicalize(image)) else {
+        return false;
+    };
+    file.parent() == Some(dir.as_path())
+}
+
+fn remove_image(dir: &std::path::Path, image: &str) {
+    if image_inside(dir, image) {
+        let _ = fs::remove_file(image);
+    }
+}
+
 fn hash_bytes(b: &[u8]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     b.hash(&mut h);
@@ -97,7 +113,7 @@ impl ClipStore {
             if clear_on && last_boot != 0 && boot_ms.abs_diff(last_boot) > 120_000 {
                 let removed: Vec<ClipItem> = items.iter().filter(|x| !x.pinned).cloned().collect();
                 items.retain(|x| x.pinned);
-                for it in removed.iter().filter(|x| x.kind == "image") { let _ = fs::remove_file(&it.image); }
+                for it in removed.iter().filter(|x| x.kind == "image") { remove_image(&dir, &it.image); }
             }
             let _ = fs::write(&boot_path, boot_ms.to_string());
         }
@@ -105,7 +121,7 @@ impl ClipStore {
         let trimmed = trim(&mut items);
         if !trimmed.is_empty() && store.save(&items).is_ok() {
             for it in trimmed.iter().filter(|x| x.kind == "image") {
-                let _ = fs::remove_file(&it.image);
+                remove_image(&store.dir, &it.image);
             }
         }
         let _ = store.save(&items);
@@ -155,7 +171,7 @@ impl ClipStore {
         }
         *items = next;
         for f in drop_files {
-            let _ = fs::remove_file(f);
+            remove_image(&self.dir, &f);
         }
         true
     }
@@ -409,6 +425,7 @@ pub fn clip_copy(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, 
         if item.kind == "text" {
             cb.set_text(item.text).map_err(|e| e.to_string())?;
         } else {
+            if !image_inside(&store.dir, &item.image) { return Err("image outside clipboard folder".into()); }
             let dec = png::Decoder::new(std::io::BufReader::new(fs::File::open(&item.image).map_err(|e| e.to_string())?));
             let mut reader = dec.read_info().map_err(|e| e.to_string())?;
             let mut buf = vec![0; reader.output_buffer_size()];
@@ -447,7 +464,7 @@ pub fn clip_delete(app: AppHandle, window: tauri::WebviewWindow, store: State<'_
         store.save(&next)?;
         *items = next;
         if it.kind == "image" {
-            let _ = fs::remove_file(it.image);
+            remove_image(&store.dir, &it.image);
         }
     }
     drop(items);
@@ -489,7 +506,7 @@ pub fn clip_clear(app: AppHandle, window: tauri::WebviewWindow, store: State<'_,
     *items = next;
     drop(items);
     for f in drop_files {
-        let _ = fs::remove_file(f);
+        remove_image(&store.dir, &f);
     }
     let _ = app.emit("clipboard-changed", ());
     Ok(())
@@ -518,6 +535,23 @@ mod tests {
     fn hash_is_stable_and_distinct() {
         assert_eq!(hash_bytes(b"paranoia"), hash_bytes(b"paranoia"));
         assert_ne!(hash_bytes(b"paranoia"), hash_bytes(b"Paranoia"));
+    }
+    #[test]
+    fn image_inside_only_accepts_direct_children() {
+        let base = std::env::temp_dir().join(format!("paranoia-clip-test-{}", std::process::id()));
+        let dir = base.join("clipboard");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&dir).unwrap();
+        let inside = dir.join("img-1.png");
+        let outside = base.join("img-1.png");
+        fs::write(&inside, b"x").unwrap();
+        fs::write(&outside, b"x").unwrap();
+        assert!(image_inside(&dir, &inside.to_string_lossy()));
+        assert!(!image_inside(&dir, &outside.to_string_lossy()));
+        assert!(!image_inside(&dir, &dir.join("missing.png").to_string_lossy()));
+        remove_image(&dir, &outside.to_string_lossy());
+        assert!(outside.exists());
+        let _ = fs::remove_dir_all(&base);
     }
     #[test]
     fn trim_drops_expired_unpinned_keeps_pinned() {
