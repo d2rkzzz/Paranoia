@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.3.5-7c3aed" alt="Version 0.3.5" /></a>
+  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.4.0-7c3aed" alt="Version 0.4.0" /></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24c8db" alt="Built with Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" /></a>
   <a href="https://ko-fi.com/d2rkzzz"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=kofi&logoColor=white" alt="Buy me a coffee on Ko-fi" /></a>
@@ -40,20 +40,24 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
 - **Synced lyrics.** Line-by-line lyrics from [LRCLIB](https://lrclib.net) with a glowing
   current line. Off by default, one button to toggle.
   While lyrics are on, the collapsed pill keeps showing the current line.
+- **Minimalist mode.** Off until you turn it on in Settings. Home drops the
+  widgets, media sits left, lyrics split to the right, and only Spotify shows
+  as a source. The collapsed pill shows the cover, current lyric line and beatwaves.
 - **Widgets.** Pick 2 of 9 for Home: Weather, Next Prayer, World Clock, Moon, Focus,
   Battery, Countdown, This Week, Water.
 - **To-do and calendar.** Month calendar with per-day to-dos, times and reminders.
   Google Calendar (secret iCal link) and iPhone/iCloud calendars (public link),
   read-only, no sign-in.
 - **Focus and water.** Pomodoro timer with an alarm when a session ends (music pauses,
-  then resumes), plus a water tracker. The alarm fills the screen by default;
+  then resumes), plus a water tracker with an optional reminder that flashes the pill. The alarm fills the screen by default;
   **Settings > Notch & widgets > Fullscreen alarm** switches it to a small window that
   still rings until you stop it. **Enter** or **Esc** stops the alarm, **S** snoozes it.
 - **Clipboard history.** Searchable and pinnable, text and images, **Ctrl+Alt+V**. Keeps
   the newest 500 unpinned and 500 pinned items (oldest trimmed first in each).
   Copies that password managers
   mark as private are never recorded. **Settings > Clipboard & OCR > Keep clipboard
-  history** stops recording new copies; what is saved stays until you clear it.
+  history** stops recording new copies; what is saved stays until you clear it. History can also clear after a PC
+  restart, with pinned clips kept.
 - **Smart OCR.** **Ctrl+Alt+O**, drag a box over anything on screen, the text is read
   offline by Windows OCR and copied.
 - **Prayer times.** Worldwide via Aladhan, with the calculation method picked per
@@ -98,22 +102,23 @@ key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End 
 with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers,
 no key needed.
 
-## What's new in 0.3.5
+## What's new in 0.4.0
 
-- Clipboard filters in Shelf: All, Text, Images, Links and Pinned chips
-  under the search box.
-- Bluetooth battery ring: while a connected device reports its battery,
-  the ring takes the beatwaves' spot in the pill.
-- Ask and Translate footer chips are clickable buttons now.
-- Settings sidebar drops the rainbow tiles. Buttons are solid, labels
-  read in sentence case, and glow effects start off on a fresh install.
-- Flat logo, banner and tray icon. Solid violet and gold eyes, no glow.
-- Shelf tiles lift when you press them, the panel clock rolls its digits,
-  and Steam shortcut icons show on Shelf instead of a blank document.
+- Minimalist mode, off by default. Home drops the widgets, media sits left,
+  lyrics split to the right, and only Spotify shows as a source.
+- Appearance settings for shape, size, open size and motion.
+- Water reminder in Tools, off by default, and clipboard history can clear
+  after a PC restart while pinned clips stay.
+- Home and the other sections are shorter. Track details shows the album and
+  length, and the lyrics icon swaps lyrics into that slot.
+- Beatwaves grow from the middle, up and down. Lyric lines slide and fade
+  as the song moves on.
+- Lyrics stay in sync between minimalist and normal mode. Clicks beside the
+  open panel reach the app underneath, and fullscreen video hides the notch.
 
 ## Install
 
-1. Download `Paranoia_0.3.5_x64-setup.exe` from the
+1. Download `Paranoia_0.4.0_x64-setup.exe` from the
    [latest release](https://github.com/d2rkzzz/Paranoia/releases/latest) and run it.
    It installs for your user only, no admin rights needed. If WebView2 is missing
    (rare on Windows 10/11), the installer fetches it from Microsoft.
@@ -195,7 +200,7 @@ same page and keeps your old shortcut. Nothing is saved until Windows accepts th
 Settings has a macOS System Settings feel (sidebar, grouped cards, search) and everything
 applies live:
 
-- **Appearance:** color themes (preset gradients, a solid color, your own two-color
+- **Appearance:** shape, size, open size and motion, plus color themes (preset gradients, a solid color, your own two-color
   gradient, or *Surprise me*), 13 built-in fonts, and **+ Add font** for your own
   `.ttf`/`.otf`/`.woff` file. Widget squares can wear a warm-to-cool gradient.
 - **Media Player:** cover styles (default, rounded, rotating, bouncy, off, with speed and
@@ -285,7 +290,7 @@ npm run typecheck
 
 `npm run app:build` regenerates the app icons from `assets/icon.svg`, then writes
 `src-tauri/target/release/paranoia.exe` and the installer at
-`src-tauri/target/release/bundle/nsis/Paranoia_0.3.5_x64-setup.exe`. The first build
+`src-tauri/target/release/bundle/nsis/Paranoia_0.4.0_x64-setup.exe`. The first build
 downloads Rust crates and the NSIS tool, so it needs internet and takes a few minutes.
 
 ```

@@ -1,12 +1,12 @@
 {
-    "version": "0.3.5",
+    "version": "0.4.0",
     "description": "A living notch for Windows with music, synced lyrics, calendar, to-dos, clipboard and a file shelf.",
     "homepage": "https://github.com/d2rkzzz/Paranoia",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/d2rkzzz/Paranoia/releases/download/v0.3.5/Paranoia_0.3.5_x64-setup.exe",
-            "hash": "0e0add2db6191132b804a9f3622cf708845581d2723188f641a74b255e3bc06f"
+            "url": "https://github.com/d2rkzzz/Paranoia/releases/download/v0.4.0/Paranoia_0.4.0_x64-setup.exe",
+            "hash": "716c6e06dbed66320b523d4db14984396a2509d2b3acb0d5bcee5d2e2b060503"
         }
     },
     "installer": {
