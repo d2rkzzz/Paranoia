@@ -231,7 +231,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5p
 .tab.on { color: var(--text); background: rgba(255, 255, 255, 0.09); }
 .tab .t-label { display: none; }
 .tab.on .t-label { display: inline; }
-.panel-clock { font-size: 13px; font-weight: 600; color: var(--text); margin: 0 3px 0 6px; letter-spacing: 0.02em; }
+.panel-clock { font-size: 13px; font-weight: 600; color: var(--text); margin: 0 5px 0 6px; letter-spacing: 0.02em; }
 .panel-body { flex: 1; min-height: 0; padding: 6px 14px 14px; overflow: hidden; }
 .scroll { overflow-y: auto; min-height: 0; }
 
@@ -2731,7 +2731,7 @@ html[data-reduce-gpu="1"] .home.minimal-lyrics .lyrics .ly { transition: none; a
 }
 .island.minimal-home.minimal-home-lyrics .panel-inner { height: 224px; }
 .island.minimal-home .panel-head { padding: 6px 8px 2px; }
-.island.minimal-home .panel-temp { margin-right: -3px; }
+.island.minimal-home .panel-temp { margin-right: -1px; }
 .island.minimal-home .panel-clock { margin-right: 2px; }
 /* Minimal lyric pill: clock left, current line centre, beatwaves right.
    .pill-minimal is absolute inset:0, so it bypasses .pill-row's 12px
