@@ -2917,3 +2917,16 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 @media (prefers-reduced-motion: reduce) {
   .side-search input::placeholder, button:disabled { transition: none; }
 }
+
+/* Minimal Home header inset fix: island is 552px border-box with a
+   1px border, so its content box is 550px. panel-inner was also
+   552px, overflowing 2px past the right edge and eating the header
+   padding, so margin tweaks on the temp barely moved it. Inner now
+   fills the content box exactly; 7px header padding + 1px border
+   puts nav at x=8 and temp ending 8px inside the outer edge. */
+.island.minimal-home:not(.minimal-home-lyrics) .panel-inner,
+.island.minimal-home.minimal-home-lyrics .panel-inner {
+  width: 100%; margin-left: 0;
+}
+.island.minimal-home .panel-head { padding: 6px 7px 2px; }
+.island.minimal-home .panel-temp { margin-right: 0; }
