@@ -21,7 +21,7 @@ import { About } from "../about/About";
 const SECTIONS = [
   { id: "welcome", name: "Welcome", icon: "spark", kw: "setup gemini key city calendar start" },
   { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock keyboard language bluetooth" },
-  { id: "widgets", name: "Notch & widgets", icon: "home", kw: "style classic floating glass notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
+  { id: "widgets", name: "Notch & widgets", icon: "home", kw: "style classic floating glass frosted notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
   { id: "appearance", name: "Appearance", icon: "sliders", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font" },
   { id: "sections", name: "Sections", icon: "tasks", kw: "show hide visible hidden reorder order move tabs panel home calendar to-do tools shelf clipboard sections" },
@@ -276,7 +276,7 @@ function General() {
       >
         <Toggle on={s.minimized} onChange={(v) => patch({ minimized: v })} />
       </Opt>
-      <Opt title="Reduce GPU usage" desc="Stops the looping animations (beatwaves, spinning cover, title effects) and simplifies the Glass sheen. Turn this on if Task Manager shows the WebView2 GPU process eating CPU.">
+      <Opt title="Reduce GPU usage" desc="Stops the looping animations (beatwaves, spinning cover, title effects) and simplifies the frosted glass. Turn this on if Task Manager shows the WebView2 GPU process eating CPU.">
         <Toggle on={s.motion === "battery"} onChange={(v) => patch({ motion: v ? "battery" : "fluid", reduceGpu: v })} />
       </Opt>
       <Opt title="Windows notifications in the notch" desc="New Windows notifications flash in the pill and land in the Calendar list. Windows may ask for access the first time; titles never leave your PC.">
@@ -732,9 +732,9 @@ function Appearance() {
     <>
       <h1>Appearance</h1>
       <p className="lead">Shape, size and motion first. Colours and font below. Changes apply live.</p>
-      <Opt title="Shape" desc="Notch hangs from the top edge. Island floats below it. Glass floats with a translucent rim.">
+      <Opt title="Shape" desc="Notch hangs from the top edge. Island floats below it. Frosted floats as frosted glass.">
         <div className="segmented" style={{ width: 230 }}>
-          {([["classic", "Notch"], ["floating", "Island"], ["glass", "Glass"]] as const).map(([id, name]) => (
+          {([["classic", "Notch"], ["floating", "Island"], ["glass", "Frosted"]] as const).map(([id, name]) => (
             <button key={id} className={`wopt ${s.notchStyle === id ? "on" : ""}`} aria-pressed={s.notchStyle === id} onClick={() => patch({ notchStyle: id })}><span>{name}</span></button>
           ))}
         </div>

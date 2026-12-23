@@ -114,92 +114,65 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 6p
 .island.s-floating.open { border-radius: 26px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); }
 .island.s-glass {
   top: 8px; border-radius: 20px;
-  /* Liquid Glass B: layered translucency, a strong specular top edge, side
-     light, inner glow and a chromatic rim, so the pill reads as a piece of
-     glass floating over the desktop instead of a solid black bar. The base
-     stays darker than the browser prototype on purpose: WebView2 cannot
-     blur the desktop behind this transparent window, so the tint itself has
-     to keep white text readable over a bright wallpaper. --cover-tint is
-     sampled from the album art in Notch.tsx (accent fallback). */
+  /* Frosted glass: a milky translucent wash with fine grain and a soft
+     diffuse sheen, replacing the old tinted liquid-glass gradients.
+     WebView2 cannot blur the desktop behind this transparent window
+     (backdrop-filter only repainted the pill itself at ~12% CPU), so the
+     frost is carried by the wash + grain; the base stays deep enough for
+     white text over a bright wallpaper. --cover-tint is sampled from the
+     album art in Notch.tsx (accent fallback) and kept faint. */
   --glass-tint: var(--cover-tint, var(--accent2));
   background:
-    radial-gradient(120% 90% at 18% 0%, color-mix(in srgb, var(--glass-tint) 34%, transparent), transparent 55%),
-    radial-gradient(90% 80% at 88% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.05) 42%, rgba(255, 255, 255, 0.10)),
-    linear-gradient(150deg, color-mix(in srgb, var(--glass-tint) 30%, rgba(24, 22, 38, 0.66)), rgba(18, 16, 28, 0.74) 52%, rgba(10, 9, 16, 0.82));
-  border: 1px solid rgba(255, 255, 255, 0.36);
+    radial-gradient(130% 110% at 50% -30%, rgba(255, 255, 255, 0.22), transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03) 46%, rgba(255, 255, 255, 0.06)),
+    linear-gradient(160deg, color-mix(in srgb, var(--glass-tint) 12%, rgba(30, 30, 38, 0.62)), rgba(22, 22, 30, 0.70) 54%, rgba(14, 14, 20, 0.78));
+  border: 1px solid rgba(255, 255, 255, 0.28);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    inset 1px 0 0 rgba(255, 255, 255, 0.38),
-    inset -1px 0 0 color-mix(in srgb, var(--accent2) 42%, rgba(255, 255, 255, 0.18)),
-    inset 0 -14px 24px rgba(255, 255, 255, 0.10),
-    inset 0 14px 24px rgba(255, 255, 255, 0.08),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.10),
-    0 3px 10px rgba(0, 0, 0, 0.20),
-    0 14px 36px rgba(0, 0, 0, 0.26),
-    0 4px 18px color-mix(in srgb, var(--glass-tint) 14%, transparent);
-  /* No backdrop-filter on purpose: this window is transparent, so it can
-     never blur the desktop behind it -- it only made WebView2 repaint a
-     22px blur+saturate of the pill on every animated frame inside it
-     (beatwaves, spinning cover), which showed up as ~12% CPU in the
-     WebView2 GPU process and "Very high" power usage. The gradients, rim
-     and sheen above carry the Liquid Glass B look on their own. */
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 -16px 28px rgba(255, 255, 255, 0.06),
+    inset 0 16px 28px rgba(255, 255, 255, 0.05),
+    0 3px 10px rgba(0, 0, 0, 0.18),
+    0 14px 36px rgba(0, 0, 0, 0.24);
 }
-/* Chromatic rim: a masked gradient ring, bright at the lit corner and
-   accent-tinted at the far edge, like light bending through the rim. */
+/* Frost grain: static fine noise over the wash, the texture that makes
+   the surface read as frosted instead of merely translucent. */
 .island.s-glass::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
-  pointer-events: none; z-index: 0; padding: 1.5px; opacity: 0.85;
-  background: linear-gradient(115deg,
-    rgba(255, 255, 255, 0.85),
-    color-mix(in srgb, var(--accent) 45%, transparent) 30%,
-    transparent 52%,
-    transparent 72%,
-    color-mix(in srgb, var(--accent2) 55%, rgba(140, 220, 255, 0.35)));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
+  pointer-events: none; z-index: 0; opacity: 0.5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.16'/%3E%3C/svg%3E");
 }
-/* Specular sheen: the soft bright cap along the top of the glass. */
+/* Diffuse sheen: broad soft light across the top, no hard specular cap. */
 .island.s-glass::after {
-  content: ""; position: absolute; left: 8%; right: 8%; top: 3px;
-  height: min(38%, 52px); border-radius: 999px;
+  content: ""; position: absolute; left: 4%; right: 4%; top: 0;
+  height: min(52%, 64px); border-radius: 999px;
   pointer-events: none; z-index: 0;
-  background: radial-gradient(60% 100% at 50% 0%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 78%);
-  opacity: 0.6;
+  background: radial-gradient(70% 100% at 50% 0%, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 80%);
+  opacity: 0.7;
 }
 .island.s-glass > .pill, .island.s-glass > .panel { z-index: 1; }
 .island.s-glass.open {
   border-radius: 26px;
-  /* Stay translucent and glassy when open instead of snapping solid; a
-     little deeper than the pill so panel text stays readable. */
+  /* Same frost when open, a little deeper so panel text stays readable. */
   background:
-    radial-gradient(90% 60% at 15% 0%, color-mix(in srgb, var(--glass-tint) 26%, transparent), transparent 55%),
-    radial-gradient(70% 55% at 92% 100%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 40%, rgba(255, 255, 255, 0.07)),
-    linear-gradient(155deg, color-mix(in srgb, var(--glass-tint) 24%, rgba(22, 20, 34, 0.80)), rgba(16, 14, 24, 0.87) 52%, rgba(10, 9, 16, 0.91));
+    radial-gradient(120% 80% at 50% -20%, rgba(255, 255, 255, 0.16), transparent 56%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 42%, rgba(255, 255, 255, 0.05)),
+    linear-gradient(160deg, color-mix(in srgb, var(--glass-tint) 10%, rgba(28, 28, 36, 0.80)), rgba(20, 20, 28, 0.86) 54%, rgba(13, 13, 19, 0.90));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.62),
-    inset 1px 0 0 rgba(255, 255, 255, 0.28),
-    inset -1px 0 0 color-mix(in srgb, var(--accent2) 34%, rgba(255, 255, 255, 0.14)),
-    inset 0 -18px 30px rgba(255, 255, 255, 0.07),
-    inset 0 18px 30px rgba(255, 255, 255, 0.06),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
-    0 6px 16px rgba(0, 0, 0, 0.22),
-    0 24px 52px rgba(0, 0, 0, 0.30),
-    0 6px 24px color-mix(in srgb, var(--glass-tint) 12%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    inset 0 -20px 34px rgba(255, 255, 255, 0.05),
+    inset 0 20px 34px rgba(255, 255, 255, 0.04),
+    0 6px 16px rgba(0, 0, 0, 0.20),
+    0 24px 52px rgba(0, 0, 0, 0.28);
 }
-/* Mini glass circle: same rim and sheen, scaled down. */
-.island.s-glass.mini::after { left: 14%; right: 14%; top: 2px; height: 42%; opacity: 0.75; }
+/* Mini frosted circle: same wash and grain, scaled down. */
+.island.s-glass.mini::after { left: 10%; right: 10%; top: 1px; height: 52%; opacity: 0.8; }
 .island.s-glass.mini {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    inset 1px 0 0 rgba(255, 255, 255, 0.42),
-    inset -1px 0 0 color-mix(in srgb, var(--accent2) 45%, rgba(255, 255, 255, 0.2)),
-    inset 0 -8px 14px rgba(255, 255, 255, 0.12),
-    0 8px 22px rgba(0, 0, 0, 0.45),
-    0 3px 14px color-mix(in srgb, var(--glass-tint) 30%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -8px 14px rgba(255, 255, 255, 0.08),
+    0 8px 22px rgba(0, 0, 0, 0.4);
 }
 
 .pill { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; gap: 10px; transition: opacity 0.2s; }
@@ -2149,7 +2122,7 @@ html[data-reduce-gpu="1"] .icon-btn.pin-pulse svg { animation: none; }
    so the light stays locked under the cursor. */
 .island { border: 1px solid rgba(255, 255, 255, 0.10); }
 .island.s-classic { border-top-color: transparent; }
-.island.s-glass { border-color: rgba(255, 255, 255, 0.36); }
+.island.s-glass { border-color: rgba(255, 255, 255, 0.28); }
 .island > .pill, .island > .panel { z-index: 1; }
 .spot-wash, .spot-ring,
 .island .card::before, .island .card::after, .island .widget::before, .island .widget::after,
