@@ -1,5 +1,6 @@
 mod alarm;
 mod clip;
+mod crash;
 mod kv;
 mod media;
 mod notch;
@@ -369,7 +370,7 @@ fn register_shortcuts(
         if let Some(want) = requested.get(action) {
             match parse_shortcut(want) {
                 Some(parsed) => choices.push(parsed),
-                None => eprintln!("Hotkey {want} for {action} is not a valid combo, using default"),
+                None => crash::warn(&format!("Hotkey combo for {action} is not valid, using default")),
             }
         }
         for choice in fallback_choices(action) {
@@ -390,7 +391,7 @@ fn register_shortcuts(
                     new_map.push((sc, action.to_string()));
                     break;
                 }
-                Err(e) => eprintln!("Hotkey {label} for {action} is taken: {e}"),
+                Err(e) => crash::warn(&format!("Hotkey {label} for {action} is taken: {e}")),
             }
         }
         active.push((action.to_string(), got));
@@ -563,6 +564,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    crash::init_early();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             sys::open_settings(app, None);
@@ -612,6 +614,9 @@ pub fn run() {
         .manage(ocr::OcrState::default())
         .manage(alarm::AlarmState::default())
         .setup(move |app| {
+            if let Ok(dir) = app.path().app_data_dir() {
+                crash::init(dir);
+            }
             let handle = app.handle().clone();
             app.manage(kv::Kv::load(&handle));
             if let Some(s) = app.state::<kv::Kv>().get("settings") {

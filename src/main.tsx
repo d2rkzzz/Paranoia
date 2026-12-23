@@ -18,6 +18,10 @@ const syncVisibility = () =>
 document.addEventListener("visibilitychange", syncVisibility);
 syncVisibility();
 document.documentElement.dataset.win = label;
+// Dev-only stall tracer, notch window only; stripped from release builds.
+if (import.meta.env.DEV && label === "notch") {
+  void import("./lib/stall").then((m) => m.startStallTracer());
+}
 
 // No browser context menu or reload shortcuts in a desktop app.
 window.addEventListener("contextmenu", (e) => {
