@@ -30,6 +30,9 @@ png = "0.17"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 clipboard-win = "5"
 wmi = "0.14"
+# HyperGlass engine, copied exactly as its own crate from rustyfiles (MIT,
+# see THIRD-PARTY-NOTICES.md). Pinned: upstream is young and moves fast.
+rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "1dd021a86960405c53578cd615d0ecae6dfa6ec9", package = "rf-glass" }
 
 [dependencies.windows]
 version = "0.62"

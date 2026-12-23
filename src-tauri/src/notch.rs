@@ -796,3 +796,164 @@ pub fn notch_set_hold(window: tauri::WebviewWindow, state: State<'_, NotchState>
     if window.label() != "notch" { return; }
     if let Ok(mut st) = state.0.lock() { st.hold_pill = hold; }
 }
+
+// ---------------------------------------------------------------- HyperGlass
+// The glass engine is rustyfiles' rf-glass crate, copied exactly through a
+// pinned git dependency (MIT, THIRD-PARTY-NOTICES.md): it captures the live
+// screen behind the window, keeps this window out of that capture, and a
+// pixel shader bends and frosts it into a DirectComposition swap chain
+// behind the WebView2 scene. The island is only part of this transparent
+// window, so the glass is a shape (the pill/panel rectangle) inside it,
+// and this thread eases that shape with the same 380ms curve the CSS
+// island morphs with, retargeting mid-flight like a CSS transition.
+
+struct GlassCtl {
+    enabled: bool,
+    /// Island corner radius in visual logical px (frontend sends it with
+    /// the style: pill 20, open panel 26, mini circle 18, pre-scaled).
+    radius: f64,
+    running: bool,
+}
+
+static GLASS: Mutex<GlassCtl> = Mutex::new(GlassCtl { enabled: false, radius: 20.0, running: false });
+
+#[tauri::command]
+pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bool, radius: f64) {
+    if window.label() != "notch" { return; }
+    let spawn = {
+        let Ok(mut g) = GLASS.lock() else { return };
+        g.enabled = enabled;
+        g.radius = radius;
+        if enabled && !g.running {
+            g.running = true;
+            true
+        } else {
+            false
+        }
+    };
+    if spawn {
+        let app = app.clone();
+        thread::spawn(move || glass_thread(app));
+    }
+    if !enabled {
+        if let Some(h) = hwnd_of(&window) {
+            rf_glass::detach(h.0 as isize);
+        }
+    }
+}
+
+/// CSS cubic-bezier(0.2, 0.9, 0.25, 1.05), the island morph curve: y for x.
+fn morph_ease(x: f32) -> f32 {
+    let (x1, y1, x2, y2) = (0.2f32, 0.9f32, 0.25f32, 1.05f32);
+    let bez = |t: f32, a: f32, b: f32| {
+        let u = 1.0 - t;
+        3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t
+    };
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if bez(mid, x1, x2) < x { lo = mid; } else { hi = mid; }
+    }
+    bez((lo + hi) / 2.0, y1, y2)
+}
+
+fn glass_thread(app: AppHandle) {
+    let mut failed = false;
+    let mut attached = false;
+    let mut cur = [0.0f32; 4]; // device px shape now on screen
+    let mut cur_r = 0.0f32;
+    let mut from = cur;
+    let mut from_r = 0.0f32;
+    let mut target = cur;
+    let mut target_r = 0.0f32;
+    let mut anim_start: Option<Instant> = None;
+    let mut opacity = 1.0f32;
+    loop {
+        let (enabled, radius) = match GLASS.lock() {
+            Ok(g) => (g.enabled, g.radius),
+            Err(_) => (false, 20.0),
+        };
+        if !enabled {
+            break;
+        }
+        let Some(win) = app.get_webview_window("notch") else { break };
+        let Some(hwnd) = hwnd_of(&win) else { break };
+        let hwnd = hwnd.0 as isize;
+        let dpi = win.scale_factor().unwrap_or(1.0);
+        let (rect, peeking) = {
+            let state = app.state::<NotchState>();
+            let Ok(st) = state.0.lock() else { break };
+            (if st.expanded { st.panel } else { st.pill }, st.peeking)
+        };
+        let want = [
+            (rect.x * dpi) as f32,
+            (rect.y * dpi) as f32,
+            (rect.w * dpi) as f32,
+            (rect.h * dpi) as f32,
+        ];
+        let want_r = (radius * dpi) as f32;
+        let opts = |shape: [f32; 4], r: f32| rf_glass::GlassOptions {
+            dark: true,
+            radius_px: Some(r),
+            cut_corners: true,
+            shape: Some(shape),
+            shadow: Some(rf_glass::Shadow::SOFT),
+        };
+        if !attached {
+            // First frame lands exactly on the island, no grow-in.
+            cur = want;
+            cur_r = want_r;
+            from = want;
+            from_r = want_r;
+            target = want;
+            target_r = want_r;
+            if !rf_glass::attach_with(hwnd, opts(cur, cur_r)) {
+                let _ = app.emit_to("notch", "notch-glass-failed", ());
+                failed = true;
+                break;
+            }
+            attached = true;
+        }
+        if matches!(rf_glass::state(hwnd), rf_glass::GlassState::Failed(_)) {
+            // Engine gave up (no D3D11, capture refused): frontend falls
+            // back to the frosted CSS wash, nothing breaks.
+            rf_glass::detach(hwnd);
+            let _ = app.emit_to("notch", "notch-glass-failed", ());
+            failed = true;
+            break;
+        }
+        if want != target || (want_r - target_r).abs() > 0.5 {
+            from = cur;
+            from_r = cur_r;
+            target = want;
+            target_r = want_r;
+            anim_start = Some(Instant::now());
+        }
+        let mut animating = false;
+        if let Some(start) = anim_start {
+            let t = (start.elapsed().as_millis() as f32 / 380.0).min(1.0);
+            let e = morph_ease(t);
+            for i in 0..4 {
+                cur[i] = from[i] + (target[i] - from[i]) * e;
+            }
+            cur_r = from_r + (target_r - from_r) * e;
+            rf_glass::set_options(hwnd, opts(cur, cur_r));
+            if t >= 1.0 {
+                anim_start = None;
+            } else {
+                animating = true;
+            }
+        }
+        // Peek fades the island out in CSS; the glass must go with it.
+        let want_opacity = if peeking { 0.0 } else { 1.0 };
+        if (want_opacity - opacity).abs() > 0.01 {
+            opacity = want_opacity;
+            rf_glass::set_effects(hwnd, rf_glass::GlassEffects { opacity, ..Default::default() });
+        }
+        thread::sleep(Duration::from_millis(if animating { 16 } else { 50 }));
+    }
+    if let Ok(mut g) = GLASS.lock() {
+        g.running = false;
+        if failed { g.enabled = false; }
+    }
+}

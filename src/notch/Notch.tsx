@@ -422,7 +422,7 @@ export function Notch() {
   // pre-blurred on a tiny canvas and painted as the island's own
   // background, so it can never overflow the border radius (the old
   // blurred <img> layer squared/cut the corners in WebView2).
-  const dynOn = s.dynamicBg && !s.reduceGpu && media.has && !!cover;
+  const dynOn = s.dynamicBg && !s.reduceGpu && s.notchStyle !== "glass" && media.has && !!cover;
   const [dynImg, setDynImg] = useState("");
   useEffect(() => {
     if (!dynOn || !cover) { setDynImg(""); return; }
@@ -489,6 +489,9 @@ export function Notch() {
   useEvent("ocr-collapse", () => { setOpen(false); void invoke("notch_collapse").catch(() => {}); });
   const [peek, setPeek] = useState(false);
   useEvent<boolean>("notch-peek", (v) => setPeek(v));
+  // HyperGlass engine failed (no D3D11 / capture refused): frosted CSS wash instead.
+  const [glassFailed, setGlassFailed] = useState(false);
+  useEvent("notch-glass-failed", () => setGlassFailed(true));
   // User order first, hidden sections dropped: tab bar, indicator,
   // wheel/arrow cycling and fallbacks all read this one list.
   const visibleTabs = s.sectionOrder.flatMap((id) => {
@@ -754,6 +757,19 @@ export function Notch() {
     });
   }, [pw, ph, top, scale, openScale, winScale, openW, openH]);
 
+  // HyperGlass: rustyfiles' rf-glass engine draws the live screen behind
+  // the island, bent and frosted. Rust tracks the pill/panel rects above
+  // and eases the glass shape with the island morph. Battery motion or a
+  // failed engine keeps the frosted CSS wash (glass-fallback class).
+  const glassOn = s.notchStyle === "glass" && s.motion !== "battery" && !glassFailed;
+  useEffect(() => {
+    if (s.notchStyle !== "glass") setGlassFailed(false);
+  }, [s.notchStyle]);
+  useEffect(() => {
+    const radius = open ? 26 * openScale : mini ? 18 * scale : 20 * scale;
+    void invoke("notch_set_glass", { enabled: glassOn, radius }).catch(() => setGlassFailed(true));
+  }, [glassOn, open, mini, scale, openScale]);
+
   useEffect(() => {
     const t = window.setTimeout(preloadTabs, 2500);
     return () => window.clearTimeout(t);
@@ -785,7 +801,7 @@ export function Notch() {
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
-        className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
+        className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${s.notchStyle === "glass" && !glassOn ? "glass-fallback" : ""} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
       >
