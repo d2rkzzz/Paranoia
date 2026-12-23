@@ -93,6 +93,7 @@ fn ask_open(app: AppHandle, window: tauri::WebviewWindow, mode: String, prefill:
 fn ask_hide(app: AppHandle, window: tauri::WebviewWindow) {
     if window.label() != "ask" { return; }
     if let Some(w) = app.get_webview_window("ask") {
+        notch::ask_glass_detach(&w);
         let _ = w.hide();
     }
 }
@@ -805,6 +806,7 @@ pub fn run() {
             kv::kv_patch,
             notch::notch_set_rects,
             notch::notch_set_glass,
+            notch::ask_set_glass,
             notch::notch_glass_capture_mode,
             notch::notch_set_pinned,
             notch::notch_set_dragging,

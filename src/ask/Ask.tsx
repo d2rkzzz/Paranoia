@@ -68,6 +68,7 @@ export function Ask() {
   const modeRef = useRef<HTMLDivElement>(null);
   const [ind, setInd] = useState({ x: 0, w: 0, on: false });
   const [closing, setClosing] = useState(false);
+  const [glassFailed, setGlassFailed] = useState(false);
   const closeTimer = useRef<number>(0);
 
   // Close with a short settle-out instead of vanishing; reopening (ask-open)
@@ -149,6 +150,30 @@ export function Ask() {
       un.then((f) => f());
     };
   }, []);
+
+  // HyperGlass behind the card in glass mode, same engine as the island.
+  // Battery motion or a failed attach keeps the frosted CSS wash.
+  const glassOn = s.notchStyle === "glass" && s.motion !== "battery" && !glassFailed;
+  useEffect(() => {
+    if (s.notchStyle !== "glass") setGlassFailed(false);
+  }, [s.notchStyle]);
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    if (!glassOn) {
+      void invoke("ask_set_glass", { enabled: false, x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+      return;
+    }
+    const send = () => {
+      const r = el.getBoundingClientRect();
+      void invoke("ask_set_glass", { enabled: true, x: r.x, y: r.y, w: r.width, h: r.height })
+        .catch(() => setGlassFailed(true));
+    };
+    send();
+    const ro = new ResizeObserver(send);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [glassOn, closing]);
 
   // Size the window to the card so nothing invisible blocks clicks.
   useLayoutEffect(() => {
@@ -351,7 +376,7 @@ export function Ask() {
   return (
     <div className="ask-root" onMouseDown={(e) => e.target === e.currentTarget && hide()} onKeyDown={onKey}>
      <div className="ask-wrap">
-      <div className={`ask-card${closing ? " closing" : ""}`} ref={cardRef}>
+      <div className={`ask-card${closing ? " closing" : ""}${s.notchStyle === "glass" ? (glassOn ? " glass" : " glass glass-fallback") : ""}`} ref={cardRef}>
         <div className="ask-top">
           <span className={`ask-ico ${mode === "ask" ? "is-a" : "is-b"}`} aria-hidden>
             <span><Icon name="spark" size={20} className="grad-icon" /></span>

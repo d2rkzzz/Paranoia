@@ -2993,3 +2993,44 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 .island.s-glass .ambient-shade { background: linear-gradient(180deg, rgba(5,5,9,0.10), rgba(5,5,9,0.46)); }
 .island.s-glass .cal-day:hover { background: rgba(255,255,255,0.10); }
 .island.s-glass .cal-day.today { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.34), inset 0 1px 0 rgba(255,255,255,0.25); }
+
+/* Ask/Translate in HyperGlass mode: rf-glass bends/frosts the screen
+   behind the card (ask_set_glass), so the card and its inner surfaces go
+   translucent milky like the island's inner cards and the real glass
+   shows through. Fallback (engine failed / Battery motion) keeps a
+   deeper frosted wash so text stays readable with nothing behind it. */
+.ask-card.glass {
+  background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04) 46%, rgba(255,255,255,0.06)),
+    linear-gradient(180deg, rgba(20,20,28,0.34), rgba(14,14,20,0.42));
+  border-color: rgba(255,255,255,0.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.32), inset 0 -12px 22px rgba(255,255,255,0.04), 0 10px 26px rgba(0,0,0,0.40);
+}
+.ask-card.glass.glass-fallback {
+  background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04) 46%, rgba(255,255,255,0.06)),
+    linear-gradient(180deg, rgba(24,24,34,0.88), rgba(16,16,24,0.92));
+}
+.ask-card.glass .mode,
+.ask-card.glass .field,
+.ask-card.glass .btn:not(.primary) {
+  background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03)), rgba(16,16,24,0.30);
+  border: 1px solid rgba(255,255,255,0.14);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+}
+.ask-card.glass .msg-user {
+  background: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.05)), rgba(16,16,24,0.32);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.24);
+}
+.ask-card.glass .mode button.on { background: rgba(255,255,255,0.14); }
+.ask-card.glass .ask-body,
+.ask-card.glass .quick,
+.ask-card.glass .tr,
+.ask-card.glass .ask-foot { border-top-color: rgba(255,255,255,0.16); }
+.ask-card.glass .tr > div + div {
+  border-left-color: rgba(255,255,255,0.16);
+  background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02)), rgba(16,16,24,0.22);
+}
+.ask-card.glass .msg-model code { background: rgba(255,255,255,0.10); }
+.ask-card.glass .msg-model pre {
+  background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02)), rgba(16,16,24,0.34);
+  border-color: rgba(255,255,255,0.16);
+}
