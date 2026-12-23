@@ -160,7 +160,7 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
                   key={it.path}
                   className={`shelf-tile${gone ? " gone" : ""}${restored.includes(it.path) ? " restored" : ""}${justAdded.includes(it.path) ? " just-added" : ""}`}
                   title={gone ? `${it.path} (moved or deleted)` : it.path}
-                  onDoubleClick={() => !gone && invoke("open_path", { path: it.path })}
+                  onClick={(e) => { if (!gone && !(e.target as HTMLElement).closest("button")) void invoke("open_path", { path: it.path }).catch((err) => say(String(err))); }}
                 >
                   <div className="shelf-ico">
                     {m?.icon ? (

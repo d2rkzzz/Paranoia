@@ -813,6 +813,7 @@ pub fn run() {
             notch::notch_set_hold,
             notch::notch_set_hide_fullscreen,
             notch::notch_collapse,
+            notch::notch_expand,
             notch::notch_set_peek_key,
             notch::notch_list_monitors,
             notch::notch_set_monitor,

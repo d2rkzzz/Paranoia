@@ -583,7 +583,13 @@ pub fn start_poller(app: AppHandle) {
                 // and drags keep the whole window interactive.
                 let outside_panel = st.expanded && !st.pinned && !st.forced && !st.dragging
                     && !(st.panel.w > 0.0 && st.panel.contains(lx, ly, 2.0));
-                let want_ignore = !(st.expanded || st.dragging || st.hold_pill || drag_approach)
+                // One-click open: while the cursor is on the collapsed
+                // pill itself, stop click-through so the click lands on
+                // the island (DOM expands at once) instead of passing to
+                // the app behind. Transparent margins stay click-through;
+                // peek/hidden/fullscreen below still force ignore.
+                let pill_hover = !st.expanded && st.pill.w > 0.0 && st.pill.contains(lx + pill_shift, ly, 4.0);
+                let want_ignore = !(st.expanded || st.dragging || st.hold_pill || drag_approach || pill_hover)
                     || outside_panel
                     || st.user_hidden || st.hidden_for_fullscreen || st.peeking;
                 let next_sleep = if st.user_hidden || st.hidden_for_fullscreen {
@@ -745,6 +751,19 @@ pub fn notch_collapse(app: AppHandle, window: tauri::WebviewWindow, state: State
     if window.label() != "notch" { return; }
     if let (Some(win), Ok(mut st)) = (app.get_webview_window("notch"), state.0.lock()) {
         set_expanded(&app, &win, &mut st, false);
+    }
+}
+
+/// One click on the collapsed pill opens at once (no 90ms hover dwell).
+/// Snooze/update hold keeps its buttons; peek/hidden stay untouched.
+#[tauri::command]
+pub fn notch_expand(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>) {
+    if window.label() != "notch" { return; }
+    if let (Some(win), Ok(mut st)) = (app.get_webview_window("notch"), state.0.lock()) {
+        if st.hold_pill || st.peeking || st.user_hidden || st.hidden_for_fullscreen {
+            return;
+        }
+        set_expanded(&app, &win, &mut st, true);
     }
 }
 

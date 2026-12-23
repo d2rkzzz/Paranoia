@@ -3034,3 +3034,6 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
   background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02)), rgba(16,16,24,0.34);
   border-color: rgba(255,255,255,0.16);
 }
+/* One-click open affordance */
+.shelf-tile:not(.gone) { cursor: pointer; }
+.island[data-state="closed"], .island[data-state="mini"] { cursor: pointer; }
