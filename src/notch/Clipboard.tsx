@@ -17,6 +17,8 @@ function when(ts: number, use24h: boolean) {
 export function Clipboard() {
   const [s] = useSettings();
   const [q, setQ] = useState("");
+  const [dq, setDq] = useState("");
+  useEffect(() => { const t = setTimeout(() => setDq(q), 150); return () => clearTimeout(t); }, [q]);
   const [filter, setFilter] = useState<"all" | "text" | "image" | "link" | "pinned">("all");
   const [confirmClear, setConfirmClear] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
@@ -34,7 +36,7 @@ export function Clipboard() {
   const seq = useRef(0);
   const load = useCallback(() => {
     const my = ++seq.current;
-    invoke<[Item[], number]>("clip_list", { query: q, limit, filter })
+    invoke<[Item[], number]>("clip_list", { query: dq, limit, filter })
       .then(([l, t]) => {
         if (seq.current !== my) return;
         setItems(l);
@@ -44,7 +46,7 @@ export function Clipboard() {
       .catch(() => {
         if (seq.current === my) setErr("Could not load clipboard history.");
       });
-  }, [q, limit, filter]);
+  }, [dq, limit, filter]);
   useEffect(load, [load]);
   useEvent("clipboard-changed", load);
 
@@ -104,7 +106,7 @@ export function Clipboard() {
             >
               {it.kind === "image" ? (
                 <>
-                  <img className="thumb" src={convertFileSrc(it.image)} alt="" />
+                  <img className="thumb" src={convertFileSrc(it.image)} alt="" loading="lazy" decoding="async" />
                   <span className="grow faint" style={{ fontSize: 12, textAlign: "left" }}>Image · {it.width}×{it.height}</span>
                 </>
               ) : (

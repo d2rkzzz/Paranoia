@@ -2942,3 +2942,6 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 /* Unslop pass: remaining keyboard focus (field + translate textarea) */
 .field:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 1px; }
 .tr:focus-within { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; border-radius: 10px; }
+
+/* Perf: off-screen clipboard rows skip layout/paint until scrolled near. */
+.clip-item { content-visibility: auto; contain-intrinsic-size: auto 48px; }
