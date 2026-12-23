@@ -890,50 +890,14 @@ pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bo
     }
 }
 
-static ASK_GLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// HyperGlass behind the Ask/Translate card too: same rf-glass engine,
-/// attached to the ask window with the card rect (logical px, frontend
-/// sends it on resize). Failure returns Err so the frontend keeps the
-/// frosted CSS wash instead of a see-through card.
-#[tauri::command]
-pub fn ask_set_glass(window: tauri::WebviewWindow, enabled: bool, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
-    if window.label() != "ask" { return Ok(()); }
-    let Some(hwnd) = hwnd_of(&window) else { return Err("no hwnd".into()) };
-    let hwnd = hwnd.0 as isize;
-    if !enabled {
-        ask_glass_detach(&window);
-        return Ok(());
-    }
-    rf_glass::set_look(rf_glass::LookParams { frost: 10.0, ..rf_glass::LookParams::DEFAULT });
-    let dpi = window.scale_factor().unwrap_or(1.0);
-    let opts = rf_glass::GlassOptions {
-        dark: true,
-        radius_px: Some((20.0 * dpi) as f32),
-        cut_corners: true,
-        shape: Some([(x * dpi) as f32, (y * dpi) as f32, (w * dpi) as f32, (h * dpi) as f32]),
-        shadow: Some(rf_glass::Shadow::SOFT),
-    };
-    if ASK_GLASS.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        rf_glass::set_options(hwnd, opts);
-        Ok(())
-    } else if rf_glass::attach_with(hwnd, opts) {
-        Ok(())
-    } else {
-        ASK_GLASS.store(false, std::sync::atomic::Ordering::SeqCst);
-        rf_glass::lift_leftover_exclusion(hwnd);
-        Err("glass attach failed".into())
-    }
-}
-
-/// Detach Ask glass on hide so capture stops and no leftover exclusion
-/// keeps the hidden window out of screenshots.
+/// Ask never attaches the glass engine (it showed a tiny square
+/// instead of the card, #231). Detach unconditionally on open/hide so
+/// any leftover engine or capture exclusion from an older build in
+/// this process is cleared; a no-op when nothing was attached.
 pub fn ask_glass_detach(window: &tauri::WebviewWindow) {
-    if ASK_GLASS.swap(false, std::sync::atomic::Ordering::SeqCst) {
-        if let Some(hwnd) = hwnd_of(window) {
-            rf_glass::detach(hwnd.0 as isize);
-            rf_glass::lift_leftover_exclusion(hwnd.0 as isize);
-        }
+    if let Some(hwnd) = hwnd_of(window) {
+        rf_glass::detach(hwnd.0 as isize);
+        rf_glass::lift_leftover_exclusion(hwnd.0 as isize);
     }
 }
 

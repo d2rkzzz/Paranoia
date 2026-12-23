@@ -69,6 +69,12 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
         let _ = w.hide();
         return;
     }
+    // Recover from any collapsed window state left by an older build
+    // (Ask showed as a tiny square, #231/#234): no glass engine on this
+    // window, and the full size is restored before every show. The
+    // frontend ResizeObserver then shrinks height to the card.
+    notch::ask_glass_detach(&w);
+    let _ = w.set_size(tauri::LogicalSize::new(760.0, 560.0));
     // Center on the monitor that has the cursor, a little above the middle.
     if let Ok(pos) = app.cursor_position() {
         if let Ok(Some(m)) = w.monitor_from_point(pos.x, pos.y) {
@@ -811,7 +817,6 @@ pub fn run() {
             kv::kv_patch,
             notch::notch_set_rects,
             notch::notch_set_glass,
-            notch::ask_set_glass,
             notch::notch_glass_capture_mode,
             notch::notch_set_pinned,
             notch::notch_set_dragging,

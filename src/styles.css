@@ -303,7 +303,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 6p
 .ask-root { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: 22px 26px 30px; }
 .ask-wrap { position: relative; width: 100%; }
 .ask-card {
-  width: 100%; background: #100f16; border: 1px solid var(--line2); border-radius: 20px;
+  width: 100%; min-height: 120px; background: #100f16; border: 1px solid var(--line2); border-radius: 20px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55); overflow: hidden; display: flex; flex-direction: column;
   animation: pop 0.16s ease-out;
 }
