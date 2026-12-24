@@ -41,7 +41,7 @@ function RadioTileView({ kind, label, icon, tile, pending, onToggle }: {
         <span className="radio-status" aria-live="polite"><span key={status} className="w-val">{status}</span></span>
       </span>
       <span className="radio-slot" aria-hidden="true">
-        {busy ? <span className="radio-spin" /> : <span className={`switch${tile.state === "on" ? " on" : ""}`} />}
+        <span className={`switch radio-switch${(pending ?? tile.state === "on") ? " on" : ""}${busy ? " busy" : ""}`} />
       </span>
     </button>
   );
@@ -84,7 +84,7 @@ export function Tools() {
   const left = f.mode === "idle" ? total : focusRemaining(f);
   const frac = f.mode === "idle" ? 0 : 1 - left / total;
   const running = f.endsAt !== null;
-  const R = 56;
+  const R = 44;
   const C = 2 * Math.PI * R;
   const act = (a: Parameters<typeof focusAction>[0]) => focusAction(a, s.focusMinutes, s.breakMinutes);
 
@@ -94,8 +94,8 @@ export function Tools() {
       <div className="card col tool-card tool-focus" style={{ alignItems: "center" }}>
         <div key={f.mode} className="label w-val" style={{ alignSelf: "flex-start" }}>{f.mode === "break" ? "Break" : "Focus"}</div>
         <div className="focus-ring">
-          <svg width="124" height="124">
-            <circle cx="62" cy="62" r={R} stroke="rgba(255,255,255,.1)" strokeWidth="6" fill="none" />
+          <svg width="100" height="100">
+            <circle cx="50" cy="50" r={R} stroke="rgba(255,255,255,.1)" strokeWidth="6" fill="none" />
             <defs>
               <linearGradient id="fg" x1="0" x2="1">
                 <stop offset="0" stopColor="#ffb06b" />
@@ -103,7 +103,7 @@ export function Tools() {
                 <stop offset="1" stopColor="#8a7dff" />
               </linearGradient>
             </defs>
-            <circle cx="62" cy="62" r={R} stroke="url(#fg)" strokeWidth="6" fill="none" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: "stroke-dashoffset .5s" }} />
+            <circle cx="50" cy="50" r={R} stroke="url(#fg)" strokeWidth="6" fill="none" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: "stroke-dashoffset .5s" }} />
           </svg>
           <div style={{ textAlign: "center" }}>
             <div className="focus-time tnum">{fmtClock(left)}</div>
@@ -126,7 +126,7 @@ export function Tools() {
       <div className="card col tool-card tool-water">
         <div className="label">Water</div>
         <div style={{ textAlign: "center" }} aria-live="polite">
-          <span key={water} style={{ fontSize: 30, fontWeight: 600 }} className={`tnum w-val ${water >= s.waterGoal ? "water-done" : ""}`}>{water}</span>
+          <span key={water} style={{ fontSize: 26, fontWeight: 600 }} className={`tnum w-val ${water >= s.waterGoal ? "water-done" : ""}`}>{water}</span>
           <span className="muted"> / {s.waterGoal} glasses</span>
         </div>
         <div className="glasses" aria-hidden="true">
@@ -194,6 +194,7 @@ export function Tools() {
           </div>
         </div>
         <div className="awake-durs" role="group" aria-label="Keep awake duration">
+          <span className="awake-dur-ind" aria-hidden="true" style={{ transform: `translateX(${Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(awake.minutes)) * 100}%)` }} />
           {AWAKE_DURATIONS.map((m) => (
             <button
               key={m}
@@ -211,7 +212,7 @@ export function Tools() {
           aria-pressed={awake.active}
           onClick={() => setAwake(awake.active ? null : awake.minutes)}
         >
-          {awake.active ? "Turn off" : "Keep awake"}
+          <span key={String(awake.active)} className="w-val">{awake.active ? "Turn off" : "Keep awake"}</span>
         </button>
       </div>
     </div>

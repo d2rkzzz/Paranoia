@@ -3191,3 +3191,56 @@ html[data-reduce-gpu="1"] .awake-dot { animation: none; }
 html[data-reduce-gpu="1"] .tool-card:hover, html[data-reduce-gpu="1"] .radio-tile:hover:not(:disabled),
 html[data-reduce-gpu="1"] .tool-awake:hover, html[data-reduce-gpu="1"] .tool-card .btn:hover:not(:disabled),
 html[data-reduce-gpu="1"] .awake-durs button:hover, html[data-reduce-gpu="1"] .tool-focus:hover .focus-ring { transform: none; }
+
+/* Tools fit + noticeable motion fix: panel is 402px tall, so the three
+   cards must fit ~226px. #277 padding/gaps pushed Water past the row and
+   overflow:hidden clipped Add glass. Radio switch also unmounted for a
+   spinner, so its slide never played; it now stays mounted and slides
+   optimistically. Keep-awake durations get a sliding indicator. */
+.tools-wrap { gap: 8px; }
+.tools-grid { gap: 8px !important; }
+.tools-grid .tool-card { padding: 10px 12px; gap: 6px; animation: tools-in .45s var(--ease-spring) backwards; }
+.tools-grid .tool-card:nth-child(2) { animation-delay: .07s; }
+.tools-grid .tool-card:nth-child(3) { animation-delay: .14s; }
+@keyframes tools-in { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+.tool-card:hover { transform: translateY(-2px); }
+.focus-ring { position: relative; line-height: 0; }
+.focus-ring > div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tool-water .glasses { min-height: 20px; }
+.tool-water .glass { width: 16px; height: 20px; transition: transform .22s var(--ease-pop), border-color .18s var(--ease); }
+.tool-water .glass.full { transform: scale(1.08); }
+.radio-strip { gap: 8px; }
+.radio-tile { padding: 8px 12px; animation: tools-in .45s var(--ease-spring) backwards; }
+.radio-strip .radio-tile:nth-child(1) { animation-delay: .2s; }
+.radio-strip .radio-tile:nth-child(2) { animation-delay: .27s; }
+.radio-tile:hover:not(:disabled) { transform: translateY(-2px); }
+.radio-ico, .awake-ico { width: 30px; height: 30px; }
+.radio-slot { width: 42px; }
+.radio-switch { width: 40px; height: 24px; background: rgba(255,255,255,.16); transition: background .3s var(--ease), transform .15s var(--ease); }
+.radio-switch::after { top: 2px; left: 2px; width: 20px; height: 20px; box-shadow: 0 2px 6px rgba(0,0,0,.4); transition: transform .34s var(--ease-pop); }
+.radio-switch.on { background: #30d158; }
+.radio-switch.on::after { transform: translateX(16px); }
+.radio-switch.busy::after { animation: radio-thumb-pulse .7s var(--ease) infinite alternate; }
+@keyframes radio-thumb-pulse { from { scale: 1; } to { scale: .82; } }
+.tool-awake { padding: 8px 12px; animation: tools-in .45s var(--ease-spring) .34s backwards; }
+.tool-awake:hover { transform: translateY(-2px); }
+.awake-durs { position: relative; }
+.awake-dur-ind {
+  position: absolute; top: 2px; left: 2px; bottom: 2px; width: calc((100% - 4px) / 4);
+  border-radius: 8px; background: color-mix(in srgb, var(--accent) 38%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 3px 10px rgba(0,0,0,.25);
+  transition: transform .34s var(--ease-pop); pointer-events: none;
+}
+.awake-durs button { position: relative; z-index: 1; flex: 1; transition: color .2s var(--ease), transform .12s var(--ease); }
+.awake-durs button:hover { transform: none; background: transparent; color: var(--text); }
+.awake-durs button.on { background: transparent; box-shadow: none; }
+.tool-awake > .btn { transition: background .25s var(--ease), color .25s var(--ease), transform .12s var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  .tools-grid .tool-card, .radio-tile, .tool-awake, .radio-switch.busy::after { animation: none; }
+  .awake-dur-ind, .radio-switch, .radio-switch::after, .tool-water .glass { transition: none; }
+  .tool-card:hover, .radio-tile:hover:not(:disabled), .tool-awake:hover { transform: none; }
+}
+html[data-reduce-gpu="1"] .tools-grid .tool-card,
+html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { animation: none; }
+html[data-reduce-gpu="1"] .awake-dur-ind, html[data-reduce-gpu="1"] .radio-switch::after { transition: none; }
+html[data-reduce-gpu="1"] .tool-card:hover { transform: none; }
