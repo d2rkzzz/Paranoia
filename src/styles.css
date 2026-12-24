@@ -3256,3 +3256,10 @@ html[data-reduce-gpu="1"] .tool-card:hover { transform: none; }
 .awake-dur-ind { width: 46px; transform-origin: left center; will-change: transform; transition: transform .48s cubic-bezier(.22, 1.25, .36, 1); }
 @media (prefers-reduced-motion: reduce) { .awake-dur-ind { transition: none; } }
 html[data-reduce-gpu="1"] .awake-dur-ind { transition: none; }
+
+/* Focus card balance: leftover card height splits around the ring instead
+   of collecting between ring and button (button was margin-top:auto). */
+.tool-focus { gap: 4px; }
+.tool-focus .focus-ring { margin-block: auto; }
+.tool-focus .row { margin-top: 0; }
+.focus-ring > div { transform: translateY(1px); }
