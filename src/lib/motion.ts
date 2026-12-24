@@ -52,3 +52,35 @@ export function springSettleMs(s: Spring, omega = SPRING_OMEGA): number {
   for (let ms = 0; ms <= 2000; ms += 4) if (springAt(s, s.t0 + ms, omega).done) return ms;
   return 2000;
 }
+
+/** Exit presence: keeps the last value mounted for one fast exit beat
+ *  after it clears, so conditional UI animates out instead of popping.
+ *  A new value during the exit cancels it in the same render (zero-delay
+ *  escape): rapid toggles never get stuck or drop the latest state.
+ *  Reduced motion / Reduce GPU: exit is instant. */
+export function usePresence<T>(value: T | null | undefined, exitMs = 140): { value: T | null; closing: boolean } {
+  const motionOK = useMotionOK();
+  const [held, setHeld] = useState<T | null>(value ?? null);
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    if (value != null) {
+      setHeld(value);
+      setClosing(false);
+      return;
+    }
+    if (held == null) return;
+    if (!motionOK || exitMs <= 0) {
+      setHeld(null);
+      setClosing(false);
+      return;
+    }
+    setClosing(true);
+    const t = window.setTimeout(() => { setHeld(null); setClosing(false); }, exitMs);
+    return () => window.clearTimeout(t);
+    // held is the exit payload, not a trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, motionOK, exitMs]);
+  // Same-render escape: a fresh value wins over a running exit.
+  if (value != null) return { value, closing: false };
+  return { value: held, closing };
+}

@@ -16,6 +16,7 @@ import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, type GlassLook }
 import { checkForUpdate, CURRENT_VERSION, installUpdate, isNewer, type UpdateResult } from "../lib/update";
 import iconUrl from "../../assets/icon.svg";
 import { About } from "../about/About";
+import { usePresence } from "../lib/motion";
 
 // Each section gets a neutral rounded-square sidebar glyph; only the
 // selected icon takes the accent colour.
@@ -1609,6 +1610,7 @@ export function Settings() {
   const [laterVersion, setLaterVersion] = useKv<string>("updateLaterVersion", "");
   const [bannerState, setBannerState] = useState<string | null>(null);
   const showUpdateBanner = !!laterVersion && isNewer(laterVersion, CURRENT_VERSION);
+  const bannerPresence = usePresence(showUpdateBanner ? laterVersion : null);
   useEvent<string>("settings-section", (x) => SECTIONS.some((s) => s.id === x) && setSec(x));
   useEffect(() => {
     if (sec === "welcome") void kvSet("onboarded", true);
@@ -1659,8 +1661,8 @@ export function Settings() {
             </button>
           )}
         </label>
-        {showUpdateBanner && (
-          <div className="update-banner">
+        {bannerPresence.value && (
+          <div className={`update-banner m-exit${bannerPresence.closing ? " is-closing" : ""}`}>
             <button
               className="update-banner-main"
               disabled={bannerState !== null && bannerState !== "failed"}
@@ -1671,7 +1673,7 @@ export function Settings() {
               }}
             >
               <strong>A newer update available!</strong>
-              <span>Version {laterVersion}</span>
+              <span>Version {bannerPresence.value}</span>
               <span>{bannerState === "failed" ? "Update failed. Click to retry." : bannerState ?? "Click to install and restart."}</span>
             </button>
             <button className="update-banner-x" aria-label="Dismiss update banner" title="Dismiss" onClick={() => setLaterVersion("")}>

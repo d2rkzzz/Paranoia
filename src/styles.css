@@ -3305,3 +3305,82 @@ html[data-reduce-gpu="1"] .awake-dur-ind { transition: none; }
   .tool-focus .focus-ring, .focus-time { transition: none; }
 }
 html[data-reduce-gpu="1"] .tool-focus:hover .focus-ring { transform: none; }
+/* ------------------------------------------------ unified motion system
+   Contract for every surface (notch, Settings, Ask, OCR, Alarm):
+   .m-press tactile press, .m-pop badge/dot/chip entrance, .m-reveal
+   conditional entrance, .m-exit presence exit (usePresence in
+   lib/motion.ts), .m-shake refused/error, .m-icon-swap keyed glyph swap.
+   Transform/opacity/small color only. No idle loops, no blur animation,
+   no global will-change. Reduced motion + Reduce GPU collapse below;
+   Minimalist keeps the same fades, shorter and without overshoot. */
+:root {
+  --ease-out-crisp: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-soft: cubic-bezier(0.34, 1.25, 0.64, 1);
+  --ease-exit: cubic-bezier(0.55, 0, 0.85, 0.36);
+  --dur-press: 95ms;
+  --dur-micro2: 180ms;
+  --dur-panel2: 240ms;
+  --dur-exit: 140ms;
+}
+.m-press { transition: transform var(--dur-press) var(--ease-out-crisp), background-color var(--dur-micro2) var(--ease-out-crisp), color var(--dur-micro2) var(--ease-out-crisp), border-color var(--dur-micro2) var(--ease-out-crisp), opacity var(--dur-micro2) var(--ease-out-crisp); }
+.m-press:active:not(:disabled) { transform: scale(0.96); }
+@keyframes m-pop-in { from { opacity: 0; transform: translateY(3px) scale(0.82); } to { opacity: 1; transform: none; } }
+.m-pop, .chip, .fc-badge, .awake-pill-dot, .session-dot.playing { animation: m-pop-in var(--dur-panel2) var(--ease-spring-soft) both; }
+@keyframes m-reveal-in { from { opacity: 0; transform: translateY(6px) scale(0.99); } to { opacity: 1; transform: none; } }
+.m-reveal, .empty, .update-banner, .ocr-result { animation: m-reveal-in var(--dur-panel2) var(--ease-out-crisp) both; }
+.m-exit { transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit); }
+.m-exit.is-closing { opacity: 0; transform: translateY(4px) scale(0.98); pointer-events: none; }
+@keyframes m-shake-x { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 55% { transform: translateX(3px); } 80% { transform: translateX(-2px); } }
+.m-shake, .error { animation: m-shake-x 240ms var(--ease-out-crisp); }
+@keyframes m-icon-in { from { opacity: 0; transform: rotate(-18deg) scale(0.72); } to { opacity: 1; transform: none; } }
+.m-icon-swap { display: inline-grid; place-items: center; animation: m-icon-in var(--dur-micro2) var(--ease-spring-soft) both; }
+/* Switches/checkboxes/segmented/sliders: one clock everywhere. */
+.switch { transition: background-color var(--dur-micro2) var(--ease-out-crisp), transform var(--dur-press) var(--ease-out-crisp); }
+.switch::after { transition: transform 260ms var(--ease-spring-soft); }
+.switch:active:not(:disabled) { transform: scale(0.94); }
+.check { transition: background-color var(--dur-micro2) var(--ease-out-crisp), border-color var(--dur-micro2) var(--ease-out-crisp), transform var(--dur-press) var(--ease-out-crisp); }
+.check svg { transition: transform var(--dur-micro2) var(--ease-spring-soft), opacity var(--dur-press) var(--ease-out-crisp); }
+.segmented .wopt, .clip-chip, .session-chip, .shelf-clip-toggle button, .hint-chip {
+  transition: background-color var(--dur-micro2) var(--ease-out-crisp), color var(--dur-micro2) var(--ease-out-crisp), transform var(--dur-press) var(--ease-out-crisp), opacity var(--dur-micro2) var(--ease-out-crisp);
+}
+.segmented .wopt:active, .clip-chip:active, .session-chip:active, .hint-chip:active { transform: scale(0.96); }
+.segmented .wopt.on, .clip-chip.on { animation: m-pop-in var(--dur-micro2) var(--ease-spring-soft) both; }
+input[type="range"]::-webkit-slider-thumb { transition: transform var(--dur-micro2) var(--ease-spring-soft), box-shadow var(--dur-micro2) var(--ease-out-crisp); }
+input[type="range"]:hover::-webkit-slider-thumb, input[type="range"]:focus-visible::-webkit-slider-thumb { transform: scale(1.18); }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.28); }
+/* Dependent reveals: grid glide stays, blur leaves (compositor-safe). */
+.acc { transition: grid-template-rows var(--dur-panel2) var(--ease-out-crisp); }
+.acc-inner { filter: none; transform: translateY(-4px); transition: opacity var(--dur-panel2) var(--ease-out-crisp), transform var(--dur-panel2) var(--ease-out-crisp), visibility var(--dur-panel2); }
+.acc[data-open="true"] .acc-inner { transform: none; }
+/* Rows/cards: entrance once, hover/press compositor-only. */
+.item, .clip-item, .shelf-tile, .todo-row, .cal-day, .widget, .card {
+  transition: transform var(--dur-micro2) var(--ease-out-crisp), background-color var(--dur-micro2) var(--ease-out-crisp), border-color var(--dur-micro2) var(--ease-out-crisp), opacity var(--dur-micro2) var(--ease-out-crisp);
+}
+.icon-btn svg, .btn svg, .drop-chev, .cal-add-btn svg { transition: transform var(--dur-micro2) var(--ease-spring-soft), opacity var(--dur-press) var(--ease-out-crisp), color var(--dur-micro2) var(--ease-out-crisp); }
+.drop-menu { transition: transform var(--dur-panel2) var(--ease-out-crisp), opacity var(--dur-panel2) var(--ease-out-crisp); }
+.drop-menu.is-closing { transition: transform var(--dur-exit) var(--ease-exit), opacity var(--dur-exit) var(--ease-exit); }
+.ov { transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit); }
+.ov.is-closing { opacity: 0; transform: translateY(4px) scale(0.98); pointer-events: none; }
+.tab-badge.is-closing { opacity: 0; transform: translate(-3px, 4px) scale(0.6); transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit); }
+html[data-minimal="1"] .m-pop, html[data-minimal="1"] .chip, html[data-minimal="1"] .segmented .wopt.on {
+  animation-duration: var(--dur-micro2); animation-timing-function: var(--ease-out-crisp);
+}
+@media (prefers-reduced-motion: reduce) {
+  .m-pop, .m-reveal, .m-shake, .m-icon-swap, .chip, .fc-badge, .empty, .error,
+  .segmented .wopt.on, .clip-chip.on { animation: none !important; }
+  .m-press, .m-exit, .switch, .switch::after, .check, .acc, .acc-inner, .ov, .drop-menu { transition: none !important; }
+}
+html[data-reduce-gpu="1"] .m-pop, html[data-reduce-gpu="1"] .m-reveal, html[data-reduce-gpu="1"] .m-shake,
+html[data-reduce-gpu="1"] .m-icon-swap, html[data-reduce-gpu="1"] .chip, html[data-reduce-gpu="1"] .fc-badge,
+html[data-reduce-gpu="1"] .empty, html[data-reduce-gpu="1"] .error, html[data-reduce-gpu="1"] .segmented .wopt.on,
+html[data-reduce-gpu="1"] .clip-chip.on { animation: none; }
+html[data-reduce-gpu="1"] .m-exit, html[data-reduce-gpu="1"] .ov, html[data-reduce-gpu="1"] .acc,
+html[data-reduce-gpu="1"] .acc-inner { transition: none; }
+
+button:not(:disabled) { transition: transform var(--dur-press) var(--ease-out-crisp), background-color var(--dur-micro2) var(--ease-out-crisp), color var(--dur-micro2) var(--ease-out-crisp), border-color var(--dur-micro2) var(--ease-out-crisp), opacity var(--dur-micro2) var(--ease-out-crisp); }
+button:active:not(:disabled) { transform: scale(0.97); }
+@starting-style { .pill-row > *:not(.ov) { opacity: 0; transform: translateY(3px) scale(0.98); } }
+.pill-row > *:not(.ov) { transition: opacity var(--dur-micro2) var(--ease-out-crisp), transform var(--dur-micro2) var(--ease-out-crisp); }
+.ask-card.closing { transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit); }
+@media (prefers-reduced-motion: reduce) { button:not(:disabled), .pill-row > * { transition: none !important; } }
+html[data-reduce-gpu="1"] .pill-row > *:not(.ov) { transition: none; }

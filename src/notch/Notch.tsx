@@ -14,7 +14,7 @@ import { keyAction, type KeyTarget } from "../lib/keys";
 import { useLyrics } from "../lib/lyrics";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 import { installUpdate } from "../lib/update";
-import { useMotionOK, springAt, springRetarget, type Spring } from "../lib/motion";
+import { useMotionOK, usePresence, springAt, springRetarget, type Spring } from "../lib/motion";
 import { useAwake } from "../lib/awake";
 import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, FILE_CARD_MS, type FileCard } from "../lib/filecard";
 
@@ -69,14 +69,14 @@ function BtRing({ battery, name }: { battery: number; name: string }) {
   );
 }
 
-function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void; onHold: () => void }) {
+function OverlayView({ ov, onDismiss, onHold, closing }: { ov: Ov; onDismiss: () => void; onHold: () => void; closing?: boolean }) {
   const [upd, setUpd] = useState<string | null>(null);
   const [updFailed, setUpdFailed] = useState(false);
   if (ov.kind === "volume" || ov.kind === "brightness") {
     const pct = Math.round(ov.value * 100);
     const icon = ov.kind === "brightness" ? "sun" : ov.on || pct === 0 ? "mute" : "volume";
     return (
-      <div className="ov" key={ov.at}>
+      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
         <Icon name={icon} size={16} />
         <div className="ov-bar">
           <div style={{ width: `${ov.kind === "volume" && ov.on ? 0 : pct}%` }} />
@@ -90,7 +90,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
     const icon = ["headset", "gamepad", "mouse", "keyboard"].includes(kind) ? kind : "bluetooth";
     const battery = ov.value >= 0 ? Math.min(100, Math.round(ov.value)) : null;
     return (
-      <div className="ov ov-bt" key={ov.at}>
+      <div className={`ov ov-bt${closing ? " is-closing" : ""}`} key={ov.at}>
         <span className="ov-bt-icon">
           <Icon name={icon} size={18} />
         </span>
@@ -122,7 +122,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
   }
   if (ov.kind === "mic") {
     return (
-      <div className="ov" key={ov.at}>
+      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
         <Icon name="mic" size={16} className={ov.on ? "" : "grad-icon"} />
         <span className="ov-text">Microphone {ov.on ? "muted" : "on"}</span>
       </div>
@@ -131,7 +131,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
   if (ov.kind === "caps" || ov.kind === "num" || ov.kind === "scroll") {
     const lock = { caps: ["caps", "Caps Lock"], num: ["keyboard", "Num Lock"], scroll: ["mouse", "Scroll Lock"] }[ov.kind];
     return (
-      <div className="ov" key={ov.at}>
+      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
         <Icon name={lock[0]} size={16} className={ov.on ? "grad-icon" : ""} />
         <span className="ov-text">{lock[1]} {ov.on ? "on" : "off"}</span>
       </div>
@@ -140,7 +140,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
   if (ov.kind === "lang") {
     const [native, code] = ov.label.split("\u0001");
     return (
-      <div className="ov" key={ov.at}>
+      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
         <Icon name="globe" size={16} />
         <span className="ov-text ellipsis">{native || code}</span>
         <span className="chip">{code}</span>
@@ -149,7 +149,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
   }
   if (ov.updateVersion) {
     return (
-      <div className="ov" key={ov.at}>
+      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
         <Icon name="spark" size={16} className="grad-icon" />
         <span className="ov-text ellipsis">{updFailed ? "Update failed" : ov.label}</span>
         <button
@@ -170,7 +170,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
     );
   }
   return (
-    <div className="ov" key={ov.at}>
+    <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
       <Icon name={ov.icon ?? "bell"} size={16} className="grad-icon" />
       <span className="ov-text ellipsis">{ov.label}</span>
       {ov.snoozeTodoId && (
@@ -185,7 +185,7 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
 /** Screenshot/download live card in the wide pill. Hover or keyboard
  *  focus pauses the auto-dismiss (parent timer); Open is disabled for
  *  programs/scripts/shortcuts, Reveal always works. */
-function FileCardView({ card, onDismiss, onPause }: { card: FileCard; onDismiss: () => void; onPause: (paused: boolean) => void }) {
+function FileCardView({ card, onDismiss, onPause, closing }: { card: FileCard; onDismiss: () => void; onPause: (paused: boolean) => void; closing?: boolean }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const act = async (cmd: string, args: Record<string, unknown>, dismissAfter: boolean) => {
@@ -203,7 +203,7 @@ function FileCardView({ card, onDismiss, onPause }: { card: FileCard; onDismiss:
   };
   return (
     <div
-      className="ov fc"
+      className={`ov fc${closing ? " is-closing" : ""}`}
       key={`${card.path}-${card.at}`}
       role="status"
       aria-label={`${fileCardTitle(card)}: ${card.name}`}
@@ -220,7 +220,7 @@ function FileCardView({ card, onDismiss, onPause }: { card: FileCard; onDismiss:
       <span className="fc-text">
         <span className="fc-title">{fileCardTitle(card)}</span>
         <span className="fc-name ellipsis" title={card.name}>{card.name}</span>
-        <span className="fc-meta ellipsis">{error || fileCardMeta(card)}</span>
+        <span key={error || "ok"} className={`fc-meta ellipsis${error ? " m-shake" : ""}`}>{error || fileCardMeta(card)}</span>
         <span className="fc-actions">
         <button
           className="ov-update fc-open"
@@ -235,7 +235,7 @@ function FileCardView({ card, onDismiss, onPause }: { card: FileCard; onDismiss:
           title={card.ext === "png" ? "Copy the image" : "Copy the file"}
           onClick={() => void act("file_card_copy", { path: card.path, asImage: card.ext === "png" }, false)}
         >
-          {copied ? "Copied" : fileCardCopyLabel(card)}
+          <span key={String(copied)} className="w-val">{copied ? "Copied" : fileCardCopyLabel(card)}</span>
         </button>
         <button className="ov-snooze" title="Show in Explorer" onClick={() => void act("file_card_reveal", { path: card.path }, true)}>
           Reveal
@@ -566,7 +566,8 @@ export function Notch() {
   const ovHeld = useRef(false);
   const actionable = (o: { snoozeTodoId?: string; updateVersion?: string }) => !!(o.snoozeTodoId || o.updateVersion);
   const showOvNow = (o: Omit<Ov, "at">, ms: number) => {
-    const next = { ...o, at: Date.now() };
+    const cur = ovRef.current;
+    const next = { ...o, at: cur && cur.kind === o.kind && !actionable(o) ? cur.at : Date.now() };
     ovRef.current = next;
     ovHeld.current = false;
     setOv(next);
@@ -593,6 +594,10 @@ export function Notch() {
   // overlays (update/snooze) and the open panel; its timer only runs
   // while it is actually on screen and not hovered/focused.
   const fileCardShowing = !!fileCard && !open && !(ov && actionable(ov));
+  const ovPresence = usePresence(ov);
+  const shownOv = ovPresence.value;
+  const fcPresence = usePresence(fileCardShowing ? fileCard : null);
+  const shownFc = fcPresence.value;
   const dismissFileCard = () => { setFcPaused(false); setFileCards((prev) => prev.slice(1)); };
   useEffect(() => {
     if (!fileCardShowing || fcPaused) return;
@@ -845,6 +850,7 @@ export function Notch() {
   // A file drag always lands on the Shelf section, even from Home or the
   // collapsed pill: no pre-selecting Shelf before dragging.
   const shownTab: Tab = dragOver ? "shelf" : tab;
+  const badgePresence = usePresence(shownTab !== "calendar" && notes.length > 0 ? notes.length : null);
   const motionOK = useMotionOK();
   // Directional page slide: compare tab order (visible order, full order
   // for a hidden section opened explicitly). Same tab = no slide.
@@ -907,13 +913,13 @@ export function Notch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownTab, visibleKey, open, motionOK]);
   const focusOn = focus.mode !== "idle";
-  const mini = s.minimized && !open && !ov && !fileCardShowing;
+  const mini = s.minimized && !open && !shownOv && !shownFc;
   let pw = 186,
     ph = 32;
-  if (fileCardShowing) (pw = s.minimal ? 500 : 560), (ph = s.minimal ? 96 : 112);
+  if (shownFc) (pw = s.minimal ? 500 : 560), (ph = s.minimal ? 96 : 112);
   else if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
-  else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
-  else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
+  else if (shownOv?.kind === "bluetooth") (pw = 340), (ph = 56);
+  else if (shownOv) (pw = shownOv.updateVersion ? 500 : shownOv.snoozeTodoId ? 400 : 330), (ph = shownOv.updateVersion ? 44 : 38);
   else if (s.minimal && !focusOn && showLyricPill) {
     // Minimal lyric pill: album cover left, current line centre,
     // beatwaves right, no clock. 470x40 like the normal lyric pill.
@@ -1005,8 +1011,8 @@ export function Notch() {
         {s.spotlight && s.motion === "fluid" && <span className="spot-ring" aria-hidden="true" />}
         <div className="pill" aria-hidden={open} inert={open}>
           <div className="pill-row">
-          {fileCardShowing && fileCard ? (
-            <FileCardView card={fileCard} onDismiss={dismissFileCard} onPause={setFcPaused} />
+          {shownFc ? (
+            <FileCardView card={shownFc} onDismiss={dismissFileCard} onPause={setFcPaused} closing={fcPresence.closing} />
           ) : mini ? (
             media.has && cover && s.coverStyle !== "off" ? (
               <img className={`mini-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" />
@@ -1022,8 +1028,8 @@ export function Notch() {
             ) : (
               <span className={`mini-dot ${media.has ? "pulse" : ""}`} />
             )
-          ) : ov ? (
-            <OverlayView ov={ov} onDismiss={dismissOv} onHold={holdOv} />
+          ) : shownOv ? (
+            <OverlayView ov={shownOv} onDismiss={dismissOv} onHold={holdOv} closing={ovPresence.closing} />
           ) : s.minimal && !focusOn ? (
             <span className={`pill-minimal tnum ${showLyricPill ? "lyric" : "clock"}`}>
               {showLyricPill ? (
@@ -1180,9 +1186,9 @@ export function Notch() {
                 >
                   <Icon name={t.icon} size={15} />
                   <span className="t-label">{t.name}</span>
-                  {t.id === "calendar" && shownTab !== "calendar" && notes.length > 0 && (
-                    <span key={notes.length} className="tab-badge" aria-label={`${notes.length} notifications`}>
-                      {notes.length > 9 ? "9+" : notes.length}
+                  {t.id === "calendar" && badgePresence.value != null && (
+                    <span key={badgePresence.value} className={`tab-badge${badgePresence.closing ? " is-closing" : ""}`} aria-label={`${badgePresence.value} notifications`}>
+                      {badgePresence.value > 9 ? "9+" : badgePresence.value}
                     </span>
                   )}
                 </button>
@@ -1199,7 +1205,7 @@ export function Notch() {
               aria-label={s.minimized ? "Un-minimize: back to the normal pill" : "Minimize to a tiny square/circle (hover it to reopen)"} title={s.minimized ? "Un-minimize: back to the normal pill" : "Minimize to a tiny square/circle (hover it to reopen)"}
               onClick={() => patch({ minimized: !s.minimized })}
             >
-              <Icon name={s.minimized ? "expand" : "minus"} size={16} />
+              <span key={String(s.minimized)} className="m-icon-swap"><Icon name={s.minimized ? "expand" : "minus"} size={16} /></span>
             </button>
             {!s.minimal && (
               <button className="icon-btn" aria-label="Settings" title="Settings" onClick={() => invoke("show_settings", {})}>
