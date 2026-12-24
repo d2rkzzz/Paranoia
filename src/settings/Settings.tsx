@@ -272,11 +272,11 @@ function General() {
       </Opt>
       <Opt
         title="Minimize the notch"
-        desc={`Shrinks the pill to a tiny square (classic style) or a floating circle (floating / HyperGlass). Hover it to open the panel. The tray icon or ${keys.hide || "the hide shortcut"} still hides the notch completely.`}
+        desc={`Shrinks the pill to a tiny square (classic style) or a floating circle (floating / Glass). Hover it to open the panel. The tray icon or ${keys.hide || "the hide shortcut"} still hides the notch completely.`}
       >
         <Toggle on={s.minimized} onChange={(v) => patch({ minimized: v })} />
       </Opt>
-      <Opt title="Reduce GPU usage" desc="Stops the looping animations (beatwaves, spinning cover, title effects) and turns HyperGlass back into a plain frosted wash. Turn this on if Task Manager shows the WebView2 GPU process eating CPU.">
+      <Opt title="Reduce GPU usage" desc="Stops the looping animations (beatwaves, spinning cover, title effects) and turns Glass back into a plain frosted wash. Turn this on if Task Manager shows the WebView2 GPU process eating CPU.">
         <Toggle on={s.motion === "battery"} onChange={(v) => patch({ motion: v ? "battery" : "fluid", reduceGpu: v })} />
       </Opt>
       <Opt title="Windows notifications in the notch" desc="New Windows notifications flash in the pill and land in the Calendar list. Windows may ask for access the first time; titles never leave your PC.">
@@ -747,16 +747,16 @@ function Appearance() {
     <>
       <h1>Appearance</h1>
       <p className="lead">Shape, size and motion first. Colours and font below. Changes apply live.</p>
-      <Opt title="Shape" desc="Notch hangs from the top edge. Island floats below it. HyperGlass floats as glass that bends and frosts the live screen behind it (GPU).">
+      <Opt title="Shape" desc="Notch hangs from the top edge. Island floats below it. Glass floats and bends and frosts the live screen behind it (GPU).">
         <div className="segmented" style={{ width: 230 }}>
-          {([["classic", "Notch"], ["floating", "Island"], ["glass", "HyperGlass"]] as const).map(([id, name]) => (
+          {([["classic", "Notch"], ["floating", "Island"], ["glass", "Glass"]] as const).map(([id, name]) => (
             <button key={id} className={`wopt ${s.notchStyle === id ? "on" : ""}`} aria-pressed={s.notchStyle === id} onClick={() => patch({ notchStyle: id })}><span>{name}</span></button>
           ))}
         </div>
       </Opt>
       {glassAffinity && (
         <p className="faint" style={{ fontSize: 12, lineHeight: 1.5, margin: "8px 2px" }}>
-          On this PC, HyperGlass hides Paranoia from screenshots, recordings and screen sharing. Switch to Notch or Island if you need it visible there.
+          On this PC, Glass hides Paranoia from screenshots, recordings and screen sharing. Switch to Notch or Island if you need it visible there.
         </p>
       )}
       <Slider title="Size" desc="The pill, its card and text scale together." value={s.notchScale} min={80} max={150} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
