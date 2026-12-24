@@ -3384,3 +3384,31 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .ask-card.closing { transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit); }
 @media (prefers-reduced-motion: reduce) { button:not(:disabled), .pill-row > * { transition: none !important; } }
 html[data-reduce-gpu="1"] .pill-row > *:not(.ov) { transition: none; }
+
+/* Collapsed Focus Timer pill: replaces clock/album/wavebeats while a
+   session runs or sits paused. Mode-change entrance only (keyed in
+   Notch.tsx); the 1 Hz tick changes text + scaleX, never retriggers. */
+.pill-focus {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  animation: pill-focus-in var(--dur-panel2, 240ms) var(--ease-spring-soft, var(--ease-spring)) both;
+}
+@keyframes pill-focus-in { from { opacity: 0; transform: translateY(3px) scale(.98); } to { opacity: 1; transform: none; } }
+.pill-focus-time { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.pill-focus-label { font-size: 11px; color: var(--dim); }
+.pill-focus.break .pill-focus-label { color: #30d158; }
+.pill-focus.paused { opacity: .72; }
+.pill-focus.paused .pill-focus-time { color: var(--dim); }
+.pill-focus-track {
+  margin-left: auto; flex: none; width: 30px; height: 4px; border-radius: 2px;
+  background: rgba(255,255,255,.14); overflow: hidden;
+}
+.pill-focus-track i {
+  display: block; width: 100%; height: 100%; border-radius: 2px; background: var(--grad);
+  transform-origin: left center; transition: transform 1s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-focus { animation: none; }
+  .pill-focus-track i { transition: none; }
+}
+html[data-reduce-gpu="1"] .pill-focus { animation: none; }
+html[data-reduce-gpu="1"] .pill-focus-track i { transition: none; }

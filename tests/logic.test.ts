@@ -14,6 +14,7 @@ import { keyAction } from "../src/lib/keys";
 import { awakeLabel, awakeLeftText, sanitizeAwakeMinutes, sanitizeAwakeStatus } from "../src/lib/awake";
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, sanitizeGlass } from "../src/lib/glass";
 import { radioCanToggle, radioStatusText, radioTarget, sanitizeRadioStatus, sanitizeRadioTile } from "../src/lib/radio";
+import { pillDisplay, formatFocusRemaining, focusProgress } from "../src/lib/focus-pill";
 import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, formatFileSize, type FileCard } from "../src/lib/filecard";
 
 let fail = 0;
@@ -375,3 +376,20 @@ console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);
 
 
+
+// Collapsed pill priority: overlay > focus > media > clock.
+eq("pill idle", pillDisplay({ overlay: false, focusMode: "idle", mediaHas: false }), { display: "clock", wavebeats: false });
+eq("pill media", pillDisplay({ overlay: false, focusMode: "idle", mediaHas: true }), { display: "media", wavebeats: true });
+eq("pill focus over media", pillDisplay({ overlay: false, focusMode: "focus", mediaHas: true }), { display: "focus", wavebeats: false });
+eq("pill break over media", pillDisplay({ overlay: false, focusMode: "break", mediaHas: true }), { display: "focus", wavebeats: false });
+eq("pill overlay over focus", pillDisplay({ overlay: true, focusMode: "focus", mediaHas: true }), { display: "overlay", wavebeats: false });
+eq("pill stopped back to media", pillDisplay({ overlay: false, focusMode: "idle", mediaHas: true }).display, "media");
+eq("fmt 0", formatFocusRemaining(0), "00:00");
+eq("fmt 59s", formatFocusRemaining(59_000), "00:59");
+eq("fmt 25m", formatFocusRemaining(25 * 60_000), "25:00");
+eq("fmt hour", formatFocusRemaining(3_909_000), "1:05:09");
+eq("fmt negative", formatFocusRemaining(-5_000), "00:00");
+eq("fmt NaN", formatFocusRemaining(NaN), "00:00");
+eq("progress half", focusProgress(500, 1000), 0.5);
+eq("progress clamp", focusProgress(-1, 1000), 1);
+eq("progress no total", focusProgress(500, undefined), 0);

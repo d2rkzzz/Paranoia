@@ -16,6 +16,7 @@ import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 import { installUpdate } from "../lib/update";
 import { useMotionOK, usePresence, springAt, springRetarget, type Spring } from "../lib/motion";
 import { useAwake } from "../lib/awake";
+import { pillDisplay, formatFocusRemaining, focusProgress } from "../lib/focus-pill";
 import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, FILE_CARD_MS, type FileCard } from "../lib/filecard";
 
 // Lazy tabs: only Home loads with the pill; the rest split out and
@@ -832,7 +833,7 @@ export function Notch() {
   });
   const rotating =
     rot.enabled && !open && !ov && !fileCard && !media.has && !(s.minimized) &&
-    available.length > 0 && !(focusOnEarly && !rot.items.includes("focus"));
+    available.length > 0 && !focusOnEarly;
   const [idleIdx, setIdleIdx] = useState(0);
   const [idleCycle, setIdleCycle] = useState(0);
   const idleItem: IdleItemId | null = rotating ? available[idleIdx % available.length] : null;
@@ -913,13 +914,16 @@ export function Notch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownTab, visibleKey, open, motionOK]);
   const focusOn = focus.mode !== "idle";
-  const mini = s.minimized && !open && !shownOv && !shownFc;
+  const focusPaused = focusOn && focus.left !== null;
+  const pill = pillDisplay({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has });
+  const mini = s.minimized && !open && !shownOv && !shownFc && !focusOn;
   let pw = 186,
     ph = 32;
   if (shownFc) (pw = s.minimal ? 500 : 560), (ph = s.minimal ? 96 : 112);
   else if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (shownOv?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (shownOv) (pw = shownOv.updateVersion ? 500 : shownOv.snoozeTodoId ? 400 : 330), (ph = shownOv.updateVersion ? 44 : 38);
+  else if (focusOn) (pw = s.minimal ? 168 : 220), (ph = 34);
   else if (s.minimal && !focusOn && showLyricPill) {
     // Minimal lyric pill: album cover left, current line centre,
     // beatwaves right, no clock. 470x40 like the normal lyric pill.
@@ -934,7 +938,6 @@ export function Notch() {
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
-  else if (focusOn) (pw = 220), (ph = 34);
   // Minimal Home island hugs closer: 552 wide (was 600) so the centred
   // 460/540 inner layout loses the empty sides; element sizes unchanged.
   const openW = s.minimal ? (shownTab === "home" ? MINIMAL_HOME_W : MIN_W) : OPEN_W;
@@ -1013,6 +1016,15 @@ export function Notch() {
           <div className="pill-row">
           {shownFc ? (
             <FileCardView card={shownFc} onDismiss={dismissFileCard} onPause={setFcPaused} closing={fcPresence.closing} />
+          ) : pill.display === "focus" ? (
+            <span key={`focus-${focus.mode}-${focusPaused ? "paused" : "running"}`} className={`pill-focus ${focus.mode === "break" ? "break" : ""} ${focusPaused ? "paused" : ""}`}>
+              <Icon name={focusPaused ? "pause" : focus.mode === "break" ? "coffee" : "timer"} size={15} className="grad-icon" />
+              <span className="pill-focus-time tnum">{formatFocusRemaining(focusRemaining(focus, now.getTime()))}</span>
+              {!s.minimal && <span className="pill-focus-label">{focusPaused ? "Paused" : focus.mode === "break" ? "Break" : "Focus"}</span>}
+              <span className="pill-focus-track" aria-hidden="true">
+                <i style={{ transform: `scaleX(${focusProgress(focusRemaining(focus, now.getTime()), focus.total)})` }} />
+              </span>
+            </span>
           ) : mini ? (
             media.has && cover && s.coverStyle !== "off" ? (
               <img className={`mini-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" />
