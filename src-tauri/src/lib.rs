@@ -881,6 +881,7 @@ pub fn run() {
             awake::keep_awake_off,
             notch::notch_set_rects,
             notch::notch_set_glass,
+            notch::notch_set_glass_look,
             notch::notch_glass_capture_mode,
             notch::notch_set_pinned,
             notch::notch_set_dragging,

@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { GLASS_DEFAULT, sanitizeGlass } from "./glass";
 
 const cache = new Map<string, unknown>();
 const persisted = new Map<string, unknown>(); // last value known to be on disk
@@ -223,6 +224,10 @@ export const SECTION_IDS: SectionId[] = ["home", "calendar", "tasks", "tools", "
 
 export type Settings = {
   notchStyle: "classic" | "floating" | "glass";
+  /** Glass look, 0..100 each (see lib/glass.ts). Only used by the Glass style. */
+  glassFrost: number;
+  glassTint: number;
+  glassOpacity: number;
   /** Monitor id the notch lives on (see notch_list_monitors). "" = primary. */
   monitor: string;
   hideFullscreen: boolean;
@@ -298,6 +303,9 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   notchStyle: "classic",
+  glassFrost: GLASS_DEFAULT.frost,
+  glassTint: GLASS_DEFAULT.tint,
+  glassOpacity: GLASS_DEFAULT.opacity,
   monitor: "",
   hideFullscreen: true,
   widgets: ["weather", "prayer"],
@@ -459,8 +467,12 @@ export function sanitizeSettings(raw: unknown): Settings {
   const rawOverlays = (s.overlays && typeof s.overlays === "object" ? s.overlays : {}) as Partial<Settings["overlays"]>;
   const rawCountdown = (s.countdown && typeof s.countdown === "object" ? s.countdown : {}) as Partial<Settings["countdown"]>;
   const idle = sanitizeIdleRotation(s.idleRotation);
+  const glass = sanitizeGlass({ frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity });
   return {
     notchStyle: oneOf(s.notchStyle, ["classic", "floating", "glass"] as const, d.notchStyle),
+    glassFrost: glass.frost,
+    glassTint: glass.tint,
+    glassOpacity: glass.opacity,
     monitor: str(s.monitor),
     hideFullscreen: bool(s.hideFullscreen, d.hideFullscreen),
     widgets,

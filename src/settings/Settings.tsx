@@ -12,6 +12,7 @@ import { fmtTime, useEvent, useHotkeys } from "../lib/hooks";
 import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, uid, useKv, useSettings, type IdleItemId, type IdleTransition, type Place, type Settings as S, type WidgetId } from "../lib/store";
 import { METHODS, methodFor, myLocation, prayerToday, searchPlaces, type PrayerDay } from "../lib/world";
 import { WIDGETS } from "../widgets/Widgets";
+import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, type GlassLook } from "../lib/glass";
 import { checkForUpdate, CURRENT_VERSION, installUpdate, isNewer, type UpdateResult } from "../lib/update";
 import iconUrl from "../../assets/icon.svg";
 import { About } from "../about/About";
@@ -23,7 +24,7 @@ const SECTIONS = [
   { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock num lock scroll lock keyboard language bluetooth" },
   { id: "widgets", name: "Notch & widgets", icon: "home", kw: "style classic floating glass hyperglass frosted notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
-  { id: "appearance", name: "Appearance", icon: "sliders", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font" },
+  { id: "appearance", name: "Appearance", icon: "sliders", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font glass frost tint opacity blur" },
   { id: "sections", name: "Sections", icon: "tasks", kw: "show hide visible hidden reorder order move tabs panel home calendar to-do tools shelf clipboard sections" },
   { id: "ask", name: "Ask & Translate", icon: "translate", kw: "gemini api key model translate language math currency" },
   { id: "calendar", name: "Calendar", icon: "today", kw: "google ical icloud iphone calendar link connect" },
@@ -90,6 +91,7 @@ function Slider({
   step = 1,
   format,
   onChange,
+  onRelease,
 }: {
   title: string;
   desc?: string;
@@ -99,6 +101,8 @@ function Slider({
   step?: number;
   format: (v: number) => string;
   onChange: (v: number) => void;
+  /** Commit point for drags: pointer up/cancel, key up, blur. */
+  onRelease?: (v: number) => void;
 }) {
   return (
     <Opt title={title} desc={desc}>
@@ -109,6 +113,10 @@ function Slider({
         step={step}
         value={value}
         onChange={(e) => onChange(+e.target.value)}
+        onPointerUp={(e) => onRelease?.(+e.currentTarget.value)}
+        onPointerCancel={(e) => onRelease?.(+e.currentTarget.value)}
+        onKeyUp={(e) => onRelease?.(+e.currentTarget.value)}
+        onBlur={(e) => onRelease?.(+e.currentTarget.value)}
         style={{
           width: 160,
           background: `linear-gradient(90deg, var(--accent) ${((value - min) / (max - min)) * 100}%, rgba(255,255,255,0.16) ${((value - min) / (max - min)) * 100}%)`,
@@ -671,6 +679,99 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${to(f(0))}${to(f(8))}${to(f(4))}`;
 }
 
+/** Glass look controls, shown only for the Glass shape. Dragging sends a
+ *  throttled live preview to Rust (trailing, unchanged values skipped) and
+ *  persists only on release, so a drag never writes settings per tick.
+ *  Presets/Reset are clicks: preview + persist at once, no-op if equal. */
+function GlassControls({ s, patch }: { s: S; patch: (p: Partial<S>) => void }) {
+  const stored: GlassLook = { frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity };
+  const [draft, setDraft] = useState<GlassLook>(stored);
+  const draftRef = useRef(draft);
+  const dirty = useRef(false); // mid-drag: stored sync must not fight the cursor
+  const lastSent = useRef<GlassLook | null>(stored);
+  const lastAt = useRef(0);
+  const timer = useRef(0);
+  const persisted = useRef<GlassLook>(stored);
+
+  useEffect(() => {
+    if (!dirty.current) {
+      draftRef.current = stored;
+      setDraft(stored);
+      lastSent.current = stored;
+      persisted.current = stored;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.glassFrost, s.glassTint, s.glassOpacity]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const send = (look: GlassLook, force = false) => {
+    if (lastSent.current && sameGlass(lastSent.current, look)) return;
+    const now = Date.now();
+    if (!force && !glassSendDue(lastSent.current, look, lastAt.current, now)) {
+      // Trailing send: the last drag value always lands, at most ~15/s.
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => send(draftRef.current, true), 64 - (now - lastAt.current));
+      return;
+    }
+    window.clearTimeout(timer.current);
+    lastSent.current = look;
+    lastAt.current = now;
+    void invoke("notch_set_glass_look", { ...look }).catch(() => {});
+  };
+  const commit = (look: GlassLook) => {
+    send(look, true);
+    if (sameGlass(persisted.current, look)) return;
+    persisted.current = look;
+    patch({ glassFrost: look.frost, glassTint: look.tint, glassOpacity: look.opacity });
+  };
+  const change = (key: keyof GlassLook, v: number) => {
+    dirty.current = true;
+    const next = { ...draftRef.current, [key]: v };
+    draftRef.current = next;
+    setDraft(next);
+    send(next);
+  };
+  const release = () => {
+    dirty.current = false;
+    commit(draftRef.current);
+  };
+  const apply = (look: GlassLook) => {
+    if (sameGlass(draftRef.current, look) && sameGlass(persisted.current, look)) return;
+    dirty.current = false;
+    draftRef.current = look;
+    setDraft(look);
+    commit(look);
+  };
+  const slider = (title: string, desc: string, key: keyof GlassLook, format: (v: number) => string) => (
+    <Slider title={title} desc={desc} value={draft[key]} min={0} max={100} step={1} format={format}
+      onChange={(v) => change(key, v)} onRelease={release} />
+  );
+  return (
+    <>
+      <Opt title="Glass look" desc="Pick a starting point, then fine-tune below. Changes preview on the pill as you drag.">
+        <div className="segmented" style={{ width: 230 }}>
+          {GLASS_PRESETS.map((preset) => (
+            <button key={preset.id} className={`wopt ${sameGlass(draft, preset.look) ? "on" : ""}`}
+              aria-pressed={sameGlass(draft, preset.look)} onClick={() => apply(preset.look)}><span>{preset.name}</span></button>
+          ))}
+        </div>
+      </Opt>
+      {slider("Frost", "Blur behind the pill. Higher hides more of what is behind it.", "frost", (v) => `${v}`)}
+      {slider("Tint", "Dark tone laid over the glass.", "tint", (v) => `${v}`)}
+      {slider("Opacity", "How solid the glass itself is. Peek still fades it all the way out.", "opacity", (v) => `${v}%`)}
+      <Opt title="Reset glass" desc="Back to frost 10, tint 50, opacity 100%.">
+        <button className="btn sm" disabled={sameGlass(draft, GLASS_DEFAULT) && sameGlass(persisted.current, GLASS_DEFAULT)}
+          onClick={() => apply(GLASS_DEFAULT)}>Reset</button>
+      </Opt>
+      {s.motion === "battery" && (
+        <p className="faint" style={{ fontSize: 12, lineHeight: 1.5, margin: "8px 2px" }}>
+          Battery saver keeps the plain frosted wash, so there is no live preview right now. Your values are saved and apply when Motion is Fluid or Balanced again.
+        </p>
+      )}
+    </>
+  );
+}
+
 function Appearance() {
   const [s, patch] = useSettings();
   const [fontErr, setFontErr] = useState("");
@@ -759,6 +860,9 @@ function Appearance() {
           On this PC, Glass hides Paranoia from screenshots, recordings and screen sharing. Switch to Notch or Island if you need it visible there.
         </p>
       )}
+      <Reveal open={s.notchStyle === "glass"}>
+        <GlassControls s={s} patch={patch} />
+      </Reveal>
       <Slider title="Size" desc="The pill, its card and text scale together." value={s.notchScale} min={80} max={150} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
       <Slider title="Open size" desc="How big Paranoia grows when it opens. The resting pill stays the size above." value={s.openScale} min={70} max={130} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ openScale: v })} />
       <Opt title="Motion" desc="Fluid keeps every loop. Balanced slows the loops and drops the cursor spotlight. Battery saver stops loops, like Reduce GPU.">

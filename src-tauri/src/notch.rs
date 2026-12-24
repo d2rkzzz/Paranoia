@@ -1158,9 +1158,55 @@ struct GlassCtl {
     /// the style: pill 20, open panel 26, mini circle 18, pre-scaled).
     radius: f64,
     running: bool,
+    /// User glass look (Settings sliders), 0..=100 each. Stashed here and
+    /// applied by the glass thread only: frost/tint via set_look, opacity
+    /// multiplied into the peek fade. look_dirty = stashed frost/tint not
+    /// yet applied (power-gated/hidden/disabled at stash time); the next
+    /// thaw applies it, nothing forces a thaw to apply it sooner.
+    frost: f64,
+    tint: f64,
+    opacity: f64,
+    look_dirty: bool,
 }
 
-static GLASS: Mutex<GlassCtl> = Mutex::new(GlassCtl { enabled: false, gen: 0, radius: 20.0, running: false });
+impl GlassCtl {
+    /// Stash a look; true only when a value actually changed (an equal
+    /// resend is a no-op and must not wake or re-apply anything).
+    fn stash_look(&mut self, frost: f64, tint: f64, opacity: f64) -> bool {
+        let (frost, tint, opacity) = (
+            glass_value(frost, 10.0),
+            glass_value(tint, 50.0),
+            glass_value(opacity, 100.0),
+        );
+        if self.frost == frost && self.tint == tint && self.opacity == opacity {
+            return false;
+        }
+        if self.frost != frost || self.tint != tint {
+            self.look_dirty = true;
+        }
+        self.frost = frost;
+        self.tint = tint;
+        self.opacity = opacity;
+        true
+    }
+}
+
+/// One glass value: finite clamps to 0..=100, anything else (NaN/inf from
+/// a corrupt caller) falls back to the shipped default for that field.
+fn glass_value(v: f64, fallback: f64) -> f64 {
+    if v.is_finite() { v.clamp(0.0, 100.0) } else { fallback }
+}
+
+/// Glass opacity on screen: the peek fade (0 or 1) times the user's
+/// opacity. One set_effects owner (the glass thread), never two writers.
+fn glass_opacity(peeking: bool, user: f64) -> f32 {
+    if peeking { 0.0 } else { (glass_value(user, 100.0) / 100.0) as f32 }
+}
+
+static GLASS: Mutex<GlassCtl> = Mutex::new(GlassCtl {
+    enabled: false, gen: 0, radius: 20.0, running: false,
+    frost: 10.0, tint: 50.0, opacity: 100.0, look_dirty: false,
+});
 static GLASS_WAKE: Condvar = Condvar::new();
 
 /// Wake the glass thread after expand/collapse/peek/rect/glass changes.
@@ -1174,15 +1220,22 @@ fn notify_glass() {
 }
 
 #[tauri::command]
-pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bool, radius: f64) {
+pub fn notch_set_glass(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    enabled: bool,
+    radius: f64,
+    frost: Option<f64>,
+    tint: Option<f64>,
+    opacity: Option<f64>,
+) {
     if window.label() != "notch" { return; }
-    if enabled {
-        // Lighter blur (frost 52 -> 10, ~10.35px -> ~2px
-        // deviation); tint/refraction/saturation keep the default look.
-        rf_glass::set_look(rf_glass::LookParams { frost: 10.0, ..rf_glass::LookParams::DEFAULT });
-    }
     let spawn = {
         let Ok(mut g) = GLASS.lock() else { return };
+        // Stash only; the glass thread applies frost/tint on its next
+        // ungated, visible pass (defaults frost 10 / tint 50 keep the
+        // shipped look: lighter blur than the engine's 52, default tint).
+        g.stash_look(frost.unwrap_or(10.0), tint.unwrap_or(50.0), opacity.unwrap_or(100.0));
         g.enabled = enabled;
         g.radius = radius;
         if enabled && !g.running {
@@ -1205,6 +1258,23 @@ pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bo
         }
     }
     notify_glass();
+}
+
+/// Live glass look from the Settings sliders (throttled drag preview,
+/// presets, reset). Stashes the values; wakes the glass thread only when
+/// glass is on, visible and not power-gated, so a drag while hidden,
+/// locked or on Energy Saver never forces a thaw -- the stashed look
+/// applies on the next natural thaw instead. Equal values do nothing.
+#[tauri::command]
+pub fn notch_set_glass_look(app: AppHandle, window: tauri::WebviewWindow, frost: f64, tint: f64, opacity: f64) {
+    if window.label() != "settings" && window.label() != "notch" { return; }
+    let wake = {
+        let Ok(mut g) = GLASS.lock() else { return };
+        g.stash_look(frost, tint, opacity) && g.enabled
+    };
+    if wake && !crate::sysevents::power_gated() && !is_hidden(&app) {
+        notify_glass();
+    }
 }
 
 /// How HyperGlass keeps the notch out of its own capture, for the Settings
@@ -1247,12 +1317,35 @@ fn glass_thread(app: AppHandle) {
     let mut anim_start: Option<Instant> = None;
     let mut opacity = 1.0f32;
     loop {
-        let (enabled, radius, gen) = match GLASS.lock() {
-            Ok(g) => (g.enabled, g.radius, g.gen),
-            Err(_) => (false, 20.0, 0),
+        let (enabled, radius, gen, user_opacity) = match GLASS.lock() {
+            Ok(g) => (g.enabled, g.radius, g.gen, g.opacity),
+            Err(_) => (false, 20.0, 0, 100.0),
         };
         if !enabled {
             break;
+        }
+        // Apply a stashed frost/tint only on a natural thaw: visible and
+        // not power-gated (Energy Saver / display off / locked). While
+        // gated or hidden it stays dirty and no engine call is made; the
+        // 1s fallback below (or the next show/expand notify) lands it.
+        let thawed = !crate::sysevents::power_gated() && !is_hidden(&app);
+        if thawed {
+            let look = match GLASS.lock() {
+                Ok(mut g) if g.look_dirty => {
+                    g.look_dirty = false;
+                    Some((g.frost, g.tint))
+                }
+                _ => None,
+            };
+            if let Some((frost, tint)) = look {
+                // Refraction/saturation keep the engine default look;
+                // set_look itself no-ops on an equal value.
+                rf_glass::set_look(rf_glass::LookParams {
+                    frost: frost as f32,
+                    tint: tint as f32,
+                    ..rf_glass::LookParams::DEFAULT
+                });
+            }
         }
         let Some(win) = app.get_webview_window("notch") else { break };
         let Some(hwnd) = hwnd_of(&win) else { break };
@@ -1324,8 +1417,9 @@ fn glass_thread(app: AppHandle) {
             }
         }
         // Peek fades the island out in CSS; the glass must go with it.
-        let want_opacity = if peeking { 0.0 } else { 1.0 };
-        if (want_opacity - opacity).abs() > 0.01 {
+        // The user's opacity multiplies into that same fade (one writer).
+        let want_opacity = glass_opacity(peeking, user_opacity);
+        if (want_opacity - opacity).abs() > 0.001 {
             opacity = want_opacity;
             rf_glass::set_effects(hwnd, rf_glass::GlassEffects { opacity, ..Default::default() });
         }
@@ -1401,6 +1495,37 @@ mod tests {
         assert!(monitor_matches("1920x0", stable, "\\\\.\\DISPLAY2", "1920x0"));
         assert!(!monitor_matches("\\\\.\\DISPLAY3", stable, "\\\\.\\DISPLAY2", "1920x0"));
         assert!(!monitor_matches("", stable, "\\\\.\\DISPLAY2", "1920x0"));
+    }
+
+    #[test]
+    fn glass_look_stash_and_opacity() {
+        // Clamp + corrupt fallback per field.
+        assert_eq!(glass_value(-5.0, 10.0), 0.0);
+        assert_eq!(glass_value(250.0, 10.0), 100.0);
+        assert_eq!(glass_value(f64::NAN, 50.0), 50.0);
+        assert_eq!(glass_value(f64::INFINITY, 100.0), 100.0);
+        // Equal resend is a no-op; a change stashes and marks dirty.
+        let mut g = GlassCtl {
+            enabled: true, gen: 0, radius: 20.0, running: true,
+            frost: 10.0, tint: 50.0, opacity: 100.0, look_dirty: false,
+        };
+        assert!(!g.stash_look(10.0, 50.0, 100.0));
+        assert!(!g.look_dirty);
+        assert!(g.stash_look(40.0, 80.0, 100.0));
+        assert!(g.look_dirty);
+        // Opacity-only change does not dirty frost/tint.
+        g.look_dirty = false;
+        assert!(g.stash_look(40.0, 80.0, 85.0));
+        assert!(!g.look_dirty);
+        assert!(!g.stash_look(40.0, 80.0, 85.0));
+        // Corrupt values land on defaults, clamped values on the rails.
+        assert!(g.stash_look(f64::NAN, 999.0, -1.0));
+        assert_eq!((g.frost, g.tint, g.opacity), (10.0, 100.0, 0.0));
+        // Peek multiplies the user opacity, never replaces it.
+        assert_eq!(glass_opacity(false, 100.0), 1.0);
+        assert_eq!(glass_opacity(false, 85.0), 0.85);
+        assert_eq!(glass_opacity(true, 85.0), 0.0);
+        assert_eq!(glass_opacity(false, f64::NAN), 1.0);
     }
 
     #[test]

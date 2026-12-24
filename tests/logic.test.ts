@@ -12,6 +12,7 @@ import { ByteLru } from "../src/lib/lru";
 import { mediaEqual, type MediaLike } from "../src/lib/media-equal";
 import { keyAction } from "../src/lib/keys";
 import { awakeLabel, awakeLeftText, sanitizeAwakeMinutes, sanitizeAwakeStatus } from "../src/lib/awake";
+import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, sanitizeGlass } from "../src/lib/glass";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -120,6 +121,22 @@ eq("sanitize merged shelf visible", sanitizeSettings({ sections: { shelf: false,
 eq("sanitize sectionOrder corrupt", sanitizeSettings({ sectionOrder: "shelf" as never }).sectionOrder, DEFAULT_SETTINGS.sectionOrder);
 eq("sanitize place ok", sanitizeSettings({ place: { name: "Tangier", lat: 35.7, lon: -5.8, country: "MA", tz: "Africa/Casablanca" } }).place?.tz, "Africa/Casablanca");
 eq("sanitize place lat range", sanitizeSettings({ place: { name: "X", lat: 999, lon: 0, country: "" } }).place, null);
+eq("glass defaults", sanitizeSettings({}).glassFrost, 10);
+eq("glass tint default", sanitizeSettings({}).glassTint, 50);
+eq("glass opacity default", sanitizeSettings({}).glassOpacity, 100);
+eq("glass clamp high", sanitizeSettings({ glassFrost: 999 }).glassFrost, 100);
+eq("glass clamp low", sanitizeSettings({ glassTint: -3 }).glassTint, 0);
+eq("glass corrupt NaN", sanitizeSettings({ glassFrost: NaN }).glassFrost, 10);
+eq("glass corrupt type", sanitizeSettings({ glassOpacity: "80" as never }).glassOpacity, 100);
+eq("glass sanitize rounds", sanitizeGlass({ frost: 10.6, tint: 49.4, opacity: 85 }), { frost: 11, tint: 49, opacity: 85 });
+eq("glass sanitize missing", sanitizeGlass(null), GLASS_DEFAULT);
+eq("glass balanced is reset", GLASS_PRESETS.find((p) => p.id === "balanced")?.look, GLASS_DEFAULT);
+eq("glass presets in range", GLASS_PRESETS.every((p) => [p.look.frost, p.look.tint, p.look.opacity].every((v) => v >= 0 && v <= 100)), true);
+eq("glass same", sameGlass(GLASS_DEFAULT, { ...GLASS_DEFAULT }), true);
+eq("glass send unchanged never", glassSendDue(GLASS_DEFAULT, { ...GLASS_DEFAULT }, 0, 100000), false);
+eq("glass send first", glassSendDue(null, GLASS_DEFAULT, 0, 0), true);
+eq("glass send throttled", glassSendDue(GLASS_DEFAULT, { frost: 20, tint: 50, opacity: 100 }, 1000, 1030), false);
+eq("glass send due", glassSendDue(GLASS_DEFAULT, { frost: 20, tint: 50, opacity: 100 }, 1000, 1064), true);
 
 // Focus/water NaN guards.
 eq("focus NaN", sanitizeFocus({ mode: "focus", endsAt: NaN, left: null, sessions: NaN, date: 3 }), { mode: "idle", endsAt: null, left: null, sessions: 0, date: "", total: undefined });

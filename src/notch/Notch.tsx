@@ -379,7 +379,7 @@ const PanelPage = memo(function PanelPage({ tab, dir, open, media, cover, positi
 });
 
 export function Notch() {
-  const [s, patch] = useSettings();
+  const [s, patch, ready] = useSettings();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
   const [shelfPage, setShelfPage] = useState<ShelfPage>("shelf");
@@ -845,13 +845,18 @@ export function Notch() {
   // and eases the glass shape with the island morph. Battery motion or a
   // failed engine keeps the frosted CSS wash (glass-fallback class).
   const glassOn = s.notchStyle === "glass" && s.motion !== "battery" && !glassFailed;
+  // Latest stored look, read by the effect below without re-sending it on
+  // every release: Settings already previews drags/presets straight to
+  // Rust, so this only carries the look on enable/radius/ready changes.
+  const glassLookRef = useRef({ frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity });
+  glassLookRef.current = { frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity };
   useEffect(() => {
     if (s.notchStyle !== "glass") setGlassFailed(false);
   }, [s.notchStyle]);
   useEffect(() => {
     const radius = open ? 26 * openScale : mini ? 18 * scale : 20 * scale;
-    void invoke("notch_set_glass", { enabled: glassOn, radius }).catch(() => setGlassFailed(true));
-  }, [glassOn, open, mini, scale, openScale]);
+    void invoke("notch_set_glass", { enabled: glassOn, radius, ...glassLookRef.current }).catch(() => setGlassFailed(true));
+  }, [glassOn, open, mini, scale, openScale, ready]);
 
   useEffect(() => {
     const t = window.setTimeout(preloadTabs, 2500);
