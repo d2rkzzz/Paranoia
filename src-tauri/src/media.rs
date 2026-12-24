@@ -10,6 +10,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use windows::{
+    Foundation::TypedEventHandler,
     Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session,
         GlobalSystemMediaTransportControlsSessionManager as Manager_,
@@ -57,6 +58,9 @@ pub enum Cmd {
     Next,
     Prev,
     Seek(f64),
+    /// OS event (session/playback/timeline changed): re-read now.
+    Wake,
+    Quit,
 }
 
 pub struct MediaCtl {
@@ -180,6 +184,7 @@ pub fn start(app: AppHandle) {
     // stale commands behind the 500ms poll. Full queue drops the newest
     // seek (the next drag event supersedes it anyway).
     let (tx, rx) = mpsc::sync_channel::<Cmd>(32);
+    let wake = tx.clone();
     if let Ok(mut t) = app.state::<MediaCtl>().tx.lock() {
         *t = Some(tx);
     }
@@ -193,6 +198,17 @@ pub fn start(app: AppHandle) {
                 Err(_) => thread::sleep(Duration::from_secs(3)),
             }
         };
+        // Hybrid wake-ups: OS events re-read at once, polling is only the
+        // relaxed fallback. Tokens are removed on Quit (see below).
+        let poke = |w: &mpsc::SyncSender<Cmd>| {
+            let w = w.clone();
+            move || { let _ = w.try_send(Cmd::Wake); }
+        };
+        let (pa, pb) = (poke(&wake), poke(&wake));
+        let tok_sessions = manager.SessionsChanged(&TypedEventHandler::new(move |_, _| { pa(); Ok(()) })).ok();
+        let tok_current = manager.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| { pb(); Ok(()) })).ok();
+        // (session id, session, playback token, media token, timeline token)
+        let mut followed: Option<(String, Session, i64, i64, i64)> = None;
         let mut cover_key = String::new();
         let mut cover_tries = 0usize;
         let mut cover_done = false;
@@ -235,6 +251,16 @@ pub fn start(app: AppHandle) {
                     i += 1;
                     keep
                 });
+            }
+            if cmds.iter().any(|c| matches!(c, Cmd::Quit)) {
+                if let Some(t) = tok_sessions { let _ = manager.RemoveSessionsChanged(t); }
+                if let Some(t) = tok_current { let _ = manager.RemoveCurrentSessionChanged(t); }
+                if let Some((_, sess, t1, t2, t3)) = followed.take() {
+                    let _ = sess.RemovePlaybackInfoChanged(t1);
+                    let _ = sess.RemoveMediaPropertiesChanged(t2);
+                    let _ = sess.RemoveTimelinePropertiesChanged(t3);
+                }
+                return;
             }
             for c in &cmds {
                 match c {
@@ -297,6 +323,26 @@ pub fn start(app: AppHandle) {
                 .or_else(|| sessions.first())
                 .map(|(_, s)| s);
 
+            // Follow the shown session's own events; re-register only when
+            // the shown app changes, unregister the old one first.
+            {
+                let want_id = session.map(|_| chosen_id.clone()).unwrap_or_default();
+                let have_id = followed.as_ref().map(|(id, ..)| id.clone()).unwrap_or_default();
+                if want_id != have_id {
+                    if let Some((_, sess, t1, t2, t3)) = followed.take() {
+                        let _ = sess.RemovePlaybackInfoChanged(t1);
+                        let _ = sess.RemoveMediaPropertiesChanged(t2);
+                        let _ = sess.RemoveTimelinePropertiesChanged(t3);
+                    }
+                    if let Some(sess) = session {
+                        let (pa, pb, pc) = (poke(&wake), poke(&wake), poke(&wake));
+                        let t1 = sess.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| { pa(); Ok(()) })).unwrap_or(0);
+                        let t2 = sess.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| { pb(); Ok(()) })).unwrap_or(0);
+                        let t3 = sess.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| { pc(); Ok(()) })).unwrap_or(0);
+                        followed = Some((want_id, sess.clone(), t1, t2, t3));
+                    }
+                }
+            }
             // Controls always target the shown session, even mashing Next:
             // the session is re-resolved by app id on every poll above.
             // The whole drained batch runs against it, then one settle
@@ -315,7 +361,7 @@ pub fn start(app: AppHandle) {
                             let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
                             s.TryChangePlaybackPositionAsync(start + (sec * 1e7) as i64).and_then(|o| o.join())
                         }
-                        Cmd::Select(_) | Cmd::SetFollow(_) | Cmd::SetSpotifyOnly(_) => Ok(true),
+                        Cmd::Select(_) | Cmd::SetFollow(_) | Cmd::SetSpotifyOnly(_) | Cmd::Wake | Cmd::Quit => Ok(true),
                     };
                 }
                 if acted {
@@ -348,7 +394,8 @@ pub fn start(app: AppHandle) {
                 SessionInfo { id: id.clone(), app: friendly_app(id), title, artist, playing: is_playing(s), selected: *id == state.session_id }
             }).filter(|s| !s.title.is_empty()).collect();
             state.sessions = session_list;
-            poll_ms = if state.playing { 500 } else { 1000 };
+            // Events wake us for changes; idle poll is just a 3s fallback.
+            poll_ms = if state.playing { 500 } else { 3000 };
 
             if state.has && state.cover_key != cover_key {
                 cover_key = state.cover_key.clone();
@@ -469,5 +516,14 @@ pub fn media_set_spotify_only(window: tauri::WebviewWindow, ctl: State<'_, Media
     if let Ok(mut f) = ctl.spotify_only.lock() { *f = value; }
     if let Ok(tx) = ctl.tx.lock() {
         if let Some(tx) = tx.as_ref() { let _ = tx.try_send(Cmd::SetSpotifyOnly(value)); }
+    }
+}
+
+/// Clean shutdown: the worker unregisters its OS event handlers and exits.
+pub fn stop(app: &AppHandle) {
+    if let Ok(t) = app.state::<MediaCtl>().tx.lock() {
+        if let Some(tx) = t.as_ref() {
+            let _ = tx.try_send(Cmd::Quit);
+        }
     }
 }

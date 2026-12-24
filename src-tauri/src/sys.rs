@@ -211,3 +211,44 @@ pub fn open_about(app: &AppHandle) {
             .build();
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::open_refused;
+
+    #[test]
+    fn open_refused_table() {
+        // Refused: programs, scripts, network paths, disguised extensions.
+        for p in [
+            r"C:\Users\dark\evil.exe",
+            r"C:\Users\dark\evil.EXE",
+            "evil.bat",
+            "evil.ps1",
+            "evil.js",
+            "evil.msi",
+            "evil.url",
+            "evil.py",
+            r"\\server\share\file.txt",
+            "//server/share/file.txt",
+            r"C:\x\evil.exe.:$DATA",
+            r"C:\x\evil.exe ",
+            r"C:\x\evil.exe.",
+            "C:evil.exe",
+            r"C:\x\archive.iso",
+        ] {
+            assert!(open_refused(p).is_some(), "should refuse {p}");
+        }
+        // Allowed: documents and shortcuts.
+        for p in [
+            r"C:\Users\dark\notes.txt",
+            r"C:\Users\dark\photo.png",
+            r"C:\Users\dark\Steam.lnk",
+            r"C:\Users\dark\report.pdf",
+            "song.mp3",
+            r"C:\x\noextension",
+            r"C:\x\file.txt.exe.txt",
+        ] {
+            assert!(open_refused(p).is_none(), "should allow {p}");
+        }
+    }
+}

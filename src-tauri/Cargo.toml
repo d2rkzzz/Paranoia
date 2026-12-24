@@ -29,6 +29,8 @@ base64 = "0.22"
 png = "0.17"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 clipboard-win = "5"
+# Required by the #[implement] macro for the audio callbacks (Batch 7).
+windows-core = "0.62"
 wmi = "0.14"
 # HyperGlass engine, copied exactly as its own crate from rustyfiles (MIT,
 # see THIRD-PARTY-NOTICES.md). Pinned: upstream is young and moves fast.
@@ -72,6 +74,8 @@ features = [
   "UI_Notifications",
   "UI_Notifications_Management",
   "ApplicationModel",
+  "Devices_Enumeration",
+  "Devices_Bluetooth",
 ]
 
 [profile.release]

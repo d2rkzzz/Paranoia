@@ -1,4 +1,5 @@
 // Run: npm run test:logic  (pure logic checks, no Tauri needed)
+declare const process: { exit(code: number): never };
 import { evaluate } from "../src/lib/math";
 import { parseLrc, lineAt, cleanTitle, lyricsKey, lyricsFresh, LYRICS_MISS_TTL } from "../src/lib/lyrics";
 import { sanitizeSettings, DEFAULT_SETTINGS, readableAccent } from "../src/lib/store";
@@ -8,6 +9,7 @@ import { moon, methodFor, prayerInstant, prayerOffset, pickNextPrayer } from "..
 import { isNewer } from "../src/lib/update";
 import { springAt, springRetarget, springSettleMs } from "../src/lib/motion";
 import { ByteLru } from "../src/lib/lru";
+import { mediaEqual, type MediaLike } from "../src/lib/media-equal";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -228,6 +230,49 @@ eq("windows tz + until day", win.map((e) => e.start.toISOString()), ["2026-12-07
   eq("lru oversize skipped", lru.get("huge"), undefined);
   lru.set("a", "A2", 10);
   eq("lru replace value", lru.get("a"), "A2");
+}
+
+// A4 media equality gate: duplicates dropped, real changes pass.
+{
+  const base: MediaLike = { has: true, sessionId: "spotify", sessions: [], title: "T", artist: "A", album: "", app: "Spotify", playing: true, position: 10, duration: 200, coverKey: "k", sampledAt: 1000 };
+  eq("mediaEqual duplicate", mediaEqual(base, { ...base, position: 10.5, sampledAt: 1500 }), true);
+  eq("mediaEqual seek passes", mediaEqual(base, { ...base, position: 60, sampledAt: 1500 }), false);
+  eq("mediaEqual pause passes", mediaEqual(base, { ...base, playing: false }), false);
+  eq("mediaEqual title passes", mediaEqual(base, { ...base, title: "U" }), false);
+  eq("mediaEqual paused same", mediaEqual({ ...base, playing: false }, { ...base, playing: false, sampledAt: 9999 }), true);
+}
+
+// C9 seeded mutation loop: parsers must never throw on mutated input.
+{
+  let seed = 0x2f6e2b1;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const seeds = [
+    "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Standup\r\nDTSTART:20261207T090000Z\r\nRRULE:FREQ=WEEKLY;COUNT=6\r\nEND:VEVENT\r\nEND:VCALENDAR",
+    "200+10%*sqrt(16)-(3^2)/7",
+    "[00:01.50]First\n[01:02.25][01:10.00]Chorus\nnoise",
+  ];
+  const chars = "0123456789:;,.+-*/^()%[]TZENDSUMARYDT\\n\r ";
+  let threw = 0;
+  for (let i = 0; i < 600; i++) {
+    const src = seeds[i % seeds.length].split("");
+    const edits = 1 + Math.floor(rnd() * 6);
+    for (let e = 0; e < edits; e++) {
+      const at = Math.floor(rnd() * Math.max(1, src.length));
+      const op = rnd();
+      if (op < 0.4) src[at] = chars[Math.floor(rnd() * chars.length)];
+      else if (op < 0.7) src.splice(at, 0, chars[Math.floor(rnd() * chars.length)]);
+      else src.splice(at, 1);
+    }
+    const text = src.join("");
+    try {
+      parseIcs(text, "M", new Date("2026-12-01"), new Date("2026-12-31"));
+      evaluate(text);
+      parseLrc(text);
+    } catch {
+      threw++;
+    }
+  }
+  eq("mutation loop no throws (600 seeded)", threw, 0);
 }
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);

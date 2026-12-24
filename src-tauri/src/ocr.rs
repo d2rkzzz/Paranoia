@@ -202,24 +202,57 @@ pub async fn ocr_languages(window: tauri::WebviewWindow) -> Vec<(String, String)
     .unwrap_or_default()
 }
 
+/// Output size for a selection: small text enlarges ~2.5x, anything that
+/// would pass the engine limit shrinks proportionally to fit instead of
+/// falling back to 1x and erroring on huge selections.
+fn ocr_output_size(w: u32, h: u32, max: u32) -> (u32, u32) {
+    let want: f64 = if h < 90 { 2.5 } else { 1.0 };
+    let fit = (max as f64 / w.max(1) as f64).min(max as f64 / h.max(1) as f64);
+    let scale = want.min(fit).max(0.01);
+    let ow = ((w as f64 * scale).round() as u32).clamp(1, max.max(1));
+    let oh = ((h as f64 * scale).round() as u32).clamp(1, max.max(1));
+    (ow, oh)
+}
+
+/// Japanese/Chinese words join with no ASCII space; other languages keep
+/// the spaces. Auto-detect from the words themselves when lang is unset.
+fn join_words(words: &[String], lang: &str) -> String {
+    let tag = lang.to_ascii_lowercase();
+    let cjk_lang = tag.starts_with("ja") || tag.starts_with("zh");
+    let cjk_text = words.iter().any(|w| w.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c) || ('\u{4e00}'..='\u{9fff}').contains(&c)));
+    if cjk_lang || cjk_text {
+        words.concat()
+    } else {
+        words.join(" ")
+    }
+}
+
 fn recognize(cap: &Capture, x: u32, y: u32, w: u32, h: u32, lang: &str) -> windows::core::Result<String> {
     let x = x.min(cap.w.saturating_sub(1));
     let y = y.min(cap.h.saturating_sub(1));
     let w = w.clamp(1, cap.w - x);
     let h = h.clamp(1, cap.h - y);
-    // Small selections read better when enlarged.
-    let scale: u32 = if h < 40 { 3 } else if h < 90 { 2 } else { 1 };
     let max = OcrEngine::MaxImageDimension()?;
-    let scale = if w * scale > max || h * scale > max { 1 } else { scale };
-    let (ow, oh) = (w * scale, h * scale);
+    let (ow, oh) = ocr_output_size(w, h, max);
+    // Bilinear resample (nearest-neighbor made enlarged text jagged).
     let mut crop = vec![0u8; (ow * oh * 4) as usize];
     for oy in 0..oh {
-        let sy = y + oy / scale;
+        let fy = (oy as f64 + 0.5) * h as f64 / oh as f64 - 0.5;
+        let y0 = fy.floor().clamp(0.0, (h - 1) as f64) as u32;
+        let y1 = (y0 + 1).min(h - 1);
+        let ty = (fy - y0 as f64).clamp(0.0, 1.0);
         for ox in 0..ow {
-            let sx = x + ox / scale;
-            let si = ((sy * cap.w + sx) * 4) as usize;
+            let fx = (ox as f64 + 0.5) * w as f64 / ow as f64 - 0.5;
+            let x0 = fx.floor().clamp(0.0, (w - 1) as f64) as u32;
+            let x1 = (x0 + 1).min(w - 1);
+            let tx = (fx - x0 as f64).clamp(0.0, 1.0);
             let di = ((oy * ow + ox) * 4) as usize;
-            crop[di..di + 4].copy_from_slice(&cap.bgra[si..si + 4]);
+            for ch in 0..4 {
+                let p = |sx: u32, sy: u32| cap.bgra[(((y + sy) * cap.w + (x + sx)) * 4) as usize + ch] as f64;
+                let top = p(x0, y0) * (1.0 - tx) + p(x1, y0) * tx;
+                let bot = p(x0, y1) * (1.0 - tx) + p(x1, y1) * tx;
+                crop[di + ch] = (top * (1.0 - ty) + bot * ty).round().clamp(0.0, 255.0) as u8;
+            }
         }
     }
     let buffer = CryptographicBuffer::CreateFromByteArray(&crop)?;
@@ -233,7 +266,16 @@ fn recognize(cap: &Capture, x: u32, y: u32, w: u32, h: u32, lang: &str) -> windo
     let result = engine.RecognizeAsync(&bitmap)?.join()?;
     let mut lines = Vec::new();
     for line in result.Lines()? {
-        lines.push(line.Text()?.to_string());
+        // Word-level join so ja/zh lines get no stray ASCII spaces.
+        let words: Vec<String> = match line.Words() {
+            Ok(ws) => ws.into_iter().filter_map(|wd| wd.Text().ok().map(|t| t.to_string())).collect(),
+            Err(_) => Vec::new(),
+        };
+        if words.is_empty() {
+            lines.push(line.Text()?.to_string());
+        } else {
+            lines.push(join_words(&words, lang));
+        }
     }
     Ok(lines.join("\n"))
 }
@@ -283,4 +325,35 @@ pub async fn ocr_recognize(app: AppHandle, window: tauri::WebviewWindow, x: f64,
     crate::notch::open_panel(&app, "tools");
     let _ = app.emit_to("notch", "ocr-result", serde_json::json!({ "text": text.clone(), "copied": copied }));
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_selection_enlarges_two_and_half() {
+        assert_eq!(ocr_output_size(200, 40, 4000), (500, 100));
+        assert_eq!(ocr_output_size(200, 200, 4000), (200, 200));
+    }
+
+    #[test]
+    fn huge_selection_downscales_to_max() {
+        let (ow, oh) = ocr_output_size(8000, 4000, 4000);
+        assert_eq!((ow, oh), (4000, 2000));
+        let (ow, oh) = ocr_output_size(10000, 10, 4000);
+        assert!(ow <= 4000 && oh >= 1);
+    }
+
+    #[test]
+    fn cjk_words_join_without_spaces() {
+        let ja = vec!["こん".to_string(), "にちは".to_string()];
+        assert_eq!(join_words(&ja, "ja"), "こんにちは");
+        assert_eq!(join_words(&ja, "auto"), "こんにちは");
+        let zh = vec!["你好".to_string(), "世界".to_string()];
+        assert_eq!(join_words(&zh, "zh-Hans"), "你好世界");
+        let en = vec!["hello".to_string(), "world".to_string()];
+        assert_eq!(join_words(&en, "en"), "hello world");
+        assert_eq!(join_words(&en, "auto"), "hello world");
+    }
 }

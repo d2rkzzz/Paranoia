@@ -14,8 +14,11 @@ use windows::UI::Notifications::NotificationKinds;
 pub struct WinNote {
     pub id: u32,
     pub app: String,
+    pub aumid: String,
     pub title: String,
     pub body: String,
+    /// Creation time, Unix ms (0 when Windows does not say).
+    pub ts: i64,
 }
 
 #[derive(Serialize, Clone)]
@@ -57,10 +60,8 @@ fn status_blocking(request: bool) -> String {
         }
         return "error".into();
     }
-    // The listener has no GetAccessStatus in the WinRT contract; access is
-    // only reported by RequestAccessAsync, so a plain status read cannot
-    // know without asking. The UI only calls this with request=true.
-    "unspecified".into()
+    // Plain read: GetAccessStatus never prompts.
+    listener.GetAccessStatus().map(status_name).unwrap_or("error").into()
 }
 
 /// Toasts currently in the Windows notification center, newest last as
@@ -80,13 +81,10 @@ pub async fn win_notifications_recent(window: tauri::WebviewWindow) -> WinNotes 
 fn recent_blocking() -> WinNotes {
     let empty = |status: &str| WinNotes { status: status.into(), items: vec![] };
     let Ok(listener) = UserNotificationListener::Current() else { return empty("error") };
-    // Asking every poll is safe: once decided, Windows returns the stored
-    // answer without prompting again. It is also the only way to read it.
-    let status = listener
-        .RequestAccessAsync()
-        .and_then(|op| op.join())
-        .map(status_name)
-        .unwrap_or("error");
+    // Never RequestAccessAsync on a background poll: it can prompt.
+    // GetAccessStatus reads the stored answer; revoked access surfaces as
+    // an explicit "denied" instead of a silent empty list.
+    let status = listener.GetAccessStatus().map(status_name).unwrap_or("error");
     if status != "allowed" {
         return empty(status);
     }
@@ -101,6 +99,16 @@ fn recent_blocking() -> WinNotes {
             .and_then(|d| d.DisplayName())
             .map(|s| s.to_string())
             .unwrap_or_default();
+        let aumid = n
+            .AppInfo()
+            .and_then(|a| a.AppUserModelId())
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        // WinRT DateTime is 100ns ticks since 1601; convert to Unix ms.
+        let ts = n
+            .CreationTime()
+            .map(|t| (t.UniversalTime / 10_000).saturating_sub(11_644_473_600_000))
+            .unwrap_or(0);
         let mut texts: Vec<String> = Vec::new();
         if let Ok(bindings) = n.Notification().and_then(|v| v.Visual()).and_then(|v| v.Bindings()) {
             if let Ok(b) = bindings.GetAt(0) {
@@ -122,9 +130,44 @@ fn recent_blocking() -> WinNotes {
         items.push(WinNote {
             id: n.Id().unwrap_or(0),
             app,
+            aumid,
+            ts,
             title: texts.first().cloned().unwrap_or_default(),
             body: texts.iter().skip(1).cloned().collect::<Vec<_>>().join(" "),
         });
     }
     WinNotes { status: "allowed".into(), items }
+}
+
+/// Dismiss one mirrored toast in Windows too, then verify it is gone
+/// from the notification center before reporting success.
+#[tauri::command]
+pub async fn win_notifications_remove(window: tauri::WebviewWindow, id: u32) -> bool {
+    if window.label() != "notch" {
+        return false;
+    }
+    tauri::async_runtime::spawn_blocking(move || remove_blocking(id))
+        .await
+        .unwrap_or(false)
+}
+
+fn remove_blocking(id: u32) -> bool {
+    let Ok(listener) = UserNotificationListener::Current() else { return false };
+    if listener.GetAccessStatus().map(status_name).unwrap_or("error") != "allowed" {
+        return false;
+    }
+    if listener.RemoveNotification(id).is_err() {
+        return false;
+    }
+    // Verify: the id must no longer be listed.
+    let Ok(op) = listener.GetNotificationsAsync(NotificationKinds::Toast) else { return false };
+    let Ok(list) = op.join() else { return false };
+    for i in 0..list.Size().unwrap_or(0) {
+        if let Ok(n) = list.GetAt(i) {
+            if n.Id().unwrap_or(0) == id {
+                return false;
+            }
+        }
+    }
+    true
 }

@@ -6,13 +6,18 @@ use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
     collections::HashMap,
-    sync::atomic::{AtomicU8, Ordering},
+    sync::atomic::{AtomicBool, AtomicU8, Ordering},
     thread,
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter};
 use windows::{
-    core::{w, GUID},
+    core::{implement, w, GUID, PCWSTR},
+    Devices::{
+        Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice},
+        Enumeration::{DeviceInformation, DeviceWatcher},
+    },
+    Foundation::TypedEventHandler,
     Win32::{
         Devices::{
             Bluetooth::{BluetoothGetDeviceInfo, BLUETOOTH_DEVICE_INFO},
@@ -29,12 +34,12 @@ use windows::{
         Foundation::DEVPROPKEY,
         Globalization::{GetLocaleInfoEx, LCIDToLocaleName},
         Media::Audio::{
-            eCapture, eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
+            eCapture, eConsole, eRender, Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl}, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, DEVICE_STATE, EDataFlow, ERole,
             MMDeviceEnumerator,
         },
         System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
         UI::{
-            Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL},
+            Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, GetKeyboardLayout, VK_CAPITAL, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP},
             WindowsAndMessaging::{
                 GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
             },
@@ -53,6 +58,45 @@ pub struct Overlay {
 
 fn emit(app: &AppHandle, kind: &str, value: f64, on: bool, label: String) {
     let _ = app.emit_to("notch", "overlay", Overlay { kind: kind.into(), value, on, label });
+}
+
+/// Set on app exit: every sysmon thread checks it and unregisters its
+/// OS listeners before returning (no hung threads).
+static STOP: AtomicBool = AtomicBool::new(false);
+/// Audio endpoint volume/mute changed (callback), or default device churn.
+static VOL_DIRTY: AtomicBool = AtomicBool::new(true);
+static DEV_DIRTY: AtomicBool = AtomicBool::new(false);
+
+pub fn stop() {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+/// Volume callback: only flags dirtiness; the poller thread does the read.
+#[implement(IAudioEndpointVolumeCallback)]
+struct VolumeEvents;
+
+#[allow(non_snake_case)]
+impl IAudioEndpointVolumeCallback_Impl for VolumeEvents_Impl {
+    fn OnNotify(&self, _notify: *mut windows::Win32::Media::Audio::AUDIO_VOLUME_NOTIFICATION_DATA) -> windows::core::Result<()> {
+        VOL_DIRTY.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// Default-device churn: flag re-acquire of the endpoint.
+#[implement(IMMNotificationClient)]
+struct DeviceEvents;
+
+#[allow(non_snake_case)]
+impl IMMNotificationClient_Impl for DeviceEvents_Impl {
+    fn OnDeviceStateChanged(&self, _id: &PCWSTR, _state: DEVICE_STATE) -> windows::core::Result<()> { DEV_DIRTY.store(true, Ordering::SeqCst); Ok(()) }
+    fn OnDeviceAdded(&self, _id: &PCWSTR) -> windows::core::Result<()> { DEV_DIRTY.store(true, Ordering::SeqCst); Ok(()) }
+    fn OnDeviceRemoved(&self, _id: &PCWSTR) -> windows::core::Result<()> { DEV_DIRTY.store(true, Ordering::SeqCst); Ok(()) }
+    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _id: &PCWSTR) -> windows::core::Result<()> {
+        if flow == eRender && role == eConsole { DEV_DIRTY.store(true, Ordering::SeqCst); }
+        Ok(())
+    }
+    fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &windows::Win32::Foundation::PROPERTYKEY) -> windows::core::Result<()> { Ok(()) }
 }
 
 #[derive(Serialize, Clone)]
@@ -537,8 +581,22 @@ pub fn start(app: AppHandle) {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
+        // Device-churn callback flags re-acquire; volume callback flags a
+        // read. Both unregistered on STOP below.
+        let enumerator: Option<IMMDeviceEnumerator> =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok();
+        let dev_events: IMMNotificationClient = DeviceEvents.into();
+        if let Some(en) = &enumerator {
+            let _ = unsafe { en.RegisterEndpointNotificationCallback(&dev_events) };
+        }
+        let vol_events: IAudioEndpointVolumeCallback = VolumeEvents.into();
         let mut ep = endpoint();
+        if let Some(e) = &ep {
+            let _ = unsafe { e.RegisterControlChangeNotify(&vol_events) };
+        }
         let mut ep_at = Instant::now();
+        let mut vol_read_at = Instant::now() - Duration::from_secs(10);
+        let mut vol_key_at: Option<Instant> = None;
         let mut last_vol: Option<(f32, bool)> = None;
         let mut last_caps: Option<bool> = None;
         // Stable keyboard layout (full HKL, so same-language layout switches
@@ -549,6 +607,23 @@ pub fn start(app: AppHandle) {
         let mut was_on = [false; 3]; // volume, caps, lang
         loop {
             thread::sleep(Duration::from_millis(150));
+            if STOP.load(Ordering::SeqCst) {
+                if let Some(e) = &ep {
+                    let _ = unsafe { e.UnregisterControlChangeNotify(&vol_events) };
+                }
+                if let Some(en) = &enumerator {
+                    let _ = unsafe { en.UnregisterEndpointNotificationCallback(&dev_events) };
+                }
+                return;
+            }
+            // A hardware volume key recently down is what may peek; a
+            // background app changing volume must not flash the pill.
+            let vol_key = [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE]
+                .iter()
+                .any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
+            if vol_key {
+                vol_key_at = Some(Instant::now());
+            }
             let on = [
                 gate_on(&a, GATE_VOLUME),
                 gate_on(&a, GATE_CAPS),
@@ -567,18 +642,33 @@ pub fn start(app: AppHandle) {
 
             // Re-acquire the endpoint rarely when healthy (device switches are
             // also caught by GetMasterVolumeLevelScalar failing -> ep = None).
-            if on[0] && ep_at.elapsed() > Duration::from_secs(if ep.is_some() { 15 } else { 4 }) {
+            let dev_dirty = DEV_DIRTY.swap(false, Ordering::SeqCst);
+            if on[0] && (dev_dirty || ep_at.elapsed() > Duration::from_secs(if ep.is_some() { 15 } else { 4 })) {
                 // The default output device can change (headphones plugged in).
+                if let Some(old) = &ep {
+                    let _ = unsafe { old.UnregisterControlChangeNotify(&vol_events) };
+                }
                 ep = endpoint();
+                if let Some(e) = &ep {
+                    let _ = unsafe { e.RegisterControlChangeNotify(&vol_events) };
+                }
                 ep_at = Instant::now();
+                VOL_DIRTY.store(true, Ordering::SeqCst);
             }
-            if on[0] {
+            // Read volume on callback/key, with a 2s relaxed fallback.
+            let vol_dirty = VOL_DIRTY.swap(false, Ordering::SeqCst);
+            if on[0] && (vol_dirty || vol_key || vol_read_at.elapsed() > Duration::from_secs(2)) {
+                vol_read_at = Instant::now();
               if let Some(e) = &ep {
                 let v = unsafe { e.GetMasterVolumeLevelScalar() };
                 let m = unsafe { e.GetMute() }.map(|b| b.as_bool());
                 if let (Ok(v), Ok(m)) = (v, m) {
                     if let Some((lv, lm)) = last_vol {
-                        if (lv - v).abs() > 0.004 || lm != m {
+                        // Peek strictly for user volume keys (600ms window
+                        // covers the key repeat + callback lag). Own slider
+                        // and hotkey mute already show their own feedback.
+                        let keyed = vol_key_at.map(|t| t.elapsed() < Duration::from_millis(600)).unwrap_or(false);
+                        if keyed && ((lv - v).abs() > 0.004 || lm != m) {
                             emit(&a, "volume", v as f64, m, String::new());
                         }
                     }
@@ -654,6 +744,35 @@ pub fn start(app: AppHandle) {
     // first enumerations are still settling.
     let bt_app = app.clone();
     thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        // DeviceWatcher wake-ups for connected BT devices; the 10s recv
+        // timeout is only the relaxed fallback poll.
+        let (wake_tx, wake_rx) = std::sync::mpsc::channel::<()>();
+        let mut watchers: Vec<(DeviceWatcher, i64, i64, i64)> = Vec::new();
+        let selectors = [
+            BluetoothDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected),
+            BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected),
+        ];
+        for sel in selectors.into_iter().flatten() {
+            let Ok(w) = DeviceInformation::CreateWatcherAqsFilter(&sel) else { continue };
+            let poke = |tx: &std::sync::mpsc::Sender<()>| {
+                let tx = tx.clone();
+                move || { let _ = tx.send(()); }
+            };
+            let (pa, pb, pc) = (poke(&wake_tx), poke(&wake_tx), poke(&wake_tx));
+            let tokens = (
+                w.Added(&TypedEventHandler::new(move |_, _| { pa(); Ok(()) })),
+                w.Updated(&TypedEventHandler::new(move |_, _| { pb(); Ok(()) })),
+                w.Removed(&TypedEventHandler::new(move |_, _| { pc(); Ok(()) })),
+            );
+            if let (Ok(a), Ok(b), Ok(c)) = tokens {
+                if w.Start().is_ok() {
+                    watchers.push((w, a, b, c));
+                }
+            }
+        }
         // key -> (was connected / already peeked, last seen present)
         let mut known: HashMap<String, (bool, Instant)> = HashMap::new();
         // Unverified (BLE) devices seen once, awaiting a second poll.
@@ -667,7 +786,30 @@ pub fn start(app: AppHandle) {
         let mut last_shown: HashMap<String, Instant> = HashMap::new();
         let mut was_on = false;
         loop {
-            thread::sleep(Duration::from_secs(2));
+            // Wake on watcher events; 1s slices so STOP is prompt, full
+            // enumeration at most every 10s without an event.
+            let mut waited = Duration::ZERO;
+            loop {
+                match wake_rx.recv_timeout(Duration::from_secs(1)) {
+                    Ok(()) => break,
+                    Err(_) => {
+                        waited += Duration::from_secs(1);
+                        if STOP.load(Ordering::SeqCst) || waited >= Duration::from_secs(10) {
+                            break;
+                        }
+                    }
+                }
+            }
+            while wake_rx.try_recv().is_ok() {}
+            if STOP.load(Ordering::SeqCst) {
+                for (w, a, b, c) in watchers.drain(..) {
+                    let _ = w.Stop();
+                    let _ = w.RemoveAdded(a);
+                    let _ = w.RemoveUpdated(b);
+                    let _ = w.RemoveRemoved(c);
+                }
+                return;
+            }
             if !gate_on(&bt_app, GATE_BLUETOOTH) {
                 was_on = false;
                 let _ = bt_app.emit_to("notch", "bluetooth-state", Option::<BtState>::None);
@@ -777,6 +919,9 @@ pub fn start(app: AppHandle) {
         let mut failures = 0;
         loop {
             thread::sleep(Duration::from_millis(1200));
+            if STOP.load(Ordering::SeqCst) {
+                return;
+            }
             if !gate_on(&app, GATE_BRIGHTNESS) {
                 last = None; // re-baseline on return, no stale flash
                 continue;

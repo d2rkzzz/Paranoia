@@ -226,3 +226,49 @@ pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: S
     emit_change(&app, &key, &merged, origin);
     Ok(redacted(&key, &merged, window.label()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::redacted;
+    use serde_json::json;
+
+    fn settings() -> serde_json::Value {
+        json!({
+            "geminiKey": "secret-key",
+            "icalUrls": ["https://example.com/cal.ics"],
+            "font": "custom:abc",
+            "customFonts": [
+                { "id": "abc", "dataUrl": "data:font/abc" },
+                { "id": "xyz", "dataUrl": "data:font/xyz" }
+            ],
+            "theme": "dark"
+        })
+    }
+
+    #[test]
+    fn redaction_table() {
+        // (window label, geminiKey visible, icalUrls visible, unselected font data visible)
+        let cases = [
+            ("settings", true, true, true),
+            ("ask", true, false, false),
+            ("notch", false, true, false),
+            ("ocr", false, false, false),
+            ("alarm", false, false, false),
+            ("about", false, false, false),
+        ];
+        for (label, key, ical, font) in cases {
+            let v = redacted("settings", &settings(), label);
+            assert_eq!(v["geminiKey"] == "secret-key", key, "{label} geminiKey");
+            assert_eq!(v["icalUrls"].as_array().map(|a| !a.is_empty()).unwrap_or(false), ical, "{label} icalUrls");
+            assert_eq!(v["customFonts"][1]["dataUrl"] == "data:font/xyz", font, "{label} font");
+            // Selected font stays usable everywhere; plain fields untouched.
+            if label != "settings" {
+                assert_eq!(v["customFonts"][0]["dataUrl"], "data:font/abc", "{label} selected font");
+            }
+            assert_eq!(v["theme"], "dark", "{label} theme");
+        }
+        // Non-settings keys pass through unchanged for every window.
+        let other = json!({ "geminiKey": "x" });
+        assert_eq!(redacted("todos", &other, "ocr"), other);
+    }
+}

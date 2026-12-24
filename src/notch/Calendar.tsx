@@ -19,6 +19,7 @@ function ago(ts: number, now: number) {
 export function Calendar() {
   const [s] = useSettings();
   const [notes, setNotes] = useKv<Note[]>("notifications", []);
+  const [winNoteStatus] = useKv<string>("winNoteStatus", "");
   const [todos] = useKv<Todo[]>("todos", []);
   const { events, errors, loading, refresh } = useCalendar(s.icalUrls);
   const now = useMinuteClock(false);
@@ -329,7 +330,8 @@ export function Calendar() {
             )}
           </div>
           <div className="list cal-notes">
-            {notes.length === 0 && <div className="empty">No notifications. Reminders, focus sessions and calendar alerts land here.</div>}
+            {winNoteStatus === "denied" && <div className="empty" role="alert">Windows notification access is off. Turn it back on in Settings to mirror notifications here.</div>}
+            {notes.length === 0 && winNoteStatus !== "denied" && <div className="empty">No notifications. Reminders, focus sessions and calendar alerts land here.</div>}
             {notes.map((n) => (
               <div key={n.id} className="item">
                 <Icon name={KIND_ICON[n.kind] ?? "info"} size={15} className="grad-icon" />
@@ -339,7 +341,7 @@ export function Calendar() {
                 </div>
                 <span className="faint" style={{ fontSize: 11 }}>{ago(n.ts, now.getTime())}</span>
                 <div className="acts">
-                  <button className="icon-btn" aria-label="Dismiss notification" onClick={() => setNotes((l) => l.filter((x) => x.id !== n.id))} title="Dismiss">
+                  <button className="icon-btn" aria-label="Dismiss notification" onClick={() => { setNotes((l) => l.filter((x) => x.id !== n.id)); if (n.winId !== undefined) void invoke("win_notifications_remove", { id: n.winId }).catch(() => {}); }} title="Dismiss">
                     <Icon name="x" size={13} />
                   </button>
                 </div>

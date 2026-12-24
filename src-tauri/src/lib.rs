@@ -894,6 +894,7 @@ pub fn run() {
             sys::battery,
             winnotify::win_notifications_status,
             winnotify::win_notifications_recent,
+            winnotify::win_notifications_remove,
             sys::geolocate,
             sys::open_path,
             sys::reveal_path,
@@ -914,7 +915,7 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Paranoia")
-        .run(|_app, event| {
+        .run(|app, event| {
             // Closing Settings must not quit: Paranoia lives in the tray until "Exit".
             if let RunEvent::ExitRequested { ref api, code, .. } = event {
                 if code.is_none() {
@@ -924,6 +925,8 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 sysevents::stop();
                 clip::stop();
+                media::stop(app);
+                sysmon::stop();
             }
         });
 }

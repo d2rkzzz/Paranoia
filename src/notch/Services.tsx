@@ -43,7 +43,7 @@ async function notify(title: string, body: string, kind: string, icon: string, u
   }
 }
 
-export function Services() {
+export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
   const [s] = useSettings();
   const [focus] = useFocus();
   const { events } = useCalendar(s.icalUrls);
@@ -161,24 +161,39 @@ export function Services() {
       }
     };
     void check();
-    const id = setInterval(check, 60_000);
-    return () => { alive = false; clearInterval(id); };
+    // A8: align minute ticks to the :00 boundary, then every 60s.
+    let id = 0;
+    const arm = () => {
+      const d = new Date();
+      id = window.setTimeout(() => { void check(); id = window.setInterval(check, 60_000); },
+        60_000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 30);
+    };
+    arm();
+    return () => { alive = false; window.clearTimeout(id); window.clearInterval(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.useMyLocation, JSON.stringify(s.place), s.prayerMethod, s.prayerSchool, s.use24h]);
 
   // Windows notifications mirrored into the island (opt-in, default off).
-  // Polls every 15s only while enabled; first read is history (no flash),
-  // Paranoia's own toasts are skipped so they do not echo back.
+  // Backend reads GetAccessStatus only (never prompts on poll); denied is
+  // an explicit state the Calendar list shows, not a silent empty list.
+  // Poll 15s while the panel is open, 60s hint otherwise. First read is
+  // history (no flash); Paranoia's own toasts are skipped by AUMID.
   const seenWin = useRef<Set<number> | null>(null);
+  const winStatus = useRef("");
   useEffect(() => {
     if (!s.winNotifications) { seenWin.current = null; return; }
     let alive = true;
     const check = async () => {
       try {
-        const r = await invoke<{ status: string; items: { id: number; app: string; title: string; body: string }[] }>(
+        const r = await invoke<{ status: string; items: { id: number; app: string; aumid: string; title: string; body: string; ts: number }[] }>(
           "win_notifications_recent",
         );
-        if (!alive || r.status !== "allowed") return;
+        if (!alive) return;
+        if (r.status !== winStatus.current) {
+          winStatus.current = r.status;
+          void kvSet("winNoteStatus", r.status);
+        }
+        if (r.status !== "allowed") return;
         if (seenWin.current === null) {
           seenWin.current = new Set(r.items.map((i) => i.id));
           return;
@@ -186,19 +201,19 @@ export function Services() {
         for (const i of r.items) {
           if (seenWin.current.has(i.id)) continue;
           seenWin.current.add(i.id);
-          if (/paranoia/i.test(i.app)) continue;
+          if (/paranoia/i.test(i.aumid || i.app)) continue;
           const label = [i.app, i.title].filter(Boolean).join(" · ");
           flash(label || "Notification", "bell");
-          void pushNote(i.title || i.app || "Notification", i.body, "windows");
+          void pushNote(i.title || i.app || "Notification", i.body, "windows", i.ts > 0 ? i.ts : undefined, i.id);
         }
       } catch {
         /* listener unavailable: stay quiet */
       }
     };
     void check();
-    const id = setInterval(check, 15_000);
+    const id = setInterval(check, panelOpen ? 15_000 : 60_000);
     return () => { alive = false; clearInterval(id); };
-  }, [s.winNotifications]);
+  }, [s.winNotifications, panelOpen]);
 
   // Water reminder: off by default, pill flash every chosen interval.
   useEffect(() => {

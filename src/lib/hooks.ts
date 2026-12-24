@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { mediaEqual } from "./media-equal";
 
 /** False while the notch panel is closed: panel pages stay mounted for the
  *  morph, but their timers must not run behind the collapsed pill.
@@ -117,7 +118,7 @@ export function useMedia(tickActive = true) {
       setCover(c);
     }).catch(() => { /* events will fill it in */ });
   }, []);
-  useEvent<Media>("media", (m) => { gotEvent.current = true; setMedia(m); });
+  useEvent<Media>("media", (m) => { gotEvent.current = true; setMedia((prev) => (mediaEqual(prev, m) ? prev : m)); });
   useEvent<string | null>("media-cover", (c) => { gotEvent.current = true; setCover(c); });
   useEffect(() => {
     // Collapsed pill with no lyrics on screen needs no position updates:

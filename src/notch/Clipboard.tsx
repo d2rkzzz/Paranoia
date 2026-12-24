@@ -48,7 +48,13 @@ export function Clipboard() {
       });
   }, [dq, limit, filter]);
   useEffect(load, [load]);
-  useEvent("clipboard-changed", load);
+  // A5: burst copies coalesce into one trailing reload after 50ms.
+  const loadTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(loadTimer.current), []);
+  useEvent("clipboard-changed", () => {
+    window.clearTimeout(loadTimer.current);
+    loadTimer.current = window.setTimeout(load, 50);
+  });
 
   const copy = async (id: number) => {
     try {

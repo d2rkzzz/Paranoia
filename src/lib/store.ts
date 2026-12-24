@@ -641,7 +641,7 @@ export type Todo = {
   created: number;
 };
 
-export type Note = { id: string; title: string; body: string; ts: number; kind: string };
+export type Note = { id: string; title: string; body: string; ts: number; kind: string; winId?: number };
 
 export function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -663,8 +663,8 @@ export function updateTodos(fn: (list: Todo[]) => Todo[]): Promise<Todo[]> {
   return run;
 }
 
-export async function pushNote(title: string, body: string, kind = "info") {
+export async function pushNote(title: string, body: string, kind = "info", ts?: number, winId?: number) {
   const list = await kvGet<Note[]>("notifications", []);
-  const next = [{ id: uid(), title, body, ts: Date.now(), kind }, ...list].slice(0, 200);
+  const next = [{ id: uid(), title, body, ts: ts ?? Date.now(), kind, ...(winId !== undefined ? { winId } : {}) }, ...list].slice(0, 200);
   await kvSet("notifications", next);
 }
