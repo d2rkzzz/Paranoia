@@ -160,6 +160,9 @@ impl Inner {
     pub fn monitor(&self) -> &str {
         &self.monitor
     }
+    pub fn dragging(&self) -> bool {
+        self.dragging
+    }
     pub fn expanded(&self) -> bool {
         self.expanded
     }

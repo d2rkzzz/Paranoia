@@ -823,7 +823,7 @@ pub fn run() {
                         Layout | Wake | ShellRestart => {
                             let state = h.state::<notch::NotchState>();
                             let info = state.0.lock().ok().and_then(|st| {
-                                (!st.dragging).then(|| (st.monitor().to_string(), st.expanded(), st.scale()))
+                                (!st.dragging()).then(|| (st.monitor().to_string(), st.expanded(), st.scale()))
                             });
                             if let (Some((picked, open, scale)), Some(win)) =
                                 (info, h.get_webview_window("notch"))
