@@ -10,11 +10,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT};
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     PeekMessageW, PostMessageW, RegisterClassW, RegisterWindowMessageW, TranslateMessage,
-    MSG, MSGFLT_ALLOW, PM_REMOVE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_POWERBROADCAST,
+    EVENT_SYSTEM_FOREGROUND, MSG, MSGFLT_ALLOW, PM_REMOVE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_POWERBROADCAST,
     WM_SETTINGCHANGE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
