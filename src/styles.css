@@ -3004,3 +3004,49 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 /* One-click open affordance */
 .shelf-tile:not(.gone) { cursor: pointer; }
 .island[data-state="closed"], .island[data-state="mini"] { cursor: pointer; }
+
+/* Keep awake: slim strip under the three tool cards. The cards keep
+   their row; the strip takes only the height its controls need. */
+.tools-wrap { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }
+.tools-wrap .tools-grid { flex: 1; min-height: 0; }
+.tools-wrap .tool-card { min-height: 0; overflow: hidden; }
+.tool-awake {
+  flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  background: linear-gradient(155deg, rgba(95, 211, 154, 0.08), var(--card) 60%);
+  animation-delay: 0.18s;
+}
+.tool-awake:hover { transform: none; }
+.tool-awake.on { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.awake-ico {
+  flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--faint); border: 1.5px solid var(--line2);
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.tool-awake.on .awake-ico { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+.awake-text { flex: 1; min-width: 0; }
+.awake-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+.awake-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.awake-status { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.awake-status.warn { color: var(--warn); }
+.awake-durs {
+  flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 10px;
+  background: var(--card2); border: 1px solid var(--line);
+}
+.awake-durs button {
+  height: 26px; padding: 0 10px; border-radius: 8px; font-size: 11.5px; color: var(--dim);
+  transition: background var(--dur-micro) var(--ease), color var(--dur-micro) var(--ease), transform var(--dur-micro) var(--ease);
+}
+.awake-durs button:hover { color: var(--text); }
+.awake-durs button:active { transform: scale(0.97); }
+.awake-durs button.on { background: color-mix(in srgb, var(--accent) 32%, transparent); color: #fff; font-weight: 600; }
+.tool-awake > .btn { flex: none; min-width: 92px; }
+/* Collapsed active dot: badge corner, no layout shift, dot only in
+   Minimalist and mini too. Static: no pulse loop to pay for. */
+.awake-pill-dot {
+  position: absolute; right: 7px; top: 6px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ok); box-shadow: 0 0 6px color-mix(in srgb, var(--ok) 70%, transparent);
+  pointer-events: none; animation: awake-dot-in var(--dur-fast) var(--ease) both;
+}
+@keyframes awake-dot-in { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .awake-pill-dot { animation: none; } .awake-durs button { transition: none; } }
+html[data-reduce-gpu="1"] .awake-pill-dot { animation: none; }

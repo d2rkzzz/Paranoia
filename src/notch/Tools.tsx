@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { useEvent, useHotkeys, useNow } from "../lib/hooks";
 import { focusAction, focusRemaining, useFocus, useWater } from "../lib/data";
 import { useSettings } from "../lib/store";
 import { fmtClock } from "../widgets/Widgets";
 import { DropSelect } from "../ui/DropSelect";
+import { AWAKE_DURATIONS, awakeLabel, awakeLeftText, keepAwakeOff, keepAwakeOn, useAwake } from "../lib/awake";
 
 export function Tools() {
   const [s, patch] = useSettings();
@@ -16,6 +17,21 @@ export function Tools() {
   const [copyErr, setCopyErr] = useState(false);
   const [ocrErr, setOcrErr] = useState(false);
   const { keys } = useHotkeys();
+  const awake = useAwake();
+  const [awakeErr, setAwakeErr] = useState(false);
+  const [onBattery, setOnBattery] = useState(false);
+  useNow(30_000, awake.active && awake.endsAtMs !== null); // refresh "Xm left"
+  useEffect(() => {
+    let live = true;
+    invoke<{ hasBattery: boolean; plugged: boolean }>("battery")
+      .then((b) => { if (live) setOnBattery(b.hasBattery && !b.plugged); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [awake.active]);
+  const setAwake = (minutes: number | null) => {
+    setAwakeErr(false);
+    void (minutes === null ? keepAwakeOff() : keepAwakeOn(minutes)).catch(() => setAwakeErr(true));
+  };
   useNow(500, f.endsAt !== null); // tick only while the timer runs
   useEvent<{ text: string; copied: boolean }>("ocr-result", ({ text }) => {
     setOcrErr(false);
@@ -33,7 +49,8 @@ export function Tools() {
   const act = (a: Parameters<typeof focusAction>[0]) => focusAction(a, s.focusMinutes, s.breakMinutes);
 
   return (
-    <div className="tools-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, height: "100%" }}>
+    <div className="tools-wrap">
+    <div className="tools-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
       <div className="card col tool-card tool-focus" style={{ alignItems: "center" }}>
         <div key={f.mode} className="label w-val" style={{ alignSelf: "flex-start" }}>{f.mode === "break" ? "Break" : "Focus"}</div>
         <div className="focus-ring">
@@ -106,13 +123,52 @@ export function Tools() {
         {ocrErr && <div className="faint" role="alert" style={{ fontSize: 12, color: "var(--bad)" }}>OCR could not start. Try again.</div>}
         {ocr && (
           <>
-            <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 4, padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
+            <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 3, padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
             <div className="row ocr-actions">
               <button className="btn sm" onClick={async () => { try { await invoke("copy_text", { text: ocr, record: false }); setCopied(true); setCopyErr(false); } catch { setCopyErr(true); } setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied) + String(copyErr)} className="w-val">{copied ? "Copied" : copyErr ? "Copy failed" : "Copy again"}</span></button>
               <button className="btn sm ghost ocr-clear" aria-label="Clear OCR result" onClick={() => { setOcr(""); setCopied(false); setCopyErr(false); localStorage.removeItem("last-ocr"); }}><Icon name="trash" size={12} /> Clear</button>
             </div>
           </>
         )}
+      </div>
+    </div>
+      <div className={`card tool-card tool-awake ${awake.active ? "on" : ""}`} title="Holds off idle sleep and screen-off. Locking or sleeping manually still works.">
+        <span className="awake-ico" aria-hidden="true"><Icon name="coffee" size={17} /></span>
+        <div className="awake-text">
+          <div className="awake-title">
+            Keep awake
+            {awake.active && <span className="awake-dot" aria-hidden="true" />}
+          </div>
+          <div className={`awake-status ${onBattery ? "warn" : ""}`} aria-live="polite">
+            {awakeErr
+              ? "Could not change keep awake. Try again."
+              : onBattery
+                ? `On battery · this drains it faster${awake.active ? ` · ${awakeLeftText(awake, Date.now()).replace(/^On · /, "")}` : ""}`
+                : awake.active
+                  ? `${awakeLeftText(awake, Date.now())} · screen stays on`
+                  : "Stops sleep and screen-off for a while"}
+          </div>
+        </div>
+        <div className="awake-durs" role="group" aria-label="Keep awake duration">
+          {AWAKE_DURATIONS.map((m) => (
+            <button
+              key={m}
+              className={awake.minutes === m ? "on" : ""}
+              aria-pressed={awake.minutes === m}
+              title={awake.active ? `Restart for ${awakeLabel(m).toLowerCase()}` : `Keep awake ${awakeLabel(m).toLowerCase()}`}
+              onClick={() => setAwake(m)}
+            >
+              {awakeLabel(m)}
+            </button>
+          ))}
+        </div>
+        <button
+          className={`btn sm ${awake.active ? "" : "primary"}`}
+          aria-pressed={awake.active}
+          onClick={() => setAwake(awake.active ? null : awake.minutes)}
+        >
+          {awake.active ? "Turn off" : "Keep awake"}
+        </button>
       </div>
     </div>
   );

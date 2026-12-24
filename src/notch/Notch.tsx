@@ -15,6 +15,7 @@ import { useLyrics } from "../lib/lyrics";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 import { installUpdate } from "../lib/update";
 import { useMotionOK, springAt, springRetarget, type Spring } from "../lib/motion";
+import { useAwake } from "../lib/awake";
 
 // Lazy tabs: only Home loads with the pill; the rest split out and
 // preload on idle so first click still feels instant.
@@ -393,6 +394,7 @@ export function Notch() {
   const { current: lyricLine } = useLyrics(media, position, s.lyrics && s.lyricsInPill);
   const showLyricPill = s.lyrics && s.lyricsInPill && media.has && !!lyricLine;
   const [focus] = useFocus();
+  const awake = useAwake();
   const now = useMinuteClock(open || focus.mode !== "idle");
   const ovTimer = useRef<number>(0);
   // Spotlight pointer tracking, coalesced to one write per frame:
@@ -1004,6 +1006,9 @@ export function Notch() {
             </>
           )}
           </div>
+          {awake.active && !open && (
+            <span className="awake-pill-dot" role="img" aria-label="Keep awake is on" title="Keep awake is on" />
+          )}
         </div>
 
         <div

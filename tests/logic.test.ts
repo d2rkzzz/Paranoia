@@ -11,6 +11,7 @@ import { springAt, springRetarget, springSettleMs } from "../src/lib/motion";
 import { ByteLru } from "../src/lib/lru";
 import { mediaEqual, type MediaLike } from "../src/lib/media-equal";
 import { keyAction } from "../src/lib/keys";
+import { awakeLabel, awakeLeftText, sanitizeAwakeMinutes, sanitizeAwakeStatus } from "../src/lib/awake";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -278,7 +279,6 @@ eq("windows tz + until day", win.map((e) => e.start.toISOString()), ["2026-12-07
   }
   eq("mutation loop no throws (600 seeded)", threw, 0);
 }
-console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 const ka = (over: Partial<Parameters<typeof keyAction>[0]>) =>
   keyAction({ key: "1", ctrl: false, alt: false, meta: false, composing: false, repeat: false, target: "plain", tabCount: 5, ...over });
 eq("key digit tab", ka({ key: "3" }), { type: "tab", index: 2 });
@@ -292,5 +292,21 @@ eq("key composing", ka({ key: "2", composing: true }), null);
 eq("key modifier", ka({ key: "2", ctrl: true }), null);
 eq("key meta space", ka({ key: " ", meta: true }), null);
 eq("key repeat space", ka({ key: " ", repeat: true }), null);
+// Keep awake: duration sanitize mirrors the Rust reducer.
+eq("awake 30", sanitizeAwakeMinutes(30), 30);
+eq("awake until off", sanitizeAwakeMinutes(0), 0);
+eq("awake clamp low", sanitizeAwakeMinutes(1), 30);
+eq("awake clamp mid", sanitizeAwakeMinutes(45), 60);
+eq("awake clamp high", sanitizeAwakeMinutes(9999), 120);
+eq("awake invalid", sanitizeAwakeMinutes("x"), 60);
+eq("awake label 1h", awakeLabel(60), "1h");
+eq("awake label until", awakeLabel(0), "Until off");
+eq("awake status off clears deadline", sanitizeAwakeStatus({ active: false, minutes: 30, endsAtMs: 123 }), { active: false, minutes: 30, endsAtMs: null });
+eq("awake status junk", sanitizeAwakeStatus(null), { active: false, minutes: 60, endsAtMs: null });
+eq("awake left mins", awakeLeftText({ active: true, minutes: 60, endsAtMs: 42 * 60_000 }, 0), "On · 42m left");
+eq("awake left hours", awakeLeftText({ active: true, minutes: 120, endsAtMs: 65 * 60_000 }, 0), "On · 1h 5m left");
+eq("awake left indefinite", awakeLeftText({ active: true, minutes: 0, endsAtMs: null }, 0), "On until you turn it off");
+console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);
+
 

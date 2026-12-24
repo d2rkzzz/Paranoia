@@ -1,4 +1,5 @@
 mod alarm;
+mod awake;
 mod clip;
 mod crash;
 mod kv;
@@ -630,12 +631,19 @@ pub fn run() {
         .manage(media::MediaCtl::default())
         .manage(ocr::OcrState::default())
         .manage(alarm::AlarmState::default())
+        .manage(awake::Awake::default())
         .setup(move |app| {
             if let Ok(dir) = app.path().app_data_dir() {
                 crash::init(dir);
             }
             let handle = app.handle().clone();
             app.manage(kv::Kv::load(&handle));
+            // Keep awake boots Off; only the preferred duration persists.
+            awake::start(
+                handle.clone(),
+                &app.state::<awake::Awake>(),
+                awake::preferred_minutes(&app.state::<kv::Kv>()),
+            );
             if let Some(s) = app.state::<kv::Kv>().get("settings") {
                 sysmon::set_overlay_gates(&s);
             }
@@ -868,6 +876,9 @@ pub fn run() {
             kv::kv_set,
             kv::kv_patch,
             sysevents::power_gate_get,
+            awake::keep_awake_get,
+            awake::keep_awake_on,
+            awake::keep_awake_off,
             notch::notch_set_rects,
             notch::notch_set_glass,
             notch::notch_glass_capture_mode,
@@ -934,6 +945,7 @@ pub fn run() {
                 }
             }
             if let RunEvent::Exit = event {
+                awake::stop(&app.state::<awake::Awake>());
                 sysevents::stop();
                 clip::stop();
                 media::stop(app);
