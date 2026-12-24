@@ -94,7 +94,7 @@ export function Tools() {
       <div className="card col tool-card tool-focus" style={{ alignItems: "center" }}>
         <div key={f.mode} className="label w-val" style={{ alignSelf: "flex-start" }}>{f.mode === "break" ? "Break" : "Focus"}</div>
         <div className="focus-ring">
-          <svg width="100" height="100">
+          <svg width="100" height="100" viewBox="0 0 100 100">
             <circle cx="50" cy="50" r={R} stroke="rgba(255,255,255,.1)" strokeWidth="6" fill="none" />
             <defs>
               <linearGradient id="fg" x1="0" x2="1">
