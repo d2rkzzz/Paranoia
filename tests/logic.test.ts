@@ -13,6 +13,7 @@ import { mediaEqual, type MediaLike } from "../src/lib/media-equal";
 import { keyAction } from "../src/lib/keys";
 import { awakeLabel, awakeLeftText, sanitizeAwakeMinutes, sanitizeAwakeStatus } from "../src/lib/awake";
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, sanitizeGlass } from "../src/lib/glass";
+import { radioCanToggle, radioStatusText, radioTarget, sanitizeRadioStatus, sanitizeRadioTile } from "../src/lib/radio";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -323,6 +324,25 @@ eq("awake status junk", sanitizeAwakeStatus(null), { active: false, minutes: 60,
 eq("awake left mins", awakeLeftText({ active: true, minutes: 60, endsAtMs: 42 * 60_000 }, 0), "On · 42m left");
 eq("awake left hours", awakeLeftText({ active: true, minutes: 120, endsAtMs: 65 * 60_000 }, 0), "On · 1h 5m left");
 eq("awake left indefinite", awakeLeftText({ active: true, minutes: 0, endsAtMs: null }, 0), "On until you turn it off");
+// Radio tiles: sanitize, toggle rules, honest status/error text.
+eq("radio junk tile", sanitizeRadioTile(null), { state: "unknown", count: 0, onCount: 0, busy: false, error: null });
+eq("radio bad state", sanitizeRadioTile({ state: "sideways", count: -2, onCount: 9 }).state, "unknown");
+eq("radio onCount clamped", sanitizeRadioTile({ state: "on", count: 2, onCount: 9 }).onCount, 2);
+eq("radio status junk", sanitizeRadioStatus("x").wifi.state, "unknown");
+eq("radio can toggle on", radioCanToggle(sanitizeRadioTile({ state: "on" })), true);
+eq("radio can toggle blocked retry", radioCanToggle(sanitizeRadioTile({ state: "blocked" })), true);
+eq("radio cannot toggle unavailable", radioCanToggle(sanitizeRadioTile({ state: "unavailable" })), false);
+eq("radio cannot toggle disabled", radioCanToggle(sanitizeRadioTile({ state: "disabled" })), false);
+eq("radio cannot toggle busy", radioCanToggle(sanitizeRadioTile({ state: "off", busy: true })), false);
+eq("radio target from on", radioTarget(sanitizeRadioTile({ state: "on" })), false);
+eq("radio target from blocked", radioTarget(sanitizeRadioTile({ state: "blocked" })), true);
+eq("radio status on", radioStatusText(sanitizeRadioTile({ state: "on", count: 1, onCount: 1 }), null), "On");
+eq("radio status partial adapters", radioStatusText(sanitizeRadioTile({ state: "on", count: 2, onCount: 1 }), null), "On · 1 of 2 adapters");
+eq("radio status pending wins", radioStatusText(sanitizeRadioTile({ state: "off" }), true), "Turning on…");
+eq("radio status blocked", radioStatusText(sanitizeRadioTile({ state: "blocked" }), null), "Blocked by Windows. Tap to retry");
+eq("radio error reverts off", radioStatusText(sanitizeRadioTile({ state: "off", error: "failed" }), null), "Could not change it. Still off");
+eq("radio error reverts on", radioStatusText(sanitizeRadioTile({ state: "on", error: "timeout" }), null), "Windows did not answer. Still on");
+eq("radio error denied", radioStatusText(sanitizeRadioTile({ state: "blocked", error: "denied-user" }), null), "Windows blocked this. Allow radio control, then tap again");
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);
 

@@ -6,6 +6,7 @@ mod kv;
 mod media;
 mod notch;
 mod ocr;
+mod radio;
 mod shelf;
 mod sys;
 mod sysevents;
@@ -632,6 +633,7 @@ pub fn run() {
         .manage(ocr::OcrState::default())
         .manage(alarm::AlarmState::default())
         .manage(awake::Awake::default())
+        .manage(radio::Radios::default())
         .setup(move |app| {
             if let Ok(dir) = app.path().app_data_dir() {
                 crash::init(dir);
@@ -859,6 +861,9 @@ pub fn run() {
                     }
                 });
             }
+            // Radio worker parks on its channel; it asks Windows for
+            // nothing until the Tools tab first opens.
+            radio::start(handle.clone(), &app.state::<radio::Radios>());
             media::start(handle.clone());
             sysmon::start(handle.clone());
             clip::start(handle.clone());
@@ -879,6 +884,8 @@ pub fn run() {
             awake::keep_awake_get,
             awake::keep_awake_on,
             awake::keep_awake_off,
+            radio::radio_refresh,
+            radio::radio_set,
             notch::notch_set_rects,
             notch::notch_set_glass,
             notch::notch_set_glass_look,
@@ -947,6 +954,7 @@ pub fn run() {
             }
             if let RunEvent::Exit = event {
                 awake::stop(&app.state::<awake::Awake>());
+                radio::stop(&app.state::<radio::Radios>());
                 sysevents::stop();
                 clip::stop();
                 media::stop(app);

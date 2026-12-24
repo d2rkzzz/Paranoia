@@ -7,6 +7,45 @@ import { useSettings } from "../lib/store";
 import { fmtClock } from "../widgets/Widgets";
 import { DropSelect } from "../ui/DropSelect";
 import { AWAKE_DURATIONS, awakeLabel, awakeLeftText, keepAwakeOff, keepAwakeOn, useAwake } from "../lib/awake";
+import { radioCanToggle, radioStatusText, useRadios, type RadioKind, type RadioTile } from "../lib/radio";
+
+/** One radio tile: whole tile is the switch. Busy shows a spinner in
+ *  the switch slot (no layout shift) and the tile stays on the last
+ *  state Windows confirmed until the settled event lands. */
+function RadioTileView({ kind, label, icon, tile, pending, onToggle }: {
+  kind: RadioKind;
+  label: string;
+  icon: string;
+  tile: RadioTile;
+  pending: boolean | null;
+  onToggle: (kind: RadioKind) => void;
+}) {
+  const busy = pending !== null || tile.busy;
+  const can = radioCanToggle(tile) && pending === null;
+  const status = radioStatusText(tile, pending);
+  return (
+    <button
+      type="button"
+      className={`card radio-tile ${tile.state}${tile.error && !busy ? " err" : ""}`}
+      role="switch"
+      aria-checked={tile.state === "on"}
+      aria-busy={busy}
+      aria-label={`${label}: ${status}${can ? `. Turn ${tile.state === "on" ? "off" : "on"}` : ""}`}
+      title={can ? `Turn ${label} ${tile.state === "on" ? "off" : "on"}` : `${label}: ${status}`}
+      disabled={!can}
+      onClick={() => onToggle(kind)}
+    >
+      <span className="radio-ico" aria-hidden="true"><Icon name={icon} size={17} /></span>
+      <span className="radio-text">
+        <span className="radio-title">{label}</span>
+        <span className="radio-status" aria-live="polite">{status}</span>
+      </span>
+      <span className="radio-slot" aria-hidden="true">
+        {busy ? <span className="radio-spin" /> : <span className={`switch${tile.state === "on" ? " on" : ""}`} />}
+      </span>
+    </button>
+  );
+}
 
 export function Tools() {
   const [s, patch] = useSettings();
@@ -18,6 +57,7 @@ export function Tools() {
   const [ocrErr, setOcrErr] = useState(false);
   const { keys } = useHotkeys();
   const awake = useAwake();
+  const radios = useRadios();
   const [awakeErr, setAwakeErr] = useState(false);
   const [onBattery, setOnBattery] = useState(false);
   useNow(30_000, awake.active && awake.endsAtMs !== null); // refresh "Xm left"
@@ -132,6 +172,10 @@ export function Tools() {
         )}
       </div>
     </div>
+      <div className="radio-strip">
+        <RadioTileView kind="wifi" label="Wi-Fi" icon="wifi" tile={radios.status.wifi} pending={radios.pending.wifi} onToggle={radios.toggle} />
+        <RadioTileView kind="bluetooth" label="Bluetooth" icon="bluetooth" tile={radios.status.bluetooth} pending={radios.pending.bluetooth} onToggle={radios.toggle} />
+      </div>
       <div className={`card tool-card tool-awake ${awake.active ? "on" : ""}`} title="Holds off idle sleep and screen-off. Locking or sleeping manually still works.">
         <span className="awake-ico" aria-hidden="true"><Icon name="coffee" size={17} /></span>
         <div className="awake-text">

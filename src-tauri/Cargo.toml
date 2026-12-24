@@ -78,6 +78,7 @@ features = [
   "ApplicationModel",
   "Devices_Enumeration",
   "Devices_Bluetooth",
+  "Devices_Radios",
 ]
 
 [profile.release]

@@ -3050,3 +3050,43 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 @keyframes awake-dot-in { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .awake-pill-dot { animation: none; } .awake-durs button { transition: none; } }
 html[data-reduce-gpu="1"] .awake-pill-dot { animation: none; }
+
+/* Radio tiles: slim strip above Keep awake, same height language.
+   Quiet chrome, one accent: only the On icon/switch/border carry it.
+   Blocked/unavailable/disabled dim the icon and switch, never the
+   status text (contrast stays readable). */
+.radio-strip { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.radio-tile {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; text-align: left;
+  transition: background var(--dur-micro) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-micro) var(--ease);
+}
+.radio-tile:hover:not(:disabled) { background: var(--card2); }
+.radio-tile:active:not(:disabled) { transform: scale(0.99); }
+.radio-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.radio-tile:disabled { cursor: default; }
+.radio-tile.on { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.radio-ico {
+  flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--faint); border: 1.5px solid var(--line2);
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+.radio-tile.on .radio-ico { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.radio-tile.blocked .radio-ico, .radio-tile.unavailable .radio-ico, .radio-tile.disabled .radio-ico { opacity: 0.45; }
+.radio-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.radio-title { font-size: 13px; font-weight: 600; }
+.radio-status { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-tile.blocked .radio-status, .radio-tile.disabled .radio-status { color: var(--warn); }
+.radio-tile.err .radio-status { color: var(--bad); }
+.radio-slot { flex: none; width: 36px; display: grid; place-items: center; }
+.radio-tile.blocked .switch, .radio-tile.unavailable .switch, .radio-tile.disabled .switch { opacity: 0.45; }
+.radio-spin {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--line2); border-top-color: var(--accent);
+  animation: radio-spin 0.8s linear infinite;
+}
+@keyframes radio-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .radio-tile, .radio-ico { transition: none; }
+  .radio-spin { animation-duration: 2.4s; }
+}
+html[data-reduce-gpu="1"] .radio-spin { animation-duration: 2.4s; }
