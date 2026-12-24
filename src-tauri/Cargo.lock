@@ -2936,7 +2936,7 @@ name = "paranoia"
 version = "0.4.1"
 dependencies = [
  "arboard",
- "base64 0.22.1",
+ "base64 0.23.1",
  "clipboard-win",
  "png 0.17.16",
  "rf-glass",
