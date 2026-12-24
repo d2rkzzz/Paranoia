@@ -27,6 +27,9 @@ confidence-threshold = 0.8
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# rf-glass is a rev-pinned git dependency of this unpublished crate;
+# registry wildcard versions stay denied.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

@@ -12,7 +12,10 @@ const args = process.argv.slice(2);
 const rootFlag = args.indexOf("--root");
 const root =
   rootFlag >= 0 ? args[rootFlag + 1] : join(dirname(fileURLToPath(import.meta.url)), "..");
-const rest = args.filter((a, i) => a !== "--root" && i !== rootFlag + 1);
+const rest =
+  rootFlag >= 0
+    ? args.filter((a, i) => a !== "--root" && i !== rootFlag + 1)
+    : args;
 const coreOnly = rest.includes("--core");
 const tag = rest.find((a) => a !== "--core");
 
