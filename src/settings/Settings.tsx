@@ -20,7 +20,7 @@ import { About } from "../about/About";
 // selected icon takes the accent colour.
 const SECTIONS = [
   { id: "welcome", name: "Welcome", icon: "spark", kw: "setup gemini key city calendar start" },
-  { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock keyboard language bluetooth" },
+  { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock num lock scroll lock keyboard language bluetooth" },
   { id: "widgets", name: "Notch & widgets", icon: "home", kw: "style classic floating glass hyperglass frosted notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
   { id: "appearance", name: "Appearance", icon: "sliders", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font" },
@@ -315,7 +315,7 @@ function General() {
       <h2>Overlays in the notch</h2>
       <Opt title="Volume"><Toggle on={s.overlays.volume} onChange={(v) => ov("volume", v)} /></Opt>
       <Opt title="Brightness" desc="Laptops and tablets with a built-in screen."><Toggle on={s.overlays.brightness} onChange={(v) => ov("brightness", v)} /></Opt>
-      <Opt title="Caps Lock"><Toggle on={s.overlays.caps} onChange={(v) => ov("caps", v)} /></Opt>
+      <Opt title="Lock keys"><Toggle on={s.overlays.caps} onChange={(v) => ov("caps", v)} /></Opt>
       <Opt title="Keyboard language"><Toggle on={s.overlays.lang} onChange={(v) => ov("lang", v)} /></Opt>
       <Opt title="Bluetooth devices" desc="Controllers, mice, keyboards, headphones and other Bluetooth devices flash in the pill when they connect, with battery when Windows reports it."><Toggle on={s.overlays.bluetooth} onChange={(v) => ov("bluetooth", v)} /></Opt>
     </>

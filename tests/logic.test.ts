@@ -10,6 +10,7 @@ import { isNewer } from "../src/lib/update";
 import { springAt, springRetarget, springSettleMs } from "../src/lib/motion";
 import { ByteLru } from "../src/lib/lru";
 import { mediaEqual, type MediaLike } from "../src/lib/media-equal";
+import { keyAction } from "../src/lib/keys";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -278,4 +279,18 @@ eq("windows tz + until day", win.map((e) => e.start.toISOString()), ["2026-12-07
   eq("mutation loop no throws (600 seeded)", threw, 0);
 }
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
+const ka = (over: Partial<Parameters<typeof keyAction>[0]>) =>
+  keyAction({ key: "1", ctrl: false, alt: false, meta: false, composing: false, repeat: false, target: "plain", tabCount: 5, ...over });
+eq("key digit tab", ka({ key: "3" }), { type: "tab", index: 2 });
+eq("key digit out of range", ka({ key: "9" }), null);
+eq("key digit in field", ka({ key: "2", target: "field" }), null);
+eq("key space plain", ka({ key: " " }), { type: "space" });
+eq("key space on button", ka({ key: " ", target: "interactive" }), null);
+eq("key space in scroll", ka({ key: " ", target: "scroll" }), null);
+eq("key space in field", ka({ key: " ", target: "field" }), null);
+eq("key composing", ka({ key: "2", composing: true }), null);
+eq("key modifier", ka({ key: "2", ctrl: true }), null);
+eq("key meta space", ka({ key: " ", meta: true }), null);
+eq("key repeat space", ka({ key: " ", repeat: true }), null);
 process.exit(fail ? 1 : 0);
+

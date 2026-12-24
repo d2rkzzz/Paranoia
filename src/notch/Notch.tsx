@@ -4,12 +4,13 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
-import { fmtTime, mediaSelect, mediaSetFollow, mediaSetSpotifyOnly, useEvent, useMedia, useMinuteClock, PanelOpen, type Media } from "../lib/hooks";
+import { fmtTime, mediaControl, mediaSelect, mediaSetFollow, mediaSetSpotifyOnly, useEvent, useMedia, useMinuteClock, PanelOpen, type Media } from "../lib/hooks";
 import { focusRemaining, useFocus } from "../lib/data";
 import { kvGet, kvSet, useKv, useSettings, type IdleItemId, type Note, type Settings } from "../lib/store";
 import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
 import { fmtClock, MoonGlyph } from "../widgets/Widgets";
 import { Home } from "./Home";
+import { keyAction, type KeyTarget } from "../lib/keys";
 import { useLyrics } from "../lib/lyrics";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 import { installUpdate } from "../lib/update";
@@ -125,11 +126,12 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
       </div>
     );
   }
-  if (ov.kind === "caps") {
+  if (ov.kind === "caps" || ov.kind === "num" || ov.kind === "scroll") {
+    const lock = { caps: ["caps", "Caps Lock"], num: ["keyboard", "Num Lock"], scroll: ["mouse", "Scroll Lock"] }[ov.kind];
     return (
       <div className="ov" key={ov.at}>
-        <Icon name="caps" size={16} className={ov.on ? "grad-icon" : ""} />
-        <span className="ov-text">Caps Lock {ov.on ? "on" : "off"}</span>
+        <Icon name={lock[0]} size={16} className={ov.on ? "grad-icon" : ""} />
+        <span className="ov-text">{lock[1]} {ov.on ? "on" : "off"}</span>
       </div>
     );
   }
@@ -534,9 +536,22 @@ export function Notch() {
     const f = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el.closest("input, textarea, select, [contenteditable], [role='slider']")) return;
-      if (e.key === "Escape") { setOpen(false); void invoke("notch_collapse").catch(() => {}); }
-      else if (e.key === "ArrowRight") cycleTab(1);
-      else if (e.key === "ArrowLeft") cycleTab(-1);
+      if (e.key === "Escape") { setOpen(false); void invoke("notch_collapse").catch(() => {}); return; }
+      if (e.key === "ArrowRight") { cycleTab(1); return; }
+      if (e.key === "ArrowLeft") { cycleTab(-1); return; }
+      // 1-9 / Space, open panel only (this effect), never global.
+      const target: KeyTarget = el.closest("button, a, summary, [role='button'], [role='checkbox'], [role='switch'], [role='tab']")
+        ? "interactive"
+        : el.closest("[data-scrollable]") ? "scroll" : "plain";
+      const act = keyAction({
+        key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey,
+        composing: e.isComposing, repeat: e.repeat, target,
+        tabCount: visibleTabs.length,
+      });
+      if (!act) return;
+      e.preventDefault();
+      if (act.type === "tab") setTab(visibleTabs[act.index].id);
+      else void mediaControl("toggle").catch(() => {});
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);

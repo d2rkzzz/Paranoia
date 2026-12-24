@@ -39,7 +39,7 @@ use windows::{
         },
         System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
         UI::{
-            Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, GetKeyboardLayout, VK_CAPITAL, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP},
+            Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, GetKeyboardLayout, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP},
             WindowsAndMessaging::{
                 GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
             },
@@ -574,6 +574,15 @@ fn bt_devices() -> Vec<(String, String, &'static str, Option<u8>, Option<bool>)>
     out
 }
 
+/// Pure lock-state diff (caps, num, scroll). No baseline yet (startup
+/// or toggle just re-enabled) means nothing changed: no false overlay.
+fn lock_diff(prev: Option<[bool; 3]>, now: [bool; 3]) -> [bool; 3] {
+    match prev {
+        None => [false; 3],
+        Some(p) => [p[0] != now[0], p[1] != now[1], p[2] != now[2]],
+    }
+}
+
 pub fn start(app: AppHandle) {
     // Volume, Caps Lock and language: cheap calls, polled quickly.
     let a = app.clone();
@@ -598,7 +607,7 @@ pub fn start(app: AppHandle) {
         let mut vol_read_at = Instant::now() - Duration::from_secs(10);
         let mut vol_key_at: Option<Instant> = None;
         let mut last_vol: Option<(f32, bool)> = None;
-        let mut last_caps: Option<bool> = None;
+        let mut last_locks: Option<[bool; 3]> = None; // caps, num, scroll
         // Stable keyboard layout (full HKL, so same-language layout switches
         // count too) plus a pending candidate that must survive a few polls
         // before it is announced.
@@ -636,7 +645,7 @@ pub fn start(app: AppHandle) {
             // A check that just turned back on re-baselines instead of
             // flashing for a change that happened while it was off/hidden.
             if on[0] && !was_on[0] { last_vol = None; }
-            if on[1] && !was_on[1] { last_caps = None; }
+            if on[1] && !was_on[1] { last_locks = None; }
             if on[2] && !was_on[2] { stable_hkl = None; pending_hkl = None; }
             was_on = on;
 
@@ -680,13 +689,17 @@ pub fn start(app: AppHandle) {
             }
 
             if on[1] {
-                let caps = unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 == 1;
-                if let Some(lc) = last_caps {
-                    if lc != caps {
-                        emit(&a, "caps", 0.0, caps, String::new());
+                let locks = [
+                    unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 == 1,
+                    unsafe { GetKeyState(VK_NUMLOCK.0 as i32) } & 1 == 1,
+                    unsafe { GetKeyState(VK_SCROLL.0 as i32) } & 1 == 1,
+                ];
+                for (i, changed) in lock_diff(last_locks, locks).iter().enumerate() {
+                    if *changed {
+                        emit(&a, ["caps", "num", "scroll"][i], 0.0, locks[i], String::new());
                     }
                 }
-                last_caps = Some(caps);
+                last_locks = Some(locks);
             }
 
             if on[2] { unsafe {
@@ -955,4 +968,25 @@ pub fn start(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::lock_diff;
+
+    #[test]
+    fn baseline_suppressed() {
+        assert_eq!(lock_diff(None, [true, true, false]), [false; 3]);
+    }
+
+    #[test]
+    fn single_and_simultaneous_toggles() {
+        assert_eq!(lock_diff(Some([false, true, false]), [true, true, false]), [true, false, false]);
+        assert_eq!(lock_diff(Some([false, true, false]), [true, false, true]), [true, true, true]);
+    }
+
+    #[test]
+    fn unchanged_is_noop() {
+        assert_eq!(lock_diff(Some([true, false, true]), [true, false, true]), [false; 3]);
+    }
 }

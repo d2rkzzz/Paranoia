@@ -23,11 +23,12 @@ use windows::Win32::System::RemoteDesktop::{
 use windows::Win32::System::SystemServices::{
     GUID_ACDC_POWER_SOURCE, GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS,
 };
-use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GetMessageW, KillTimer, PostMessageW, RegisterClassW, RegisterWindowMessageW, SetTimer,
-    TranslateMessage, DEVICE_NOTIFY_WINDOW_HANDLE, EVENT_SYSTEM_FOREGROUND, MSG, MSGFLT_ALLOW,
+    GetForegroundWindow, GetWindowThreadProcessId, TranslateMessage, DEVICE_NOTIFY_WINDOW_HANDLE,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, MSG, MSGFLT_ALLOW, OBJID_WINDOW,
     PBT_POWERSETTINGCHANGE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED,
     WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
@@ -185,6 +186,10 @@ static PENDING_GATE: Mutex<Option<bool>> = Mutex::new(None);
 static GATED: AtomicBool = AtomicBool::new(false);
 static TASKBAR_CREATED: AtomicIsize = AtomicIsize::new(0);
 static EVENT_HWND: AtomicIsize = AtomicIsize::new(0);
+/// Foreground window the location hook is scoped to (HWND + PID + hook).
+static FG_HWND: AtomicIsize = AtomicIsize::new(0);
+static FG_PID: AtomicIsize = AtomicIsize::new(0);
+static LOC_HOOK: AtomicIsize = AtomicIsize::new(0);
 static THREAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 
 /// Current power-gate state, for the cursor poller / glass thaw checks.
@@ -269,16 +274,75 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
     DefWindowProcW(hwnd, msg, w, l)
 }
 
+/// Pure location-event filter: only the foreground top-level window
+/// itself, never child UI (which would flood the loop).
+fn loc_accepted(hwnd: isize, fg: isize, id_object: i32, id_child: i32) -> bool {
+    fg != 0 && hwnd == fg && id_object == OBJID_WINDOW.0 && id_child == 0
+}
+
+/// Pure retarget decision: same PID keeps the hook, a new PID (or none)
+/// forces unhook + reinstall.
+fn should_retarget(current_pid: isize, new_pid: isize) -> bool {
+    current_pid != new_pid
+}
+
+/// Point the location hook at the foreground window's process. Runs on
+/// the event thread (start + foreground callback), the hook's owner.
+unsafe fn retarget_location(hwnd: HWND) {
+    let mut pid: u32 = 0;
+    if !hwnd.0.is_null() {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    FG_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+    if !should_retarget(FG_PID.load(Ordering::Relaxed), pid as isize) {
+        return;
+    }
+    FG_PID.store(pid as isize, Ordering::Relaxed);
+    let old = LOC_HOOK.swap(0, Ordering::Relaxed);
+    if old != 0 {
+        let _ = UnhookWinEvent(HWINEVENTHOOK(old as *mut _));
+    }
+    if pid != 0 {
+        // Scoped to the foreground PID only, never global: F11/fullscreen
+        // video inside the same window wakes the debounced recheck.
+        let hook = SetWinEventHook(
+            EVENT_OBJECT_LOCATIONCHANGE,
+            EVENT_OBJECT_LOCATIONCHANGE,
+            None,
+            Some(loc_event),
+            pid,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        );
+        LOC_HOOK.store(hook.0 as isize, Ordering::Relaxed);
+    }
+}
+
+unsafe extern "system" fn loc_event(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if loc_accepted(hwnd.0 as isize, FG_HWND.load(Ordering::Relaxed), id_object, id_child) {
+        mark(SysEvent::Foreground);
+    }
+}
+
 unsafe extern "system" fn win_event(
     _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     _event: u32,
-    _hwnd: HWND,
+    hwnd: HWND,
     _id_object: i32,
     _id_child: i32,
     _thread: u32,
     _time: u32,
 ) {
     mark(SysEvent::Foreground);
+    retarget_location(hwnd);
 }
 
 /// Start the event thread. `on_event` runs on that thread; debounced
@@ -357,6 +421,7 @@ pub fn start<F: Fn(SysEvent) + Send + 'static>(on_event: F) {
             0,
             WINEVENT_OUTOFCONTEXT,
         );
+        retarget_location(GetForegroundWindow());
         let mut msg = MSG::default();
         let mut timer_armed = false;
         loop {
@@ -412,6 +477,12 @@ pub fn start<F: Fn(SysEvent) + Send + 'static>(on_event: F) {
         if session_registered {
             let _ = WTSUnRegisterSessionNotification(hwnd);
         }
+        let loc = LOC_HOOK.swap(0, Ordering::Relaxed);
+        if loc != 0 {
+            let _ = UnhookWinEvent(HWINEVENTHOOK(loc as *mut _));
+        }
+        FG_HWND.store(0, Ordering::Relaxed);
+        FG_PID.store(0, Ordering::Relaxed);
         if !hook.0.is_null() {
             let _ = UnhookWinEvent(hook);
         }
@@ -502,6 +573,23 @@ mod tests {
         assert_eq!(g.apply(PowerSource::Display, 1), None);
         assert!(g.gated());
         assert_eq!(g.apply_lock(false), Some(false));
+    }
+
+    #[test]
+    #[test]
+    fn location_filter_and_retarget() {
+        // Matching top-level foreground window: accepted.
+        assert!(loc_accepted(10, 10, OBJID_WINDOW.0, 0));
+        // Child object / child id / other window / no foreground: ignored.
+        assert!(!loc_accepted(10, 10, -4, 0));
+        assert!(!loc_accepted(10, 10, OBJID_WINDOW.0, 3));
+        assert!(!loc_accepted(11, 10, OBJID_WINDOW.0, 0));
+        assert!(!loc_accepted(10, 0, OBJID_WINDOW.0, 0));
+        // Same PID keeps the hook; new or vanished PID retargets.
+        assert!(!should_retarget(42, 42));
+        assert!(should_retarget(42, 43));
+        assert!(should_retarget(42, 0));
+        assert!(should_retarget(0, 42));
     }
 
     #[test]
