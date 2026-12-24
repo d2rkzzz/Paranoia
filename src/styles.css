@@ -3412,3 +3412,27 @@ html[data-reduce-gpu="1"] .pill-row > *:not(.ov) { transition: none; }
 }
 html[data-reduce-gpu="1"] .pill-focus { animation: none; }
 html[data-reduce-gpu="1"] .pill-focus-track i { transition: none; }
+
+/* Keep awake slide, spring pass: the JS velocity spring in Tools.tsx owns
+   the indicator transform (translateX + scaleX, no layout). The old
+   480ms overshoot tween distorted scaleX past the segment, crawled its
+   tail, and restarted in full on rapid clicks. Text crossfades on the
+   spring's clock; one weight for every segment so labels never repaint
+   wider mid-slide. "Until off" stays one line in its 72px segment. */
+.awake-dur-ind {
+  transition: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.2);
+  will-change: transform;
+}
+.awake-durs button {
+  font-weight: 560; white-space: nowrap;
+  transition: color 260ms var(--ease-spring), transform 95ms var(--ease-out-crisp, var(--ease-spring));
+}
+.awake-durs button.on { font-weight: 560; }
+.awake-durs button:active { transform: scale(.94); transition-duration: 70ms; }
+@media (prefers-reduced-motion: reduce) {
+  .awake-durs button { transition: none; }
+  .awake-durs button:active { transform: none; }
+}
+html[data-reduce-gpu="1"] .awake-durs button { transition: none; }
+html[data-reduce-gpu="1"] .awake-durs button:active { transform: none; }

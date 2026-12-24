@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { springAt, springRetarget, useMotionOK, type Spring } from "../lib/motion";
 import { Icon } from "../ui/Icon";
 import { useEvent, useHotkeys, useNow } from "../lib/hooks";
 import { focusAction, focusRemaining, useFocus, useWater } from "../lib/data";
@@ -68,10 +69,76 @@ export function Tools() {
       .catch(() => {});
     return () => { live = false; };
   }, [awake.active]);
+  // Optimistic duration: the indicator moves on the click, not after the
+  // Rust round-trip. Latest click wins; a mismatch timeout drops the
+  // guess so the pill can never stick on a duration Windows refused.
+  const [pendingMin, setPendingMin] = useState<number | null>(null);
+  const pendingTimer = useRef(0);
+  const shownMin = pendingMin ?? awake.minutes;
+  useEffect(() => {
+    if (pendingMin !== null && awake.minutes === pendingMin) setPendingMin(null);
+  }, [awake.minutes, pendingMin]);
+  useEffect(() => () => window.clearTimeout(pendingTimer.current), []);
   const setAwake = (minutes: number | null) => {
     setAwakeErr(false);
-    void (minutes === null ? keepAwakeOff() : keepAwakeOn(minutes)).catch(() => setAwakeErr(true));
+    if (minutes !== null) {
+      setPendingMin(minutes);
+      window.clearTimeout(pendingTimer.current);
+      pendingTimer.current = window.setTimeout(() => setPendingMin(null), 1500);
+    }
+    void (minutes === null ? keepAwakeOff() : keepAwakeOn(minutes)).catch(() => {
+      setPendingMin((cur) => (cur === minutes ? null : cur));
+      setAwakeErr(true);
+    });
   };
+  // Sliding indicator: velocity spring on x + width, painted as
+  // translateX + scaleX only (base width 46px, origin left), so unequal
+  // segments never thrash layout. Retargeting mid-flight keeps velocity,
+  // so rapid clicks glide to the latest instead of restarting a fixed
+  // 480ms overshoot tween. Omega 26 settles a full-width jump in ~0.3s
+  // with no overshoot distorting the pill past its segment.
+  const motionOK = useMotionOK();
+  const awakeIndRef = useRef<HTMLSpanElement>(null);
+  const awakeSpring = useRef<{ x: Spring; w: Spring; raf: number } | null>(null);
+  const awakeSeg = Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(shownMin));
+  // First-paint position only; after that the spring owns the transform
+  // imperatively, so this style prop must never change or React would
+  // snap the pill straight to the target on click.
+  const awakeSeg0 = useRef(awakeSeg).current;
+  useLayoutEffect(() => {
+    const ind = awakeIndRef.current;
+    if (!ind) return;
+    const tx = [0, 48, 88, 128][awakeSeg];
+    const tw = [46, 38, 38, 72][awakeSeg];
+    const now = performance.now();
+    const paint = (x: number, w: number) => {
+      ind.style.transform = `translate3d(${x}px, 0, 0) scaleX(${w / 46})`;
+    };
+    if (!motionOK || !awakeSpring.current) {
+      if (awakeSpring.current) cancelAnimationFrame(awakeSpring.current.raf);
+      awakeSpring.current = {
+        x: { x: tx, v: 0, target: tx, t0: now },
+        w: { x: tw, v: 0, target: tw, t0: now },
+        raf: 0,
+      };
+      paint(tx, tw);
+      return;
+    }
+    const st = awakeSpring.current;
+    st.x = springRetarget(st.x, now, tx, 26);
+    st.w = springRetarget(st.w, now, tw, 26);
+    if (st.raf) return;
+    const step = (t: number) => {
+      const a = springAt(st.x, t, 26);
+      const b = springAt(st.w, t, 26);
+      paint(a.x, b.x);
+      st.raf = a.done && b.done ? 0 : requestAnimationFrame(step);
+    };
+    st.raf = requestAnimationFrame(step);
+  }, [awakeSeg, motionOK]);
+  useEffect(() => () => {
+    if (awakeSpring.current) cancelAnimationFrame(awakeSpring.current.raf);
+  }, []);
   useNow(500, f.endsAt !== null); // tick only while the timer runs
   useEvent<{ text: string; copied: boolean }>("ocr-result", ({ text }) => {
     setOcrErr(false);
@@ -194,12 +261,12 @@ export function Tools() {
           </div>
         </div>
         <div className="awake-durs" role="group" aria-label="Keep awake duration">
-          <span className="awake-dur-ind" aria-hidden="true" style={{ transform: `translateX(${[0, 48, 88, 128][Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(awake.minutes))]}px) scaleX(${[1, 38 / 46, 38 / 46, 72 / 46][Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(awake.minutes))]})` }} />
+          <span ref={awakeIndRef} className="awake-dur-ind" aria-hidden="true" style={{ transform: `translate3d(${[0, 48, 88, 128][awakeSeg0]}px, 0, 0) scaleX(${[46, 38, 38, 72][awakeSeg0] / 46})` }} />
           {AWAKE_DURATIONS.map((m) => (
             <button
               key={m}
-              className={awake.minutes === m ? "on" : ""}
-              aria-pressed={awake.minutes === m}
+              className={shownMin === m ? "on" : ""}
+              aria-pressed={shownMin === m}
               title={awake.active ? `Restart for ${awakeLabel(m).toLowerCase()}` : `Keep awake ${awakeLabel(m).toLowerCase()}`}
               onClick={() => setAwake(m)}
             >
@@ -210,7 +277,7 @@ export function Tools() {
         <button
           className={`btn sm ${awake.active ? "" : "primary"}`}
           aria-pressed={awake.active}
-          onClick={() => setAwake(awake.active ? null : awake.minutes)}
+          onClick={() => setAwake(awake.active ? null : shownMin)}
         >
           <span key={String(awake.active)} className="w-val">{awake.active ? "Turn off" : "Keep awake"}</span>
         </button>
