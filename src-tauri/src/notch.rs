@@ -187,6 +187,16 @@ pub struct NotchState(pub Mutex<Inner>);
 
 /// True while the pill cannot be seen (user-hidden or fullscreen-hidden):
 /// overlay pollers gate on this so they do no work nobody can see.
+/// True when a fullscreen app covers the notch's monitor right now,
+/// whether or not hide-in-fullscreen is enabled. File cards check
+/// this so they never flash over a game or video.
+pub fn foreground_fullscreen(app: &AppHandle) -> bool {
+    app.get_webview_window("notch")
+        .and_then(|win| hwnd_of(&win))
+        .map(foreground_is_fullscreen)
+        .unwrap_or(false)
+}
+
 pub fn is_hidden(app: &AppHandle) -> bool {
     app.try_state::<NotchState>()
         .and_then(|st| st.0.lock().ok().map(|s| s.user_hidden || s.hidden_for_fullscreen))

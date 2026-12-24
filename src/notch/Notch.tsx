@@ -16,6 +16,7 @@ import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 import { installUpdate } from "../lib/update";
 import { useMotionOK, springAt, springRetarget, type Spring } from "../lib/motion";
 import { useAwake } from "../lib/awake";
+import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, FILE_CARD_MS, type FileCard } from "../lib/filecard";
 
 // Lazy tabs: only Home loads with the pill; the rest split out and
 // preload on idle so first click still feels instant.
@@ -177,6 +178,71 @@ function OverlayView({ ov, onDismiss, onHold }: { ov: Ov; onDismiss: () => void;
           Snooze 10m
         </button>
       )}
+    </div>
+  );
+}
+
+/** Screenshot/download live card in the wide pill. Hover or keyboard
+ *  focus pauses the auto-dismiss (parent timer); Open is disabled for
+ *  programs/scripts/shortcuts, Reveal always works. */
+function FileCardView({ card, onDismiss, onPause }: { card: FileCard; onDismiss: () => void; onPause: (paused: boolean) => void }) {
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+  const act = async (cmd: string, args: Record<string, unknown>, dismissAfter: boolean) => {
+    try {
+      await invoke(cmd, args);
+      setError("");
+      if (dismissAfter) onDismiss();
+      else {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1600);
+      }
+    } catch (e) {
+      setError(typeof e === "string" ? e : "That did not work. Use Reveal instead.");
+    }
+  };
+  return (
+    <div
+      className="ov fc"
+      key={`${card.path}-${card.at}`}
+      role="status"
+      aria-label={`${fileCardTitle(card)}: ${card.name}`}
+      onMouseEnter={() => onPause(true)}
+      onMouseLeave={() => onPause(false)}
+      onFocus={() => onPause(true)}
+      onBlur={() => onPause(false)}
+    >
+      {card.thumb ? (
+        <img className="fc-thumb" src={card.thumb} alt="" />
+      ) : (
+        <span className="fc-badge" aria-hidden="true">{fileCardExtLabel(card)}</span>
+      )}
+      <span className="fc-text">
+        <span className="fc-title">{fileCardTitle(card)}</span>
+        <span className="fc-name ellipsis" title={card.name}>{card.name}</span>
+        <span className="fc-meta ellipsis">{error || fileCardMeta(card)}</span>
+        <span className="fc-actions">
+        <button
+          className="ov-update fc-open"
+          disabled={card.openBlocked}
+          title={card.openBlocked ? "Programs, scripts and shortcuts do not open from a file card" : `Open ${card.name}`}
+          onClick={() => void act("file_card_open", { path: card.path }, true)}
+        >
+          Open
+        </button>
+        <button
+          className="ov-snooze"
+          title={card.ext === "png" ? "Copy the image" : "Copy the file"}
+          onClick={() => void act("file_card_copy", { path: card.path, asImage: card.ext === "png" }, false)}
+        >
+          {copied ? "Copied" : fileCardCopyLabel(card)}
+        </button>
+        <button className="ov-snooze" title="Show in Explorer" onClick={() => void act("file_card_reveal", { path: card.path }, true)}>
+          Reveal
+        </button>
+          <button className="ov-snooze" onClick={onDismiss}>Dismiss</button>
+        </span>
+      </span>
     </div>
   );
 }
@@ -386,8 +452,33 @@ export function Notch() {
   const [notes] = useKv<Note[]>("notifications", []);
   const [ov, setOv] = useState<Ov | null>(null);
   const [bt, setBt] = useState<{ battery: number; name: string } | null>(null);
-  // Snooze/update buttons live in the pill: hold it clickable (no hover-expand, no click-through) while they show.
-  useEffect(() => { void invoke("notch_set_hold", { hold: !!(ov?.snoozeTodoId || ov?.updateVersion) }).catch(() => {}); }, [ov?.snoozeTodoId, ov?.updateVersion]);
+  // Screenshot/download cards: cards[0] shows, the rest wait
+  // (screenshots ahead of downloads). Off in Settings clears them.
+  const [fileCards, setFileCards] = useState<FileCard[]>([]);
+  const [fcPaused, setFcPaused] = useState(false);
+  const fcPausedRef = useRef(false);
+  fcPausedRef.current = fcPaused;
+  const fileCard = fileCards[0] ?? null;
+  useEvent<FileCard>("file-card", (card) => {
+    if (!s.fileCards) return;
+    setFileCards((prev) => {
+      if (!prev.length) return [card];
+      // A screenshot jumps a download card that is not being hovered;
+      // the download goes back to the front of the waiting queue.
+      if (card.kind === "screenshot" && prev[0].kind === "download" && !fcPausedRef.current) {
+        return [card, prev[0], ...prev.slice(1)].slice(0, 4);
+      }
+      return [prev[0], ...enqueueFileCard(prev.slice(1), card)];
+    });
+  });
+  useEffect(() => { if (!s.fileCards) setFileCards([]); }, [s.fileCards]);
+  // Cards queued behind the open panel expire instead of flashing
+  // stale minutes later when it closes.
+  useEffect(() => {
+    if (!open) setFileCards((prev) => prev.filter((c) => Date.now() - c.at < 60_000));
+  }, [open]);
+  // Lock / display-off (power gate) clears any card at once.
+  useEvent<boolean>("power-gate", (gated) => { if (gated) setFileCards([]); });
   const [dragOver, setDragOver] = useState(false);
   const { media, cover, position } = useMedia(open || (s.lyrics && s.lyricsInPill));
   const coverTint = useCoverTint(cover);
@@ -498,6 +589,20 @@ export function Notch() {
     showOvNow(o, ms);
   };
   const dismissOv = () => { window.clearTimeout(ovTimer.current); advanceOv(); };
+  // A file card beats volume/caps flashes but waits behind actionable
+  // overlays (update/snooze) and the open panel; its timer only runs
+  // while it is actually on screen and not hovered/focused.
+  const fileCardShowing = !!fileCard && !open && !(ov && actionable(ov));
+  const dismissFileCard = () => { setFcPaused(false); setFileCards((prev) => prev.slice(1)); };
+  useEffect(() => {
+    if (!fileCardShowing || fcPaused) return;
+    const t = window.setTimeout(dismissFileCard, FILE_CARD_MS);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileCardShowing, fcPaused, fileCard?.path, fileCard?.at]);
+  // Snooze/update/file-card buttons live in the pill: hold it
+  // clickable (no hover-expand, no click-through) while they show.
+  useEffect(() => { void invoke("notch_set_hold", { hold: !!(ov?.snoozeTodoId || ov?.updateVersion) || fileCardShowing }).catch(() => {}); }, [ov?.snoozeTodoId, ov?.updateVersion, fileCardShowing]);
   const holdOv = () => { ovHeld.current = true; window.clearTimeout(ovTimer.current); };
 
   useEvent<Omit<Ov, "at">>("overlay", (o) => {
@@ -721,7 +826,7 @@ export function Notch() {
     return true;
   });
   const rotating =
-    rot.enabled && !open && !ov && !media.has && !(s.minimized) &&
+    rot.enabled && !open && !ov && !fileCard && !media.has && !(s.minimized) &&
     available.length > 0 && !(focusOnEarly && !rot.items.includes("focus"));
   const [idleIdx, setIdleIdx] = useState(0);
   const [idleCycle, setIdleCycle] = useState(0);
@@ -802,10 +907,11 @@ export function Notch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownTab, visibleKey, open, motionOK]);
   const focusOn = focus.mode !== "idle";
-  const mini = s.minimized && !open && !ov;
+  const mini = s.minimized && !open && !ov && !fileCardShowing;
   let pw = 186,
     ph = 32;
-  if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
+  if (fileCardShowing) (pw = s.minimal ? 500 : 560), (ph = s.minimal ? 96 : 112);
+  else if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (ov?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (ov) (pw = ov.updateVersion ? 500 : ov.snoozeTodoId ? 400 : 330), (ph = ov.updateVersion ? 44 : 38);
   else if (s.minimal && !focusOn && showLyricPill) {
@@ -893,13 +999,15 @@ export function Notch() {
         className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${s.notchStyle === "glass" && !glassOn ? "glass-fallback" : ""} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
-        onMouseDown={(e) => { if (!open && e.button === 0 && !(ov?.snoozeTodoId || ov?.updateVersion) && !(e.target as HTMLElement).closest("button")) { setOpen(true); void invoke("notch_expand").catch(() => {}); } }}
+        onMouseDown={(e) => { if (!open && e.button === 0 && !fileCardShowing && !(ov?.snoozeTodoId || ov?.updateVersion) && !(e.target as HTMLElement).closest("button")) { setOpen(true); void invoke("notch_expand").catch(() => {}); } }}
       >
         {s.spotlight && s.motion === "fluid" && <span className="spot-wash" aria-hidden="true" />}
         {s.spotlight && s.motion === "fluid" && <span className="spot-ring" aria-hidden="true" />}
         <div className="pill" aria-hidden={open} inert={open}>
           <div className="pill-row">
-          {mini ? (
+          {fileCardShowing && fileCard ? (
+            <FileCardView card={fileCard} onDismiss={dismissFileCard} onPause={setFcPaused} />
+          ) : mini ? (
             media.has && cover && s.coverStyle !== "off" ? (
               <img className={`mini-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" />
             ) : bt ? (

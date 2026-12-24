@@ -142,6 +142,7 @@ fn redacted(key: &str, value: &Value, label: &str) -> Value {
 fn emit_change(app: &AppHandle, key: &str, value: &Value, origin: Option<String>) {
     if key == "settings" {
         crate::sysmon::set_overlay_gates(value);
+        crate::filecard::apply_settings(app, value);
     }
     for (label, _) in app.webview_windows() {
         let _ = app.emit_to(

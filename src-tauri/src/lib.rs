@@ -1,6 +1,7 @@
 mod alarm;
 mod awake;
 mod clip;
+mod filecard;
 mod crash;
 mod kv;
 mod media;
@@ -634,6 +635,7 @@ pub fn run() {
         .manage(alarm::AlarmState::default())
         .manage(awake::Awake::default())
         .manage(radio::Radios::default())
+        .manage(filecard::FileCards::default())
         .setup(move |app| {
             if let Ok(dir) = app.path().app_data_dir() {
                 crash::init(dir);
@@ -648,6 +650,9 @@ pub fn run() {
             );
             if let Some(s) = app.state::<kv::Kv>().get("settings") {
                 sysmon::set_overlay_gates(&s);
+                // Off by default: this spawns no thread unless the
+                // user turned screenshot/download cards on.
+                filecard::apply_settings(&handle, &s);
             }
             app.manage(clip::ClipStore::load(&handle));
 
@@ -932,6 +937,9 @@ pub fn run() {
             sys::copy_files,
             shelf::shelf_add_files,
             shelf::shelf_meta,
+            filecard::file_card_open,
+            filecard::file_card_reveal,
+            filecard::file_card_copy,
             sys::show_settings,
             sys::quit,
             ask_open,
@@ -955,6 +963,7 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 awake::stop(&app.state::<awake::Awake>());
                 radio::stop(&app.state::<radio::Radios>());
+                filecard::stop(&app.state::<filecard::FileCards>());
                 sysevents::stop();
                 clip::stop();
                 media::stop(app);

@@ -202,6 +202,12 @@ pub fn power_gated() -> bool {
     GATED.load(Ordering::Relaxed)
 }
 
+/// Locked or display-off only (Energy Saver does not count): file
+/// cards suppress on this, since nobody can see or should see them.
+pub fn locked_or_display_off() -> bool {
+    GATE.lock().map(|g| g.locked || g.display_off).unwrap_or(false)
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }

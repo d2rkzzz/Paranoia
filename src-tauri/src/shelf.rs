@@ -205,13 +205,13 @@ fn meta_for(path: &str, skip_shell: bool) -> ShelfMeta {
 /// Real thumbnails only for picture/video/PDF; everything else keeps the
 /// Explorer icon. Routing is by extension, shell decides the rest.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum ThumbKind {
+pub(crate) enum ThumbKind {
     Picture,
     Video,
     Pdf,
 }
 
-fn thumb_kind(path: &str) -> Option<ThumbKind> {
+pub(crate) fn thumb_kind(path: &str) -> Option<ThumbKind> {
     let ext = path.rsplit('.').next()?.to_ascii_lowercase();
     if path.len() == ext.len() {
         return None;
@@ -241,7 +241,7 @@ fn cache_fresh(entry_mtime: u64, entry_size: u64, mtime: u64, size: u64) -> bool
     entry_mtime == mtime && entry_size == size
 }
 
-fn thumbnail_data_url(path: &str, md: &std::fs::Metadata) -> Option<String> {
+pub(crate) fn thumbnail_data_url(path: &str, md: &std::fs::Metadata) -> Option<String> {
     let mtime_ms = md
         .modified()
         .ok()

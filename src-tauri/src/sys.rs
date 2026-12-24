@@ -64,15 +64,11 @@ pub async fn geolocate(window: tauri::WebviewWindow) -> Result<(f64, f64), Strin
     .map_err(|e| e.to_string())?
 }
 
-/// Executables and scripts never launch from the Shelf: a dropped file is
-/// for opening documents, and a stray double-click must not run code.
-/// Shortcuts (.lnk) still work, they are how apps get shelved on purpose.
-/// UNC paths are refused too: opening one can hang on a dead share and
-/// leak credentials to a server the user did not name.
-pub(crate) fn open_refused(path: &str) -> Option<&'static str> {
-    if path.starts_with("\\\\") || path.starts_with("//") {
-        return Some("Network paths cannot be opened from the Shelf. Use Show in Explorer instead.");
-    }
+/// Lowercase extension of a path or file name, with the disguises
+/// Windows itself strips removed first: drive-relative "C:evil.exe",
+/// alternate-data-stream "evil.exe.:$DATA" and trailing dots/spaces
+/// all report "exe". Empty when there is no extension.
+pub(crate) fn file_ext(path: &str) -> String {
     let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
     // Drive-relative "C:evil.exe" keeps its name after the drive colon.
     let base = match base.as_bytes() {
@@ -83,7 +79,19 @@ pub(crate) fn open_refused(path: &str) -> Option<&'static str> {
     // from the name part: cut the stream first, then trim, or
     // "evil.exe.:$DATA" hides its extension behind the dot.
     let base = base.split(':').next().unwrap_or(base).trim_end_matches(['.', ' ']);
-    let ext = base.rsplit_once('.').map(|(_, e)| e.trim().to_ascii_lowercase()).unwrap_or_default();
+    base.rsplit_once('.').map(|(_, e)| e.trim().to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// Executables and scripts never launch from the Shelf: a dropped file is
+/// for opening documents, and a stray double-click must not run code.
+/// Shortcuts (.lnk) still work, they are how apps get shelved on purpose.
+/// UNC paths are refused too: opening one can hang on a dead share and
+/// leak credentials to a server the user did not name.
+pub(crate) fn open_refused(path: &str) -> Option<&'static str> {
+    if path.starts_with("\\\\") || path.starts_with("//") {
+        return Some("Network paths cannot be opened from the Shelf. Use Show in Explorer instead.");
+    }
+    let ext = file_ext(path);
     if matches!(
         ext.as_str(),
         "exe" | "com" | "bat" | "cmd" | "ps1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "wsh"

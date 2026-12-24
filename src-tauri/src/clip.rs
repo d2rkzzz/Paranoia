@@ -80,14 +80,19 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// Image paths come back from history.json on disk. Only ever open or
-/// delete a file that canonicalizes to directly inside the clipboard
-/// directory, so a tampered history cannot point at arbitrary files.
-fn image_inside(dir: &std::path::Path, image: &str) -> bool {
-    let (Ok(dir), Ok(file)) = (fs::canonicalize(dir), fs::canonicalize(image)) else {
+/// True only when `path` canonicalizes to a direct child of `dir`:
+/// no subdirectories, no ".." escape, no junction/symlink pointing
+/// out. Clipboard images (history.json is untrusted) and file-card
+/// paths (frontend payload is untrusted) both gate on this.
+pub(crate) fn inside_dir(dir: &std::path::Path, path: &str) -> bool {
+    let (Ok(dir), Ok(file)) = (fs::canonicalize(dir), fs::canonicalize(path)) else {
         return false;
     };
     file.parent() == Some(dir.as_path())
+}
+
+fn image_inside(dir: &std::path::Path, image: &str) -> bool {
+    inside_dir(dir, image)
 }
 
 fn remove_image(dir: &std::path::Path, image: &str) {

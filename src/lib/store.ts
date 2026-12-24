@@ -253,6 +253,8 @@ export type Settings = {
   /** Full-screen alarm (default) or a small dismissible window. */
   alarmFullscreen: boolean;
   overlays: { volume: boolean; brightness: boolean; caps: boolean; lang: boolean; bluetooth: boolean };
+  /** Screenshot/download live card. Opt-in: off spawns no watcher thread. */
+  fileCards: boolean;
   lyrics: boolean;
   lyricsInPill: boolean;
   coverStyle: "default" | "rounded" | "spin" | "bouncy" | "off";
@@ -329,6 +331,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alarmPauseMusic: true,
   alarmFullscreen: true,
   overlays: { volume: true, brightness: true, caps: true, lang: true, bluetooth: true },
+  fileCards: false,
   lyrics: false,
   lyricsInPill: true,
   coverStyle: "default",
@@ -503,6 +506,7 @@ export function sanitizeSettings(raw: unknown): Settings {
       lang: bool(rawOverlays.lang, d.overlays.lang),
       bluetooth: bool(rawOverlays.bluetooth, d.overlays.bluetooth),
     },
+    fileCards: bool(s.fileCards, d.fileCards),
     lyrics: bool(s.lyrics, d.lyrics),
     lyricsInPill: bool(s.lyricsInPill, d.lyricsInPill),
     coverStyle: oneOf(s.coverStyle, ["default", "rounded", "spin", "bouncy", "off"] as const, d.coverStyle),

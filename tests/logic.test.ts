@@ -14,6 +14,7 @@ import { keyAction } from "../src/lib/keys";
 import { awakeLabel, awakeLeftText, sanitizeAwakeMinutes, sanitizeAwakeStatus } from "../src/lib/awake";
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, sanitizeGlass } from "../src/lib/glass";
 import { radioCanToggle, radioStatusText, radioTarget, sanitizeRadioStatus, sanitizeRadioTile } from "../src/lib/radio";
+import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, formatFileSize, type FileCard } from "../src/lib/filecard";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -343,6 +344,33 @@ eq("radio status blocked", radioStatusText(sanitizeRadioTile({ state: "blocked" 
 eq("radio error reverts off", radioStatusText(sanitizeRadioTile({ state: "off", error: "failed" }), null), "Could not change it. Still off");
 eq("radio error reverts on", radioStatusText(sanitizeRadioTile({ state: "on", error: "timeout" }), null), "Windows did not answer. Still on");
 eq("radio error denied", radioStatusText(sanitizeRadioTile({ state: "blocked", error: "denied-user" }), null), "Windows blocked this. Allow radio control, then tap again");
+
+// File cards: default off, queue priority, labels, size format.
+eq("fileCards default off", sanitizeSettings({}).fileCards, false);
+eq("fileCards on kept", sanitizeSettings({ fileCards: true }).fileCards, true);
+eq("fileCards junk off", sanitizeSettings({ fileCards: "yes" }).fileCards, false);
+const fc = (kind: FileCard["kind"], name: string, ext: string, openBlocked = false): FileCard => ({
+  kind, name, path: `C:\\x\\${name}`, dirLabel: kind === "screenshot" ? "Pictures / Screenshots" : "Downloads",
+  size: 1536, ext, openBlocked, thumb: null, at: 1,
+});
+const dl1 = fc("download", "a.zip", "zip");
+const dl2 = fc("download", "b.pdf", "pdf");
+const shot = fc("screenshot", "Screenshot 1.png", "png");
+eq("fc queue downloads fifo", enqueueFileCard([dl1], dl2).map((c) => c.name), ["a.zip", "b.pdf"]);
+eq("fc screenshot jumps downloads", enqueueFileCard([dl1, dl2], shot).map((c) => c.name), ["Screenshot 1.png", "a.zip", "b.pdf"]);
+eq("fc queue dedupes path", enqueueFileCard([dl1], dl1).length, 1);
+eq("fc queue capped", enqueueFileCard([dl1, dl2, shot], fc("download", "c.mp3", "mp3")).length, 3);
+eq("fc title screenshot", fileCardTitle(shot), "Screenshot saved");
+eq("fc title download", fileCardTitle(dl1), "Download finished");
+eq("fc copy png is image", fileCardCopyLabel(shot), "Copy image");
+eq("fc copy zip is file", fileCardCopyLabel(dl1), "Copy file");
+eq("fc ext label", fileCardExtLabel(fc("download", "setup.exe", "exe", true)), "EXE");
+eq("fc ext label empty", fileCardExtLabel(fc("download", "README", "")), "FILE");
+eq("fc size bytes", formatFileSize(512), "512 B");
+eq("fc size kb", formatFileSize(1536), "1.5 KB");
+eq("fc size mb", formatFileSize(12 * 1024 * 1024), "12.0 MB");
+eq("fc meta blocked note", fileCardMeta(fc("download", "setup.exe", "exe", true)).includes("Open is off"), true);
+eq("fc meta plain", fileCardMeta(shot), "Pictures / Screenshots \u00b7 1.5 KB");
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);
 
