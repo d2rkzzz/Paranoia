@@ -37,7 +37,7 @@ wmi = "0.14"
 rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "1dd021a86960405c53578cd615d0ecae6dfa6ec9", package = "rf-glass" }
 
 [dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
   "Foundation",
   "Foundation_Collections",
