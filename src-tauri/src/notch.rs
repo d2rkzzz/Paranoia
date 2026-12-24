@@ -1173,36 +1173,27 @@ fn notify_glass() {
 #[tauri::command]
 pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bool, radius: f64) {
     if window.label() != "notch" { return; }
-    let (spawn, turning_on) = {
-        let Ok(mut g) = GLASS.lock() else { return };
-        // The frontend re-invokes this on every open/mini/scale change;
-        // only a real off -> on transition may touch the engine look,
-        // or every morph pays a full LookChanged redraw.
-        let turning_on = enabled && !g.enabled;
-        g.enabled = enabled;
-        g.radius = radius;
-        let spawn = enabled && !g.running;
-        if spawn { g.running = true; }
-        (spawn, turning_on)
-    };
-    if turning_on {
+    if enabled {
         // Lighter blur (frost 52 -> 10, ~10.35px -> ~2px
         // deviation); tint/refraction/saturation keep the default look.
         rf_glass::set_look(rf_glass::LookParams { frost: 10.0, ..rf_glass::LookParams::DEFAULT });
-        // The notch is never the foreground window, so without this the
-        // engine captures and redraws its backdrop at up to 20fps
-        // forever, even collapsed: that was the idle GPU-process drain.
-        // Frozen glass keeps its last picture and thaws on hover via
-        // pointer_over. The window itself is marked in glass_thread,
-        // right after attach (set_freezable is ignored before that).
-        rf_glass::set_freeze_when_behind(true);
     }
+    let spawn = {
+        let Ok(mut g) = GLASS.lock() else { return };
+        g.enabled = enabled;
+        g.radius = radius;
+        if enabled && !g.running {
+            g.running = true;
+            true
+        } else {
+            false
+        }
+    };
     if spawn {
         let app = app.clone();
         thread::spawn(move || glass_thread(app));
     }
     if !enabled {
-        rf_glass::set_freeze_when_behind(false);
         if let Some(h) = hwnd_of(&window) {
             rf_glass::detach(h.0 as isize);
             // A leftover capture exclusion would keep the plain pill out
@@ -1297,9 +1288,6 @@ fn glass_thread(app: AppHandle) {
                 break;
             }
             attached = true;
-            // Idle freeze (see notch_set_glass): only now does the
-            // engine accept the mark; detach forgets it again.
-            rf_glass::set_freezable(hwnd, true);
         }
         if matches!(rf_glass::state(hwnd), rf_glass::GlassState::Failed(_)) {
             // Engine gave up (no D3D11, capture refused): frontend falls
