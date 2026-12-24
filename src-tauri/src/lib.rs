@@ -913,7 +913,7 @@ pub fn run() {
         .expect("error while building Paranoia")
         .run(|_app, event| {
             // Closing Settings must not quit: Paranoia lives in the tray until "Exit".
-            if let RunEvent::ExitRequested { api, code, .. } = event {
+            if let RunEvent::ExitRequested { ref api, code, .. } = event {
                 if code.is_none() {
                     api.prevent_exit();
                 }

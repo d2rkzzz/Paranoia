@@ -283,7 +283,7 @@ fn monitor_is_pick(m: &tauri::Monitor, saved: &str) -> bool {
     monitor_matches(
         saved,
         &monitor_id(m),
-        m.name().unwrap_or_default(),
+        m.name().map(|v| v.as_str()).unwrap_or_default(),
         &format!("{}x{}", m.position().x, m.position().y),
     )
 }
