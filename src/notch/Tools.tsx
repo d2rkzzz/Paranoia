@@ -38,7 +38,7 @@ function RadioTileView({ kind, label, icon, tile, pending, onToggle }: {
       <span className="radio-ico" aria-hidden="true"><Icon name={icon} size={17} /></span>
       <span className="radio-text">
         <span className="radio-title">{label}</span>
-        <span className="radio-status" aria-live="polite">{status}</span>
+        <span className="radio-status" aria-live="polite"><span key={status} className="w-val">{status}</span></span>
       </span>
       <span className="radio-slot" aria-hidden="true">
         {busy ? <span className="radio-spin" /> : <span className={`switch${tile.state === "on" ? " on" : ""}`} />}
@@ -90,7 +90,7 @@ export function Tools() {
 
   return (
     <div className="tools-wrap">
-    <div className="tools-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+    <div className="tools-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
       <div className="card col tool-card tool-focus" style={{ alignItems: "center" }}>
         <div key={f.mode} className="label w-val" style={{ alignSelf: "flex-start" }}>{f.mode === "break" ? "Break" : "Focus"}</div>
         <div className="focus-ring">
@@ -183,7 +183,7 @@ export function Tools() {
             Keep awake
             {awake.active && <span className="awake-dot" aria-hidden="true" />}
           </div>
-          <div className={`awake-status ${onBattery ? "warn" : ""}`} aria-live="polite">
+          <div key={`${awake.active}-${awakeErr}-${onBattery}`} className={`awake-status ${onBattery ? "warn" : ""}`} aria-live="polite">
             {awakeErr
               ? "Could not change keep awake. Try again."
               : onBattery

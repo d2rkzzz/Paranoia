@@ -3113,3 +3113,81 @@ html[data-reduce-gpu="1"] .awake-pill-dot { animation: none; }
   .radio-spin { animation-duration: 2.4s; }
 }
 html[data-reduce-gpu="1"] .radio-spin { animation-duration: 2.4s; }
+
+/* Tools alive pass: quiet chrome, motion explains state. Transform/opacity
+   only; hover 120ms, toggles 240ms, entrances staggered once. */
+.tools-wrap { gap: 10px; }
+.tools-grid .tool-card { padding: 14px; gap: 10px; }
+.tools-grid .tool-card:nth-child(1) { animation-delay: 0s; }
+.tools-grid .tool-card:nth-child(2) { animation-delay: .05s; }
+.tools-grid .tool-card:nth-child(3) { animation-delay: .1s; }
+.tool-card .label { color: var(--dim); transition: color var(--dur-micro) var(--ease), transform var(--dur-micro) var(--ease); }
+.tool-card:hover .label { color: var(--text); transform: translateY(-1px); }
+.tool-focus .row, .tool-water .row:last-child { margin-top: auto; }
+.focus-ring { transition: transform var(--dur-fast) var(--ease-spring); }
+.tool-focus:hover .focus-ring { transform: scale(1.025); }
+.focus-ring svg circle:first-child { transition: stroke var(--dur-fast) var(--ease); }
+.tool-focus:hover .focus-ring svg circle:first-child { stroke: rgba(255,255,255,.16); }
+.tool-water .glasses { min-height: 24px; align-content: center; }
+.tool-water .glass:hover { transform: translateY(-2px) scale(1.06); border-color: color-mix(in srgb, #7fb8ff 70%, transparent); }
+.tool-ocr .tool-secondary { align-self: flex-start; margin-top: 2px; }
+.tool-ocr .ocr-result { margin-top: 2px; }
+.tool-card .btn { transition: background var(--dur-micro) var(--ease), border-color var(--dur-micro) var(--ease), color var(--dur-micro) var(--ease), transform var(--dur-micro) var(--ease), opacity var(--dur-micro) var(--ease); }
+.tool-card .btn:hover:not(:disabled) { transform: translateY(-1px); }
+.tool-card .btn:active:not(:disabled) { transform: scale(.96); transition-duration: 80ms; }
+.tool-card .btn:focus-visible, .awake-durs button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 80%, transparent); outline-offset: 2px; }
+.tool-card .btn svg { transition: transform var(--dur-fast) var(--ease-pop); }
+.tool-card .btn:hover:not(:disabled) svg { transform: scale(1.14) rotate(-3deg); }
+.water-remind-select { transition: background var(--dur-micro) var(--ease), border-color var(--dur-micro) var(--ease), transform var(--dur-micro) var(--ease), opacity var(--dur-fast) var(--ease); }
+.water-remind-select:active:not(:disabled) { transform: scale(.97); }
+.radio-tile { animation: rise-in .38s var(--ease-spring) backwards; }
+.radio-strip .radio-tile:nth-child(1) { animation-delay: .16s; }
+.radio-strip .radio-tile:nth-child(2) { animation-delay: .21s; }
+.radio-tile:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--line2); box-shadow: 0 8px 20px rgba(0,0,0,.28); }
+.radio-tile:active:not(:disabled) { transform: scale(.985); transition-duration: 80ms; }
+.radio-tile .radio-ico { transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-pop), background var(--dur-fast) var(--ease); }
+.radio-tile:hover:not(:disabled) .radio-ico { transform: scale(1.07); }
+.radio-tile.on .radio-ico { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.radio-status .w-val, .awake-status .w-val { animation-duration: .24s; }
+.radio-tile .switch { transition: background .24s var(--ease), transform var(--dur-micro) var(--ease); }
+.radio-tile .switch::after { transition: transform .26s var(--ease-pop); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.radio-tile:hover:not(:disabled) .switch { transform: scale(1.05); }
+.tool-awake { animation-delay: .27s; transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), transform var(--dur-micro) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.tool-awake:hover { transform: translateY(-1px); border-color: var(--line2); box-shadow: 0 8px 20px rgba(0,0,0,.26); }
+.tool-awake.on:hover { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+.awake-ico { transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-pop), background var(--dur-fast) var(--ease); }
+.tool-awake:hover .awake-ico { transform: scale(1.07) rotate(-4deg); }
+.tool-awake.on .awake-ico { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.awake-dot { animation: awake-dot-in var(--dur-fast) var(--ease-pop) both; box-shadow: 0 0 7px color-mix(in srgb, var(--ok) 70%, transparent); }
+.awake-durs button { transition: background .16s var(--ease), color .16s var(--ease), transform var(--dur-micro) var(--ease), box-shadow .16s var(--ease); }
+.awake-durs button:hover { transform: translateY(-1px); background: rgba(255,255,255,.06); }
+.awake-durs button.on { box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 3px 10px rgba(0,0,0,.22); }
+.awake-durs button.on:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.tab svg, .panel-head .icon-btn svg { transition: transform var(--dur-fast) var(--ease-pop); }
+.tab:hover svg, .panel-head .icon-btn:hover svg { transform: scale(1.12); }
+.tab.on svg { transform: scale(1.06); }
+
+/* Track details: content owns the card, no dead top/bottom bands. */
+.ambient:has(.track-details) { flex: 0 1 auto; margin-block: auto; }
+.home:not(.minimal) .track-details { gap: 10px; padding: 14px 16px; justify-content: center; }
+.track-head { min-height: 22px; }
+.track-head .chip { transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-micro) var(--ease); }
+.track-grid dd { font-size: 13px; line-height: 1.35; }
+.home:not(.minimal) .ambient-actions { margin-top: 2px; }
+.ambient-actions .btn { height: 28px; padding: 0 12px; }
+.ambient-actions .btn:hover { transform: translateY(-1px); }
+.ambient-actions .btn svg { transition: transform var(--dur-fast) var(--ease-pop); }
+.ambient-actions .btn:hover svg { transform: scale(1.14); }
+
+@media (prefers-reduced-motion: reduce) {
+  .radio-tile, .tool-awake, .awake-dot { animation: none; }
+  .tool-card, .radio-tile, .tool-awake, .tool-card .btn, .awake-durs button,
+  .radio-tile .radio-ico, .awake-ico, .focus-ring, .tab svg { transition: none; }
+  .tool-card:hover, .radio-tile:hover:not(:disabled), .tool-awake:hover,
+  .tool-card .btn:hover:not(:disabled), .awake-durs button:hover { transform: none; }
+}
+html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake,
+html[data-reduce-gpu="1"] .awake-dot { animation: none; }
+html[data-reduce-gpu="1"] .tool-card:hover, html[data-reduce-gpu="1"] .radio-tile:hover:not(:disabled),
+html[data-reduce-gpu="1"] .tool-awake:hover, html[data-reduce-gpu="1"] .tool-card .btn:hover:not(:disabled),
+html[data-reduce-gpu="1"] .awake-durs button:hover, html[data-reduce-gpu="1"] .tool-focus:hover .focus-ring { transform: none; }

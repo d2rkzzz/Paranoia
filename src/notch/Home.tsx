@@ -446,10 +446,10 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                 <div className="ambient-body track-details">
                   <div className="track-head">
                     <span>Track details</span>
-                    <span className="chip">{media.playing ? "Playing" : "Paused"}</span>
+                    <span key={String(media.playing)} className="chip w-val">{media.playing ? "Playing" : "Paused"}</span>
                   </div>
                   <dl className="track-grid">
-                    <div><dt>Album</dt><dd className="ellipsis">{media.album || "Not reported"}</dd></div>
+                    <div><dt>Album</dt><dd key={media.album} className="ellipsis w-val">{media.album || "Not reported"}</dd></div>
                     <div><dt>Length</dt><dd className="tnum">{media.duration > 0 ? fmtDur(media.duration) : "Live / unknown"}</dd></div>
                   </dl>
                   <div className="ambient-actions">
