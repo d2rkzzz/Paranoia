@@ -1,4 +1,6 @@
-//! Clipboard history: text and images, capped, stored only on this PC.
+//! Clipboard history: text, images and copied files, capped, stored only
+//! on this PC. A clipboard-format listener window drives capture (no
+//! polling); the old 700ms poll remains only if listener registration fails.
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -6,8 +8,8 @@ use std::{
     hash::{Hash, Hasher},
     path::PathBuf,
     sync::{
-        atomic::{AtomicU32, AtomicU64, Ordering},
-        Mutex,
+        atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering},
+        mpsc, Mutex,
     },
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -30,7 +32,7 @@ const MAX_IMAGE_BYTES: usize = 96 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct ClipItem {
     pub id: u64,
-    pub kind: String, // "text" | "image"
+    pub kind: String, // "text" | "image" | "files"
     #[serde(default)]
     pub text: String,
     #[serde(default)]
@@ -44,6 +46,9 @@ pub struct ClipItem {
     pub ts: u64,
     #[serde(default)]
     pub pinned: bool,
+    /// Copied file paths (kind == "files"); text holds their names.
+    #[serde(default)]
+    pub files: Vec<String>,
 }
 
 pub struct ClipStore {
@@ -207,130 +212,355 @@ fn trim(items: &mut Vec<ClipItem>) -> Vec<ClipItem> {
 
 /// Password managers and other apps mark private copies with these standard formats.
 /// Paranoia honors them and does not record such copies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Marker {
+    Exclude,
+    Ignore,
+    CanHistory,
+    CanCloud,
+}
+
+const MARKERS: [(Marker, &str); 4] = [
+    (Marker::Exclude, "ExcludeClipboardContentFromMonitorProcessing"),
+    (Marker::Ignore, "Clipboard Viewer Ignore"),
+    (Marker::CanHistory, "CanIncludeInClipboardHistory"),
+    (Marker::CanCloud, "CanUploadToCloudClipboard"),
+];
+
+/// Pure privacy decision over the markers actually present in the format
+/// list. Exclude/Ignore present at all means private; Can* present with a
+/// zero or unreadable value means private (fail closed).
+fn markers_exclude(present: &[(Marker, Option<u32>)]) -> bool {
+    present.iter().any(|(m, v)| match m {
+        Marker::Exclude | Marker::Ignore => true,
+        Marker::CanHistory | Marker::CanCloud => v.map(|x| x == 0).unwrap_or(true),
+    })
+}
+
 fn excluded_by_source() -> bool {
     use clipboard_win::raw;
     // Fail closed: if the privacy markers cannot be checked, do not record.
     let Ok(_open) = clipboard_win::Clipboard::new_attempts(10) else { return true };
-    for name in ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"] {
+    // Format-list pre-check BEFORE reading any clipboard data: enumerate
+    // what is on the clipboard and only touch marker values, never content.
+    let formats: Vec<u32> = raw::EnumFormats::new().collect();
+    let mut present: Vec<(Marker, Option<u32>)> = Vec::new();
+    for (marker, name) in MARKERS {
         match raw::register_format(name) {
-            Some(f) if raw::is_format_avail(f.get()) => return true,
-            Some(_) => {}
-            None => return true,
-        }
-    }
-    for name in ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
-        match raw::register_format(name) {
-            Some(f) if raw::is_format_avail(f.get()) => {
-                let mut buf = [0u8; 4];
-                match raw::get(f.get(), &mut buf) {
-                    Ok(_) if u32::from_le_bytes(buf) != 0 => {}
-                    // Explicit 0, or unreadable marker: do not record.
-                    _ => return true,
-                }
+            Some(f) if formats.contains(&f.get()) => {
+                let value = match marker {
+                    Marker::CanHistory | Marker::CanCloud => {
+                        let mut buf = [0u8; 4];
+                        raw::get(f.get(), &mut buf).ok().map(|_| u32::from_le_bytes(buf))
+                    }
+                    _ => None,
+                };
+                present.push((marker, value));
             }
             Some(_) => {}
             None => return true,
         }
     }
-    false
+    markers_exclude(&present)
 }
 
-pub fn start(app: AppHandle) {
-    thread::spawn(move || {
-        let mut last_seq = unsafe { GetClipboardSequenceNumber() };
-        loop {
-            thread::sleep(Duration::from_millis(700));
-            let seq = unsafe { GetClipboardSequenceNumber() };
-            if seq == last_seq {
-                continue;
+/// CF_HDROP capture cap (same 500 as the shelf copy limit).
+const MAX_FILES: usize = 500;
+
+/// Trim, drop empties/NULs, dedupe (case-insensitive, order kept), cap.
+fn sanitize_files(paths: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for p in paths {
+        let p = p.trim().to_string();
+        if p.is_empty() || p.contains('\0') || !seen.insert(p.to_lowercase()) {
+            continue;
+        }
+        out.push(p);
+        if out.len() >= MAX_FILES {
+            break;
+        }
+    }
+    out
+}
+
+/// Sequence gate: capture only a fresh sequence that is not our own set
+/// and not inside the suppress window.
+fn should_capture(seq: u32, last: u32, own: u32, suppress_until: u64, now: u64) -> bool {
+    seq != last && seq != own && suppress_until <= now
+}
+
+/// Capture one clipboard change. Runs on the capture thread; `seq` is the
+/// sequence number the change was announced with.
+fn capture(app: &AppHandle, seq: u32, last_seq: &mut u32) {
+    let store = app.state::<ClipStore>();
+    if !should_capture(seq, *last_seq, store.own_seq.load(Ordering::SeqCst), store.suppress_until.load(Ordering::SeqCst), now_ms()) {
+        // Our own set / suppressed change still advances the gate so the
+        // next genuine copy is not compared against a stale sequence.
+        *last_seq = seq;
+        store.suppress_until.store(0, Ordering::SeqCst);
+        return;
+    }
+    *last_seq = seq;
+    // Settings off switch: clipboardHistory=false stops recording
+    // (existing history is kept until the user clears it).
+    let recording_off = app
+        .state::<crate::kv::Kv>()
+        .get("settings")
+        .and_then(|s| s.get("clipboardHistory").and_then(|v| v.as_bool()))
+        == Some(false);
+    if recording_off {
+        return;
+    }
+    // Brief settle: give the source app a moment to finish writing all
+    // formats (delayed rendering), short enough that rapid copies are
+    // each announced and read before the next lands.
+    thread::sleep(Duration::from_millis(20));
+    if excluded_by_source() {
+        return;
+    }
+    // A newer copy landed while we checked: its own event is queued and
+    // will be captured under its own privacy markers.
+    if unsafe { GetClipboardSequenceNumber() } != seq {
+        return;
+    }
+    let ts = now_ms();
+    let mut added = false;
+    // Copied files first: an Explorer copy also offers FileNameW text
+    // formats that must not be recorded as a text entry instead.
+    if clipboard_win::raw::is_format_avail(clipboard_win::formats::CF_HDROP) {
+        let mut paths = Vec::new();
+        if let Ok(_open) = clipboard_win::Clipboard::new_attempts(10) {
+            let _ = clipboard_win::raw::get_file_list(&mut paths);
+        }
+        let files = sanitize_files(paths);
+        if !files.is_empty() {
+            let hash = hash_bytes(files.join("\n").to_lowercase().as_bytes());
+            let text = files
+                .iter()
+                .map(|f| f.rsplit(['\\', '/']).next().unwrap_or(f).to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            added = store.push(ClipItem {
+                id: 0,
+                kind: "files".into(),
+                text,
+                image: String::new(),
+                width: 0,
+                height: 0,
+                hash,
+                ts,
+                pinned: false,
+                files,
+            });
+        }
+    }
+    if !added {
+        let Ok(mut cb) = arboard::Clipboard::new() else { return };
+        if let Ok(text) = cb.get_text() {
+            if !text.trim().is_empty() {
+                let text: String = text.chars().take(MAX_TEXT).collect();
+                let hash = hash_bytes(text.as_bytes());
+                added = store.push(ClipItem {
+                    id: 0,
+                    kind: "text".into(),
+                    text,
+                    image: String::new(),
+                    width: 0,
+                    height: 0,
+                    hash,
+                    ts,
+                    pinned: false,
+                    files: Vec::new(),
+                });
             }
-            last_seq = seq;
-            let store = app.state::<ClipStore>();
-            // Suppress window expires: a set that produced no sequence
-            // change must not eat the next genuine copy minutes later.
-            if store.suppress_until.swap(0, Ordering::SeqCst) > now_ms() {
-                continue;
+        } else if let Ok(img) = cb.get_image() {
+            if (img.width as u64) * (img.height as u64) > MAX_IMAGE_PIXELS || img.bytes.len() > MAX_IMAGE_BYTES {
+                return;
             }
-            if store.own_seq.load(Ordering::SeqCst) == seq {
-                continue;
+            let hash = hash_bytes(&img.bytes);
+            // Fresh name only: never overwrite (or later delete) a file an
+            // existing history entry already references.
+            let mut path = store.dir.join(format!("img-{ts}.png"));
+            let mut n = 1;
+            while path.exists() {
+                path = store.dir.join(format!("img-{ts}-{n}.png"));
+                n += 1;
             }
-            // Settings off switch: clipboardHistory=false stops recording
-            // (existing history is kept until the user clears it).
-            let recording_off = app
-                .state::<crate::kv::Kv>()
-                .get("settings")
-                .and_then(|s| s.get("clipboardHistory").and_then(|v| v.as_bool()))
-                == Some(false);
-            if recording_off {
-                continue;
-            }
-            // Give the source app a moment to finish writing all formats.
-            thread::sleep(Duration::from_millis(60));
-            if excluded_by_source() {
-                continue;
-            }
-            // A newer copy landed while we checked: let the next pass handle
-            // it under its own privacy markers instead of recording it here.
-            if unsafe { GetClipboardSequenceNumber() } != seq {
-                continue;
-            }
-            let Ok(mut cb) = arboard::Clipboard::new() else { continue };
-            let ts = now_ms();
-            let mut added = false;
-            if let Ok(text) = cb.get_text() {
-                if !text.trim().is_empty() {
-                    let text: String = text.chars().take(MAX_TEXT).collect();
-                    let hash = hash_bytes(text.as_bytes());
-                    added = store.push(ClipItem {
-                        id: 0,
-                        kind: "text".into(),
-                        text,
-                        image: String::new(),
-                        width: 0,
-                        height: 0,
-                        hash,
-                        ts,
-                        pinned: false,
-                    });
-                }
-            } else if let Ok(img) = cb.get_image() {
-                if (img.width as u64) * (img.height as u64) > MAX_IMAGE_PIXELS || img.bytes.len() > MAX_IMAGE_BYTES {
-                    continue;
-                }
-                let hash = hash_bytes(&img.bytes);
-                // Fresh name only: never overwrite (or later delete) a file an
-                // existing history entry already references.
-                let mut path = store.dir.join(format!("img-{ts}.png"));
-                let mut n = 1;
-                while path.exists() {
-                    path = store.dir.join(format!("img-{ts}-{n}.png"));
-                    n += 1;
-                }
-                if write_png(&path, img.width as u32, img.height as u32, &img.bytes).is_ok() {
-                    added = store.push(ClipItem {
-                        id: 0,
-                        kind: "image".into(),
-                        text: String::new(),
-                        image: path.to_string_lossy().into_owned(),
-                        width: img.width as u32,
-                        height: img.height as u32,
-                        hash,
-                        ts,
-                        pinned: false,
-                    });
-                    if !added {
-                        // Save failed: the new file has no history entry.
-                        let _ = fs::remove_file(&path);
-                    }
-                } else {
+            if write_png(&path, img.width as u32, img.height as u32, &img.bytes).is_ok() {
+                added = store.push(ClipItem {
+                    id: 0,
+                    kind: "image".into(),
+                    text: String::new(),
+                    image: path.to_string_lossy().into_owned(),
+                    width: img.width as u32,
+                    height: img.height as u32,
+                    hash,
+                    ts,
+                    pinned: false,
+                    files: Vec::new(),
+                });
+                if !added {
+                    // Save failed: the new file has no history entry.
                     let _ = fs::remove_file(&path);
                 }
-            }
-            if added {
-                let _ = app.emit("clipboard-changed", ());
+            } else {
+                let _ = fs::remove_file(&path);
             }
         }
+    }
+    if added {
+        let _ = app.emit("clipboard-changed", ());
+    }
+}
+
+static LISTENER_HWND: AtomicIsize = AtomicIsize::new(0);
+static LISTENER_THREAD: Mutex<Option<thread::JoinHandle<()>>> = Mutex::new(None);
+static CAPTURE_THREAD: Mutex<Option<thread::JoinHandle<()>>> = Mutex::new(None);
+static STOP: AtomicBool = AtomicBool::new(false);
+const WM_STOP: u32 = 0x8000 + 9; // WM_APP + 9
+
+/// Clipboard-format listener: hidden tool window (same discipline as
+/// sysevents) receiving WM_CLIPBOARDUPDATE per copy. Events queue to the
+/// capture thread so rapid copies are processed in order. If listener
+/// registration fails, fall back to the old 700ms sequence poll.
+pub fn start(app: AppHandle) {
+    let (tx, rx) = mpsc::channel::<u32>();
+    {
+        let app = app.clone();
+        let handle = thread::spawn(move || {
+            let mut last_seq = unsafe { GetClipboardSequenceNumber() };
+            while let Ok(seq) = rx.recv() {
+                capture(&app, seq, &mut last_seq);
+            }
+        });
+        if let Ok(mut t) = CAPTURE_THREAD.lock() {
+            *t = Some(handle);
+        }
+    }
+    let poll_tx = tx.clone();
+    let handle = thread::spawn(move || unsafe {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::System::DataExchange::{AddClipboardFormatListener, RemoveClipboardFormatListener};
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+            RegisterClassW, TranslateMessage, MSG, WM_CLIPBOARDUPDATE, WNDCLASSW,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+        };
+        // The wndproc needs the sender; a thread-local set before the
+        // window exists keeps it off any global lock.
+        thread_local! {
+            static TX: std::cell::RefCell<Option<mpsc::Sender<u32>>> = const { std::cell::RefCell::new(None) };
+        }
+        unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            if msg == WM_CLIPBOARDUPDATE {
+                let seq = GetClipboardSequenceNumber();
+                TX.with(|t| {
+                    if let Some(tx) = t.borrow().as_ref() {
+                        let _ = tx.send(seq);
+                    }
+                });
+                return LRESULT(0);
+            }
+            DefWindowProcW(hwnd, msg, w, l)
+        }
+        TX.with(|t| *t.borrow_mut() = Some(tx));
+        let Ok(module) = GetModuleHandleW(None) else { return poll_fallback(poll_tx) };
+        let hinstance = windows::Win32::Foundation::HINSTANCE(module.0);
+        let class_name: Vec<u16> = "ParanoiaClipListener\0".encode_utf16().collect();
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(wndproc),
+            hInstance: hinstance,
+            lpszClassName: PCWSTR(class_name.as_ptr()),
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            return poll_fallback(poll_tx);
+        }
+        let Ok(hwnd) = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR::null(),
+            WS_POPUP,
+            0, 0, 0, 0,
+            None, None,
+            Some(hinstance),
+            None,
+        ) else { return poll_fallback(poll_tx) };
+        if AddClipboardFormatListener(hwnd).is_err() {
+            crate::crash::warn("Clipboard listener registration failed, using poll fallback");
+            let _ = DestroyWindow(hwnd);
+            return poll_fallback(poll_tx);
+        }
+        LISTENER_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+        if STOP.load(Ordering::Relaxed) {
+            let _ = RemoveClipboardFormatListener(hwnd);
+            let _ = DestroyWindow(hwnd);
+            LISTENER_HWND.store(0, Ordering::Relaxed);
+            return;
+        }
+        let mut msg = MSG::default();
+        loop {
+            let r = GetMessageW(&mut msg, None, 0, 0);
+            if r.0 <= 0 || msg.message == WM_STOP {
+                break;
+            }
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        let _ = RemoveClipboardFormatListener(hwnd);
+        let _ = DestroyWindow(hwnd);
+        LISTENER_HWND.store(0, Ordering::Relaxed);
     });
+    if let Ok(mut t) = LISTENER_THREAD.lock() {
+        *t = Some(handle);
+    }
+}
+
+/// Old sequence poll, only when the format listener cannot register.
+fn poll_fallback(tx: mpsc::Sender<u32>) {
+    crate::crash::warn("Clipboard listener unavailable, polling every 700ms");
+    let mut last_seq = unsafe { GetClipboardSequenceNumber() };
+    while !STOP.load(Ordering::Relaxed) {
+        thread::sleep(Duration::from_millis(700));
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        if seq != last_seq {
+            last_seq = seq;
+            if tx.send(seq).is_err() {
+                break;
+            }
+        }
+    }
+}
+
+/// Stop listener + capture threads and wait for them. Safe if never started.
+pub fn stop() {
+    STOP.store(true, Ordering::Relaxed);
+    let hwnd = LISTENER_HWND.load(Ordering::Relaxed);
+    if hwnd != 0 {
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                Some(windows::Win32::Foundation::HWND(hwnd as *mut _)),
+                WM_STOP,
+                windows::Win32::Foundation::WPARAM(0),
+                windows::Win32::Foundation::LPARAM(0),
+            );
+        }
+    }
+    if let Ok(mut t) = LISTENER_THREAD.lock() {
+        if let Some(handle) = t.take() {
+            let _ = handle.join();
+        }
+    }
+    // Listener thread owned the last sender clone besides poll_tx's move;
+    // dropping it closed the channel, so the capture thread ends on its own.
+    if let Ok(mut t) = CAPTURE_THREAD.lock() {
+        if let Some(handle) = t.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 fn write_png(path: &PathBuf, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
@@ -344,6 +574,97 @@ fn write_png(path: &PathBuf, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> 
     // finish() writes IEND and flushes; without it WebView2 can reject
     // the PNG as truncated and show a broken thumbnail.
     wr.finish().map_err(|e| e.to_string())
+}
+
+/// Shell IDList Array (CIDA) bytes: count, offsets, parent PIDL, then
+/// each child PIDL relative to the parent.
+fn build_cida(parent: &[u8], children: &[&[u8]]) -> Vec<u8> {
+    let header = 4 + 4 * (children.len() + 1);
+    let mut out = Vec::with_capacity(header + parent.len() + children.iter().map(|c| c.len()).sum::<usize>());
+    out.extend_from_slice(&(children.len() as u32).to_le_bytes());
+    let mut offset = header;
+    out.extend_from_slice(&(offset as u32).to_le_bytes());
+    offset += parent.len();
+    for c in children {
+        out.extend_from_slice(&(offset as u32).to_le_bytes());
+        offset += c.len();
+    }
+    out.extend_from_slice(parent);
+    for c in children {
+        out.extend_from_slice(c);
+    }
+    out
+}
+
+/// CIDA for files sharing one parent folder; None when parents differ or
+/// the shell cannot resolve a path (best effort, CF_HDROP still works).
+fn cida_bytes(paths: &[String]) -> Option<Vec<u8>> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::{ILClone, ILCreateFromPathW, ILFindLastID, ILFree, ILGetSize, ILRemoveLastID};
+    let parent_of = |p: &str| std::path::Path::new(p).parent().map(|x| x.to_string_lossy().to_lowercase());
+    let parent = parent_of(paths.first()?)?;
+    if paths.iter().any(|p| parent_of(p).as_deref() != Some(parent.as_str())) {
+        return None;
+    }
+    unsafe {
+        let mut full = Vec::new();
+        for p in paths {
+            let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
+            let pidl = ILCreateFromPathW(PCWSTR(wide.as_ptr()));
+            if pidl.is_null() {
+                for q in full {
+                    ILFree(Some(q));
+                }
+                return None;
+            }
+            full.push(pidl);
+        }
+        let parent_pidl = ILClone(full[0]);
+        let ok = !parent_pidl.is_null() && ILRemoveLastID(Some(parent_pidl)).as_bool();
+        let bytes = if ok {
+            let psize = ILGetSize(Some(parent_pidl)) as usize;
+            let parent_bytes = std::slice::from_raw_parts(parent_pidl as *const u8, psize).to_vec();
+            let mut child_bytes = Vec::new();
+            for pidl in &full {
+                let last = ILFindLastID(*pidl);
+                let size = ILGetSize(Some(last)) as usize;
+                child_bytes.push(std::slice::from_raw_parts(last as *const u8, size).to_vec());
+            }
+            let refs: Vec<&[u8]> = child_bytes.iter().map(|c| c.as_slice()).collect();
+            Some(build_cida(&parent_bytes, &refs))
+        } else {
+            None
+        };
+        if !parent_pidl.is_null() {
+            ILFree(Some(parent_pidl));
+        }
+        for pidl in full {
+            ILFree(Some(pidl));
+        }
+        bytes
+    }
+}
+
+/// Put files on the clipboard for Explorer paste. clipboard-win's
+/// set_file_list emits CF_HDROP only (verified in its 5.5.0 source), so
+/// add the formats Explorer itself sets: Preferred DropEffect (copy),
+/// FileNameW (first path) and Shell IDList Array (same-folder files).
+pub fn set_clipboard_files(paths: &[String]) -> Result<(), String> {
+    use clipboard_win::raw;
+    let _clip = clipboard_win::Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
+    raw::empty().map_err(|e| e.to_string())?;
+    raw::set_file_list(paths).map_err(|e| e.to_string())?;
+    if let Some(f) = raw::register_format("Preferred DropEffect") {
+        let _ = raw::set_without_clear(f.get(), &1u32.to_le_bytes()); // DROPEFFECT_COPY
+    }
+    if let (Some(f), Some(first)) = (raw::register_format("FileNameW"), paths.first()) {
+        let wide: Vec<u8> = first.encode_utf16().chain(std::iter::once(0)).flat_map(|u| u.to_le_bytes()).collect();
+        let _ = raw::set_without_clear(f.get(), &wide);
+    }
+    if let (Some(f), Some(cida)) = (raw::register_format("Shell IDList Array"), cida_bytes(paths)) {
+        let _ = raw::set_without_clear(f.get(), &cida);
+    }
+    Ok(())
 }
 
 /// Mark the clipboard change we just caused as ours, so it is not re-recorded.
@@ -391,6 +712,7 @@ fn clip_list_blocking(items: Vec<ClipItem>, query: String, limit: usize, filter:
     let keep = |x: &ClipItem| match filter.as_str() {
         "text" => x.kind == "text",
         "image" => x.kind == "image",
+        "files" => x.kind == "files",
         "link" => {
             let t = x.text.trim_start().to_lowercase();
             x.kind == "text" && (t.starts_with("http://") || t.starts_with("https://") || t.starts_with("www."))
@@ -400,7 +722,7 @@ fn clip_list_blocking(items: Vec<ClipItem>, query: String, limit: usize, filter:
     };
     let mut out: Vec<ClipItem> = items
         .into_iter()
-        .filter(|x| keep(x) && (q.is_empty() || (x.kind == "text" && x.text.to_lowercase().contains(&q))))
+        .filter(|x| keep(x) && (q.is_empty() || ((x.kind == "text" || x.kind == "files") && x.text.to_lowercase().contains(&q))))
         .collect();
     out.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.ts.cmp(&a.ts)));
     out.truncate(limit);
@@ -421,6 +743,13 @@ pub fn clip_copy(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, 
     let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id).cloned()).ok_or("not found")?;
     suppress_next(&app);
     let result = (|| -> Result<(), String> {
+        if item.kind == "files" {
+            let files = sanitize_files(item.files.clone());
+            if files.is_empty() {
+                return Err("no files in this entry".into());
+            }
+            return set_clipboard_files(&files);
+        }
         let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
         if item.kind == "text" {
             cb.set_text(item.text).map_err(|e| e.to_string())?;
@@ -554,9 +883,45 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
     #[test]
+    fn privacy_markers_fail_closed() {
+        assert!(!markers_exclude(&[]));
+        assert!(markers_exclude(&[(Marker::Exclude, None)]));
+        assert!(markers_exclude(&[(Marker::Ignore, None)]));
+        assert!(markers_exclude(&[(Marker::CanHistory, Some(0))]));
+        assert!(markers_exclude(&[(Marker::CanCloud, None)]));
+        assert!(!markers_exclude(&[(Marker::CanHistory, Some(1)), (Marker::CanCloud, Some(1))]));
+    }
+    #[test]
+    fn sanitize_files_caps_and_dedupes() {
+        let many: Vec<String> = (0..600).map(|i| format!(r"C:\f{i}.txt")).collect();
+        assert_eq!(sanitize_files(many).len(), MAX_FILES);
+        assert_eq!(
+            sanitize_files(vec![" C:\\a.txt ".into(), "c:\\A.txt".into(), "".into(), "C:\\b.txt".into()]),
+            vec![r"C:\a.txt".to_string(), r"C:\b.txt".to_string()]
+        );
+    }
+    #[test]
+    fn sequence_gate_skips_own_suppressed_and_repeats() {
+        assert!(should_capture(5, 4, 0, 0, 100));
+        assert!(!should_capture(5, 5, 0, 0, 100));
+        assert!(!should_capture(5, 4, 5, 0, 100));
+        assert!(!should_capture(5, 4, 0, 200, 100));
+        assert!(should_capture(5, 4, 0, 50, 100));
+    }
+    #[test]
+    fn cida_offsets_point_at_pidls() {
+        let parent = [1u8, 2, 3, 4];
+        let child = [5u8, 6];
+        let cida = build_cida(&parent, &[&child]);
+        let rd = |i: usize| u32::from_le_bytes(cida[i..i + 4].try_into().unwrap()) as usize;
+        assert_eq!(rd(0), 1);
+        assert_eq!(&cida[rd(4)..rd(4) + 4], &parent);
+        assert_eq!(&cida[rd(8)..rd(8) + 2], &child);
+    }
+    #[test]
     fn trim_drops_expired_unpinned_keeps_pinned() {
         let old = now_ms().saturating_sub(TTL_MS + 1);
-        let mk = |pinned: bool| ClipItem { id: 1, kind: "text".into(), text: "x".into(), image: String::new(), width: 0, height: 0, hash: 0, pinned, ts: old };
+        let mk = |pinned: bool| ClipItem { id: 1, kind: "text".into(), text: "x".into(), image: String::new(), width: 0, height: 0, hash: 0, pinned, ts: old, files: Vec::new() };
         let mut items = vec![mk(false), mk(true)];
         let removed = trim(&mut items);
         assert_eq!(removed.len(), 1);

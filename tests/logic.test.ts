@@ -7,6 +7,7 @@ import { parseIcs } from "../src/lib/ical";
 import { moon, methodFor, prayerInstant, prayerOffset, pickNextPrayer } from "../src/lib/world";
 import { isNewer } from "../src/lib/update";
 import { springAt, springRetarget, springSettleMs } from "../src/lib/motion";
+import { ByteLru } from "../src/lib/lru";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -213,5 +214,20 @@ eq("windows tz + until day", win.map((e) => e.start.toISOString()), ["2026-12-07
   eq("spring at rest done now", springSettleMs({ x: 5, v: 0, target: 5, t0: 0 }), 0);
 }
 
+// ByteLru: eviction order, recency refresh, byte cap
+{
+  const lru = new ByteLru<string>(100);
+  lru.set("a", "A", 40);
+  lru.set("b", "B", 40);
+  eq("lru get refreshes", lru.get("a"), "A");
+  lru.set("c", "C", 40); // evicts b (oldest), not a
+  eq("lru evicted oldest", lru.get("b"), undefined);
+  eq("lru kept refreshed", lru.get("a"), "A");
+  eq("lru bytes capped", lru.bytes <= 100, true);
+  lru.set("huge", "H", 500);
+  eq("lru oversize skipped", lru.get("huge"), undefined);
+  lru.set("a", "A2", 10);
+  eq("lru replace value", lru.get("a"), "A2");
+}
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);

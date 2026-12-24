@@ -5,11 +5,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { useKv } from "../lib/store";
+import { ByteLru } from "../lib/lru";
 
 export type ShelfItem = { path: string; name: string; added: number };
 type Meta = { path: string; size: number | null; is_dir: boolean; exists: boolean; icon: string | null };
 
 const PAGE = 8; // 4 x 2 tiles
+// 8MB of icons/thumbnails survive panel remounts (no blank flash).
+const metaCache = new ByteLru<Meta>(8 * 1024 * 1024);
 
 /** "Deadlock.url" -> "Deadlock", "Steam.lnk" -> "Steam" (Explorer style). */
 function displayName(name: string): string {
@@ -19,7 +22,11 @@ function displayName(name: string): string {
 
 export function Shelf({ dragOver }: { dragOver: boolean }) {
   const [items, setItems] = useKv<ShelfItem[]>("shelf", []);
-  const [meta, setMeta] = useState<Record<string, Meta>>({});
+  const [meta, setMeta] = useState<Record<string, Meta>>(() => {
+    const seed: Record<string, Meta> = {};
+    for (const it of items) { const m = metaCache.get(it.path); if (m) seed[it.path] = m; }
+    return seed;
+  });
   const [msg, setMsg] = useState("");
   const [page, setPage] = useState(0);
   const [pageDir, setPageDir] = useState(0);
@@ -33,6 +40,8 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   const copyTimer = useRef(0);
   const addedTimer = useRef(0);
   const prevPaths = useRef<string[] | null>(null);
+  const dragStart = useRef<{ path: string; x: number; y: number } | null>(null);
+  const draggedAt = useRef(0);
   const [undoClosing, setUndoClosing] = useState(false);
   useEffect(() => () => { window.clearTimeout(undoTimer.current); window.clearTimeout(restoredTimer.current); window.clearTimeout(msgTimer.current); window.clearTimeout(copyTimer.current); window.clearTimeout(addedTimer.current); }, []);
   // Pulse to confirm: tiles that just landed (Add files picker or drop)
@@ -56,11 +65,21 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
 
   // Real icon + existence, once per path (Rust shelf_meta).
   useEffect(() => {
-    const want = items.map((i) => i.path).filter((p) => !fetched.current.has(p));
+    const cached: Record<string, Meta> = {};
+    const want: string[] = [];
+    for (const i of items) {
+      const m = metaCache.get(i.path);
+      if (m) cached[i.path] = m;
+      else if (!fetched.current.has(i.path)) want.push(i.path);
+    }
+    if (Object.keys(cached).length) setMeta((m) => ({ ...cached, ...m }));
     if (!want.length) return;
     want.forEach((p) => fetched.current.add(p));
     invoke<Meta[]>("shelf_meta", { paths: want })
-      .then((r) => setMeta((m) => ({ ...m, ...Object.fromEntries(r.map((x) => [x.path, x])) })))
+      .then((r) => {
+        for (const x of r) metaCache.set(x.path, x, (x.icon?.length ?? 0) + x.path.length + 64);
+        setMeta((m) => ({ ...m, ...Object.fromEntries(r.map((x) => [x.path, x])) }));
+      })
       .catch(() => want.forEach((p) => fetched.current.delete(p)));
   }, [items]);
 
@@ -160,7 +179,20 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
                   key={it.path}
                   className={`shelf-tile${gone ? " gone" : ""}${restored.includes(it.path) ? " restored" : ""}${justAdded.includes(it.path) ? " just-added" : ""}`}
                   title={gone ? `${it.path} (moved or deleted)` : it.path}
-                  onClick={(e) => { if (!gone && !(e.target as HTMLElement).closest("button")) void invoke("open_path", { path: it.path }).catch((err) => say(String(err))); }}
+                  onClick={(e) => { if (Date.now() - draggedAt.current < 400) return; if (!gone && !(e.target as HTMLElement).closest("button")) void invoke("open_path", { path: it.path }).catch((err) => say(String(err))); }}
+                  onPointerDown={(e) => { if (!gone && e.button === 0 && !(e.target as HTMLElement).closest("button")) dragStart.current = { path: it.path, x: e.clientX, y: e.clientY }; }}
+                  onPointerMove={(e) => {
+                    const d = dragStart.current;
+                    if (!d || d.path !== it.path) return;
+                    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) return;
+                    dragStart.current = null;
+                    draggedAt.current = Date.now();
+                    // Copy-only shell drag; resolves after the drop.
+                    void invoke("shelf_drag_out", { paths: [it.path] })
+                      .then(() => { draggedAt.current = Date.now(); })
+                      .catch((err) => say(String(err)));
+                  }}
+                  onPointerUp={() => { dragStart.current = null; }}
                 >
                   <div className="shelf-ico">
                     {m?.icon ? (

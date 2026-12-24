@@ -4,7 +4,7 @@ import { Icon } from "../ui/Icon";
 import { fmtTime, useEvent } from "../lib/hooks";
 import { useSettings } from "../lib/store";
 
-type Item = { id: number; kind: "text" | "image"; text: string; image: string; width: number; height: number; ts: number; pinned: boolean };
+type Item = { id: number; kind: "text" | "image" | "files"; text: string; image: string; width: number; height: number; ts: number; pinned: boolean; files?: string[] };
 
 function when(ts: number, use24h: boolean) {
   const d = new Date(ts);
@@ -19,7 +19,7 @@ export function Clipboard() {
   const [q, setQ] = useState("");
   const [dq, setDq] = useState("");
   useEffect(() => { const t = setTimeout(() => setDq(q), 150); return () => clearTimeout(t); }, [q]);
-  const [filter, setFilter] = useState<"all" | "text" | "image" | "link" | "pinned">("all");
+  const [filter, setFilter] = useState<"all" | "text" | "image" | "files" | "link" | "pinned">("all");
   const [confirmClear, setConfirmClear] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
@@ -82,7 +82,7 @@ export function Clipboard() {
         </button>
       </div>
       <div className="clip-filters" role="tablist" aria-label="Filter clipboard">
-        {([["all", "All"], ["text", "Text"], ["image", "Images"], ["link", "Links"], ["pinned", "Pinned"]] as const).map(([id, label]) => (
+        {([["all", "All"], ["text", "Text"], ["image", "Images"], ["files", "Files"], ["link", "Links"], ["pinned", "Pinned"]] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={filter === id} className={`clip-chip${filter === id ? " on" : ""}`} onClick={() => { setFilter(id); setLimit(60); }}>{label}</button>
         ))}
       </div>
@@ -95,19 +95,24 @@ export function Clipboard() {
         }}
       >
         {err && <div className="empty" role="alert" style={{ color: "var(--bad)" }}>{err}</div>}
-        {items.length === 0 && !err && <div key={q ? "nomatch" : "empty"} className="empty clip-empty"><span className="todo-empty-ico"><Icon name="clip" size={26} /></span>{q || filter !== "all" ? "No matches." : "Copy something. Text and images you copy are kept here, only on this PC."}</div>}
+        {items.length === 0 && !err && <div key={q ? "nomatch" : "empty"} className="empty clip-empty"><span className="todo-empty-ico"><Icon name="clip" size={26} /></span>{q || filter !== "all" ? "No matches." : "Copy something. Text, images and files you copy are kept here, only on this PC."}</div>}
         {items.map((it) => (
           <div key={it.id} className={`item clip-item${copied === it.id ? " copied" : ""}${it.pinned ? " pinned" : ""}`}>
             <button
               className="clip-main"
               onClick={() => copy(it.id)}
               title="Click to copy"
-              aria-label={it.kind === "image" ? `Copy image ${it.width} by ${it.height}` : `Copy: ${it.text.slice(0, 80)}`}
+              aria-label={it.kind === "image" ? `Copy image ${it.width} by ${it.height}` : it.kind === "files" ? `Copy files: ${it.text.slice(0, 80)}` : `Copy: ${it.text.slice(0, 80)}`}
             >
               {it.kind === "image" ? (
                 <>
                   <img className="thumb" src={convertFileSrc(it.image)} alt="" loading="lazy" decoding="async" />
                   <span className="grow faint" style={{ fontSize: 12, textAlign: "left" }}>Image · {it.width}×{it.height}</span>
+                </>
+              ) : it.kind === "files" ? (
+                <>
+                  <span className="thumb" style={{ display: "grid", placeItems: "center" }}><Icon name="folder" size={18} /></span>
+                  <span className="grow clip-text" style={{ textAlign: "left" }}>{it.text}<span className="faint"> · {(it.files?.length ?? 1)} file{(it.files?.length ?? 1) === 1 ? "" : "s"}</span></span>
                 </>
               ) : (
                 <span className="grow clip-text" style={{ textAlign: "left" }}>{it.text}</span>

@@ -69,7 +69,7 @@ pub async fn geolocate(window: tauri::WebviewWindow) -> Result<(f64, f64), Strin
 /// Shortcuts (.lnk) still work, they are how apps get shelved on purpose.
 /// UNC paths are refused too: opening one can hang on a dead share and
 /// leak credentials to a server the user did not name.
-fn open_refused(path: &str) -> Option<&'static str> {
+pub(crate) fn open_refused(path: &str) -> Option<&'static str> {
     if path.starts_with("\\\\") || path.starts_with("//") {
         return Some("Network paths cannot be opened from the Shelf. Use Show in Explorer instead.");
     }
@@ -140,9 +140,7 @@ pub fn copy_files(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<Strin
     if paths.len() > 500 || paths.iter().any(|p| p.starts_with("\\\\") || p.starts_with("//")) {
         return Err("Those files cannot be copied from the Shelf.".into());
     }
-    let _clip = clipboard_win::Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
-    clipboard_win::raw::empty().map_err(|e| e.to_string())?;
-    clipboard_win::raw::set_file_list(&paths).map_err(|e| e.to_string())?;
+    crate::clip::set_clipboard_files(&paths)?;
     crate::clip::mark_own(&app);
     Ok(())
 }
