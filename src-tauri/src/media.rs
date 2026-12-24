@@ -223,8 +223,8 @@ pub fn start(app: AppHandle) {
         let mut meta_cache: std::collections::HashMap<String, (String, String)> = std::collections::HashMap::new();
         let mut meta_age = 99u32;
         loop {
-            // Commands wake us instantly; the poll itself adapts to activity:
-            // playing 500ms, paused/nothing 1s (idle audit, still snappy when music starts).
+            // Commands/events wake us instantly; poll is a relaxed fallback:
+            // playing 1s, paused/nothing 3s.
             let first = rx.recv_timeout(Duration::from_millis(poll_ms)).ok();
             // Drain whatever queued behind it and drop stale commands:
             // only the last Seek/Select/SetFollow in the batch still means
@@ -278,7 +278,9 @@ pub fn start(app: AppHandle) {
             }
             // Enumerate every SMTC session, deduped by app id (Chrome tabs share
             // one id; keep a playing one over a paused duplicate).
-            let mut sessions: Vec<(String, Session)> = Vec::new();
+            // Playing cached beside each session: is_playing was re-asked
+            // 3x per session per poll (dedup, pick, switcher list).
+            let mut sessions: Vec<(String, Session, bool)> = Vec::new();
             if let Ok(list) = manager.GetSessions() {
                 if let Ok(n) = list.Size() {
                     for i in 0..n {
@@ -286,32 +288,31 @@ pub fn start(app: AppHandle) {
                         let id = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
                         if id.is_empty() { continue; }
                         let playing = s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == Status::Playing).unwrap_or(false);
-                        match sessions.iter().position(|(x, _)| *x == id) {
+                        match sessions.iter().position(|(x, _, _)| *x == id) {
                             Some(idx) => {
-                                let cur_playing = sessions[idx].1.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == Status::Playing).unwrap_or(false);
-                                if playing && !cur_playing { sessions[idx].1 = s; }
+                                if playing && !sessions[idx].2 { sessions[idx].1 = s; sessions[idx].2 = true; }
                             }
-                            None => sessions.push((id, s)),
+                            None => sessions.push((id, s, playing)),
                         }
                     }
                 }
             }
             if app.state::<MediaCtl>().spotify_only.lock().map(|f| *f).unwrap_or(false) {
-                sessions.retain(|(id, _)| id.to_lowercase().contains("spotify"));
+                sessions.retain(|(id, _, _)| id.to_lowercase().contains("spotify"));
             }
             let current_id = manager.GetCurrentSession().ok()
                 .and_then(|s| s.SourceAppUserModelId().ok()).map(|a| a.to_string()).unwrap_or_default();
             let follow = app.state::<MediaCtl>().follow.lock().map(|f| *f).unwrap_or(true);
             let picked = app.state::<MediaCtl>().selected.lock().map(|s| s.clone()).unwrap_or_default();
-            let is_playing = |s: &Session| s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == Status::Playing).unwrap_or(false);
+            let is_playing = |t: &(String, Session, bool)| t.2;
             // Which session Paranoia shows and controls:
             // follow mode -> the playing one (prefer Windows' current session);
             // manual pick -> that app while it exists; else current / first.
-            let picked_exists = sessions.iter().any(|(id, _)| *id == picked);
+            let picked_exists = sessions.iter().any(|(id, _, _)| *id == picked);
             let chosen_id = if follow {
-                sessions.iter().find(|(id, s)| *id == current_id && is_playing(s))
-                    .or_else(|| sessions.iter().find(|(_, s)| is_playing(s)))
-                    .map(|(id, _)| id.clone())
+                sessions.iter().find(|t| t.0 == current_id && is_playing(t))
+                    .or_else(|| sessions.iter().find(|t| is_playing(t)))
+                    .map(|t| t.0.clone())
                     .or_else(|| if picked_exists { Some(picked.clone()) } else { None })
                     .unwrap_or_else(|| current_id.clone())
             } else if picked_exists {
@@ -319,9 +320,9 @@ pub fn start(app: AppHandle) {
             } else {
                 current_id.clone()
             };
-            let session: Option<&Session> = sessions.iter().find(|(id, _)| *id == chosen_id)
+            let session: Option<&Session> = sessions.iter().find(|(id, _, _)| *id == chosen_id)
                 .or_else(|| sessions.first())
-                .map(|(_, s)| s);
+                .map(|(_, s, _)| s);
 
             // Follow the shown session's own events; re-register only when
             // the shown app changes, unregister the old one first.
@@ -371,11 +372,11 @@ pub fn start(app: AppHandle) {
             let mut state = session.and_then(|s| read_state(s).ok()).unwrap_or_default();
             // Session list for the switcher UI (only meaningful with >1 app).
             meta_age += 1;
-            let ids_now: Vec<&String> = sessions.iter().map(|(id, _)| id).collect();
+            let ids_now: Vec<&String> = sessions.iter().map(|(id, _, _)| id).collect();
             if meta_age >= 8 || ids_now.iter().any(|id| !meta_cache.contains_key(*id)) {
                 meta_age = 0;
                 meta_cache.retain(|id, _| ids_now.contains(&id));
-                for (id, s) in &sessions {
+                for (id, s, _) in &sessions {
                     if *id == state.session_id { continue; }
                     if let Some(props) = s.TryGetMediaPropertiesAsync().ok().and_then(|op| op.join().ok()) {
                         meta_cache.insert(id.clone(), (
@@ -385,17 +386,19 @@ pub fn start(app: AppHandle) {
                     }
                 }
             }
-            let session_list: Vec<SessionInfo> = sessions.iter().map(|(id, s)| {
+            let session_list: Vec<SessionInfo> = sessions.iter().map(|(id, _s, playing)| {
                 let (title, artist) = if *id == state.session_id {
                     (state.title.clone(), state.artist.clone())
                 } else {
                     meta_cache.get(id).cloned().unwrap_or_default()
                 };
-                SessionInfo { id: id.clone(), app: friendly_app(id), title, artist, playing: is_playing(s), selected: *id == state.session_id }
+                SessionInfo { id: id.clone(), app: friendly_app(id), title, artist, playing: *playing, selected: *id == state.session_id }
             }).filter(|s| !s.title.is_empty()).collect();
             state.sessions = session_list;
-            // Events wake us for changes; idle poll is just a 3s fallback.
-            poll_ms = if state.playing { 500 } else { 3000 };
+            // Events wake us for changes (play/pause/track/seek); the poll
+            // is only a fallback and the frontend extrapolates position,
+            // so playing needs 1s, not 500ms of full session enumeration.
+            poll_ms = if state.playing { 1000 } else { 3000 };
 
             if state.has && state.cover_key != cover_key {
                 cover_key = state.cover_key.clone();

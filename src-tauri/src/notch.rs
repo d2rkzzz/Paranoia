@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
-    sync::Mutex,
+    sync::{Condvar, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -519,6 +519,7 @@ fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: boo
         let _ = win.set_ignore_cursor_events(true);
     }
     let _ = app.emit_to("notch", "notch-expanded", value);
+    notify_glass();
     if !value {
         shrink_later(app);
     }
@@ -920,6 +921,7 @@ pub fn start_poller(app: AppHandle) {
                 }
                 Act::None => {}
             }
+            notify_glass();
         }
     });
 }
@@ -947,6 +949,7 @@ pub fn notch_set_rects(app: AppHandle, window: tauri::WebviewWindow, state: Stat
             place(&win, &monitor, open, scale);
         }
     }
+    notify_glass();
 }
 
 #[tauri::command]
@@ -1122,6 +1125,7 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
         }
     }
     let _ = app.emit("notch-hidden", hidden);
+    notify_glass();
     hidden
 }
 
@@ -1144,13 +1148,27 @@ pub fn notch_set_hold(window: tauri::WebviewWindow, state: State<'_, NotchState>
 
 struct GlassCtl {
     enabled: bool,
+    /// Bumped on every shape-affecting change so the glass thread can
+    /// sleep until woken instead of polling 20x/s forever.
+    gen: u64,
     /// Island corner radius in visual logical px (frontend sends it with
     /// the style: pill 20, open panel 26, mini circle 18, pre-scaled).
     radius: f64,
     running: bool,
 }
 
-static GLASS: Mutex<GlassCtl> = Mutex::new(GlassCtl { enabled: false, radius: 20.0, running: false });
+static GLASS: Mutex<GlassCtl> = Mutex::new(GlassCtl { enabled: false, gen: 0, radius: 20.0, running: false });
+static GLASS_WAKE: Condvar = Condvar::new();
+
+/// Wake the glass thread after expand/collapse/peek/rect/glass changes.
+/// Cheap when glass is off (no thread waiting); the thread also re-checks
+/// on a 1s fallback, so a missed notify can only delay a shape by that.
+fn notify_glass() {
+    if let Ok(mut g) = GLASS.lock() {
+        g.gen = g.gen.wrapping_add(1);
+    }
+    GLASS_WAKE.notify_all();
+}
 
 #[tauri::command]
 pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bool, radius: f64) {
@@ -1192,6 +1210,7 @@ pub fn notch_set_glass(app: AppHandle, window: tauri::WebviewWindow, enabled: bo
             rf_glass::lift_leftover_exclusion(h.0 as isize);
         }
     }
+    notify_glass();
 }
 
 /// How HyperGlass keeps the notch out of its own capture, for the Settings
@@ -1234,9 +1253,9 @@ fn glass_thread(app: AppHandle) {
     let mut anim_start: Option<Instant> = None;
     let mut opacity = 1.0f32;
     loop {
-        let (enabled, radius) = match GLASS.lock() {
-            Ok(g) => (g.enabled, g.radius),
-            Err(_) => (false, 20.0),
+        let (enabled, radius, gen) = match GLASS.lock() {
+            Ok(g) => (g.enabled, g.radius, g.gen),
+            Err(_) => (false, 20.0, 0),
         };
         if !enabled {
             break;
@@ -1319,7 +1338,19 @@ fn glass_thread(app: AppHandle) {
             opacity = want_opacity;
             rf_glass::set_effects(hwnd, rf_glass::GlassEffects { opacity, ..Default::default() });
         }
-        thread::sleep(Duration::from_millis(if animating { 16 } else { 50 }));
+        if animating {
+            thread::sleep(Duration::from_millis(16));
+        } else {
+            // Idle: sleep until a shape-affecting change wakes us (was a
+            // 50ms poll = 20 wakes/s forever, each a window lookup + DPI
+            // read, even collapsed/minimized). 1s fallback bounds any
+            // missed notify (e.g. a DPI change with no rect resend).
+            if let Ok(g) = GLASS.lock() {
+                if g.gen == gen && g.enabled {
+                    let _ = GLASS_WAKE.wait_timeout(g, Duration::from_secs(1));
+                }
+            }
+        }
     }
     if let Ok(mut g) = GLASS.lock() {
         g.running = false;

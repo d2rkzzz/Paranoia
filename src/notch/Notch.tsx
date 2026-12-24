@@ -398,6 +398,11 @@ export function Notch() {
   // write forced a gradient repaint. Latest position wins.
   const spotRaf = useRef(0);
   const spotPending = useRef<{ island: HTMLElement; target: HTMLElement; x: number; y: number } | null>(null);
+  // Rect cache: getBoundingClientRect after last frame's style writes
+  // forced a layout per pointer frame. Island/card rects only move on
+  // morph/scroll, so 120ms-old rects are exact enough for a glow.
+  const spotRects = useRef<{ at: number; island: DOMRect | null; card: HTMLElement | null; cardRect: DOMRect | null }>({ at: 0, island: null, card: null, cardRect: null });
+  const spotLast = useRef<{ x: number; y: number } | null>(null);
   const onSpotMove = (e: React.PointerEvent<HTMLDivElement>) => {
     spotPending.current = { island: e.currentTarget, target: e.target as HTMLElement, x: e.clientX, y: e.clientY };
     if (spotRaf.current) return;
@@ -405,16 +410,27 @@ export function Notch() {
       spotRaf.current = 0;
       const p = spotPending.current;
       if (!p) return;
+      // Sub-2px moves repaint two large gradients for no visible change.
+      const last = spotLast.current;
+      if (last && Math.abs(p.x - last.x) < 2 && Math.abs(p.y - last.y) < 2) return;
+      spotLast.current = { x: p.x, y: p.y };
+      const card = p.target.closest?.(".card, .widget, .todo-card, .shelf-tile") as HTMLElement | null;
+      const cache = spotRects.current;
+      const fresh = performance.now() - cache.at < 120 && cache.island && cache.card === card;
+      if (!fresh) {
+        cache.at = performance.now();
+        cache.island = p.island.getBoundingClientRect();
+        cache.card = card;
+        cache.cardRect = card ? card.getBoundingClientRect() : null;
+      }
       // Rect is scaled by --notch-scale, vars are local px, divide it out.
-      const set = (el: HTMLElement) => {
-        const r = el.getBoundingClientRect();
+      const set = (el: HTMLElement, r: DOMRect) => {
         const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
         el.style.setProperty("--spot-x", `${(p.x - r.left) / k}px`);
         el.style.setProperty("--spot-y", `${(p.y - r.top) / k}px`);
       };
-      set(p.island);
-      const card = p.target.closest?.(".card, .widget, .todo-card, .shelf-tile") as HTMLElement | null;
-      if (card) set(card);
+      if (cache.island) set(p.island, cache.island);
+      if (card && cache.cardRect) set(card, cache.cardRect);
     });
   };
 
@@ -485,7 +501,10 @@ export function Notch() {
     if (k in s.overlays && !s.overlays[k]) return;
     showOv(o, o.kind === "bluetooth" ? 4200 : 1700);
   });
-  useEvent<{ battery: number; name: string } | null>("bluetooth-state", (v) => setBt(s.overlays.bluetooth ? v : null));
+  useEvent<{ battery: number; name: string } | null>("bluetooth-state", (v) => {
+    const next = s.overlays.bluetooth ? v : null;
+    setBt((prev) => (prev?.battery === next?.battery && prev?.name === next?.name ? prev : next));
+  });
   useEvent<boolean>("notch-expanded", (v) => setOpen(v));
   useEvent("ocr-collapse", () => { setOpen(false); void invoke("notch_collapse").catch(() => {}); });
   const [peek, setPeek] = useState(false);

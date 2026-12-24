@@ -99,7 +99,7 @@ impl IMMNotificationClient_Impl for DeviceEvents_Impl {
     fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &windows::Win32::Foundation::PROPERTYKEY) -> windows::core::Result<()> { Ok(()) }
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, PartialEq)]
 struct BtState {
     battery: u8,
     name: String,
@@ -785,6 +785,7 @@ pub fn start(app: AppHandle) {
         // different keys, and a flapping connection must not spam peeks.
         let mut last_shown: HashMap<String, Instant> = HashMap::new();
         let mut was_on = false;
+        let mut last_bt_state: Option<Option<BtState>> = None;
         loop {
             // Wake on watcher events; 1s slices so STOP is prompt, full
             // enumeration at most every 10s without an event.
@@ -812,7 +813,10 @@ pub fn start(app: AppHandle) {
             }
             if !gate_on(&bt_app, GATE_BLUETOOTH) {
                 was_on = false;
-                let _ = bt_app.emit_to("notch", "bluetooth-state", Option::<BtState>::None);
+                if last_bt_state != Some(None) {
+                    last_bt_state = Some(None);
+                    let _ = bt_app.emit_to("notch", "bluetooth-state", Option::<BtState>::None);
+                }
                 continue;
             }
             if !was_on {
@@ -832,7 +836,12 @@ pub fn start(app: AppHandle) {
                 .filter(|(_, _, _, battery, connected)| *connected == Some(true) && battery.is_some())
                 .min_by_key(|(_, _, _, battery, _)| battery.unwrap_or(100))
                 .map(|(_, name, _, battery, _)| BtState { battery: battery.unwrap_or(0), name: name.clone() });
-            let _ = bt_app.emit_to("notch", "bluetooth-state", bt_state);
+            // Equality gate: enumeration runs on watcher events / 10s
+            // fallback, but an unchanged ring must not re-render the notch.
+            if last_bt_state.as_ref() != Some(&bt_state) {
+                last_bt_state = Some(bt_state.clone());
+                let _ = bt_app.emit_to("notch", "bluetooth-state", bt_state);
+            }
             let present: std::collections::HashSet<String> =
                 devices.iter().map(|(k, _, _, _, _)| k.clone()).collect();
             if baseline_polls < 3 {
