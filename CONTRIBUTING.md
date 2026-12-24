@@ -37,6 +37,10 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 
 If your change touches Rust, Tauri configuration or the installer, also run `npm run app:build` and make sure the build finishes.
 
+## Release notes
+
+Anything in a release that was not verified on a real Windows screen gets an `Untested here:` line in the notes, so users know what to watch for.
+
 ## Before you open the pull request
 
 Run `npm run check` and the Rust tests (`cargo test --manifest-path src-tauri/Cargo.toml --locked`), then test the change in the running app on a real Windows machine. The notch position, the tray, media controls and window behaviour cannot be verified from CI alone, and a green build has hidden broken screens here before. In the pull request description, say what you tested and on which Windows version.

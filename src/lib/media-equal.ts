@@ -17,6 +17,9 @@ export type MediaLike = {
   position: number;
   duration: number;
   coverKey: string;
+  playbackRate: number;
+  canSeek: boolean;
+  titleFallback: boolean;
   sampledAt: number;
 };
 
@@ -24,13 +27,15 @@ export function mediaEqual(a: MediaLike, b: MediaLike): boolean {
   if (
     a.has !== b.has || a.sessionId !== b.sessionId || a.title !== b.title ||
     a.artist !== b.artist || a.album !== b.album || a.app !== b.app ||
-    a.playing !== b.playing || a.duration !== b.duration || a.coverKey !== b.coverKey
+    a.playing !== b.playing || a.duration !== b.duration || a.coverKey !== b.coverKey ||
+    a.playbackRate !== b.playbackRate || a.canSeek !== b.canSeek || a.titleFallback !== b.titleFallback
   ) return false;
   if (a.sessions.length !== b.sessions.length) return false;
   for (let i = 0; i < a.sessions.length; i++) {
     const x = a.sessions[i], y = b.sessions[i];
     if (x.id !== y.id || x.title !== y.title || x.artist !== y.artist || x.playing !== y.playing || x.selected !== y.selected) return false;
   }
-  const expected = a.position + (a.playing ? Math.max(0, b.sampledAt - a.sampledAt) / 1000 : 0);
+  const rate = a.playbackRate > 0 && Number.isFinite(a.playbackRate) ? a.playbackRate : 1;
+  const expected = a.position + (a.playing ? (Math.max(0, b.sampledAt - a.sampledAt) / 1000) * rate : 0);
   return Math.abs(b.position - expected) <= 1.5;
 }

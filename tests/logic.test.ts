@@ -234,11 +234,14 @@ eq("windows tz + until day", win.map((e) => e.start.toISOString()), ["2026-12-07
 
 // A4 media equality gate: duplicates dropped, real changes pass.
 {
-  const base: MediaLike = { has: true, sessionId: "spotify", sessions: [], title: "T", artist: "A", album: "", app: "Spotify", playing: true, position: 10, duration: 200, coverKey: "k", sampledAt: 1000 };
+  const base: MediaLike = { has: true, sessionId: "spotify", sessions: [], title: "T", artist: "A", album: "", app: "Spotify", playing: true, position: 10, duration: 200, coverKey: "k", playbackRate: 1, canSeek: true, titleFallback: false, sampledAt: 1000 };
   eq("mediaEqual duplicate", mediaEqual(base, { ...base, position: 10.5, sampledAt: 1500 }), true);
   eq("mediaEqual seek passes", mediaEqual(base, { ...base, position: 60, sampledAt: 1500 }), false);
   eq("mediaEqual pause passes", mediaEqual(base, { ...base, playing: false }), false);
   eq("mediaEqual title passes", mediaEqual(base, { ...base, title: "U" }), false);
+  eq("mediaEqual rate passes", mediaEqual(base, { ...base, playbackRate: 2 }), false);
+  eq("mediaEqual canSeek passes", mediaEqual(base, { ...base, canSeek: false }), false);
+  eq("mediaEqual 2x drift duplicate", mediaEqual({ ...base, playbackRate: 2 }, { ...base, playbackRate: 2, position: 11, sampledAt: 1500 }), true);
   eq("mediaEqual paused same", mediaEqual({ ...base, playing: false }, { ...base, playing: false, sampledAt: 9999 }), true);
 }
 

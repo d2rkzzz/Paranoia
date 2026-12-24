@@ -69,10 +69,13 @@ export type Media = {
   position: number;
   duration: number;
   coverKey: string;
+  playbackRate: number;
+  canSeek: boolean;
+  titleFallback: boolean;
   sampledAt: number;
 };
 
-const EMPTY: Media = { has: false, sessionId: "", sessions: [], title: "", artist: "", album: "", app: "", playing: false, position: 0, duration: 0, coverKey: "", sampledAt: 0 };
+const EMPTY: Media = { has: false, sessionId: "", sessions: [], title: "", artist: "", album: "", app: "", playing: false, position: 0, duration: 0, coverKey: "", playbackRate: 1, canSeek: true, titleFallback: false, sampledAt: 0 };
 
 /** Cover art arrives full-size (up to 8MB data URL) but is shown at 92px
  *  (ambient blur aside). Keeping the original string + decoded bitmap per
@@ -130,7 +133,8 @@ export function useMedia(tickActive = true) {
     return () => clearInterval(t);
   }, [media.playing, tickActive]);
   void tick;
-  const elapsed = media.playing ? (Date.now() - media.sampledAt) / 1000 : 0;
+  const rate = media.playbackRate > 0 && Number.isFinite(media.playbackRate) ? media.playbackRate : 1;
+  const elapsed = media.playing ? ((Date.now() - media.sampledAt) / 1000) * rate : 0;
   const position = media.duration > 0 ? Math.min(media.duration, media.position + elapsed) : media.position + elapsed;
   return { media, cover, position };
 }

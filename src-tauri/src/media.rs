@@ -44,6 +44,10 @@ pub struct MediaState {
     pub playing: bool,
     pub position: f64,
     pub duration: f64,
+    pub playback_rate: f64,
+    pub can_seek: bool,
+    /// Title is a "Playing in {app}" fallback, not a real track title.
+    pub title_fallback: bool,
     pub cover_key: String,
     pub sampled_at: u64,
 }
@@ -121,6 +125,31 @@ fn friendly_app(aumid: &str) -> String {
     }
 }
 
+/// Playback rate from GSMTC, normalized: invalid (0/negative/NaN/inf)
+/// falls back to 1.0, absurd values clamp to 0.25..=4.0.
+pub fn normalize_rate(rate: Option<f64>) -> f64 {
+    match rate {
+        Some(r) if r.is_finite() && r > 0.0 => r.clamp(0.25, 4.0),
+        _ => 1.0,
+    }
+}
+
+/// Whether a session is shown, and its display title. A playing session
+/// with no title still shows as "Playing in {app}" (flagged so lyrics
+/// lookup skips it); paused + title-less, or no app id, is a ghost.
+pub fn session_title(title: &str, app: &str, app_id: &str, playing: bool) -> Option<(String, bool)> {
+    if !title.is_empty() {
+        Some((title.to_string(), false))
+    } else if playing && !app_id.is_empty() && !app.is_empty() {
+        Some((format!("Playing in {app}"), true))
+    } else {
+        None
+    }
+}
+
+/// Backend seek guard: never seek a session that says position is off.
+pub fn seek_allowed(can_seek: bool) -> bool { can_seek }
+
 fn read_state(s: &Session) -> windows::core::Result<MediaState> {
     let props = s.TryGetMediaPropertiesAsync()?.join()?;
     let info = s.GetPlaybackInfo()?;
@@ -130,12 +159,14 @@ fn read_state(s: &Session) -> windows::core::Result<MediaState> {
     let end = tl.EndTime()?.Duration as f64 / 1e7;
     let mut pos = tl.Position()?.Duration as f64 / 1e7 - start;
     let duration = (end - start).max(0.0);
+    let playback_rate = normalize_rate(info.PlaybackRate().ok().and_then(|r| r.Value().ok()));
+    let can_seek = info.Controls().and_then(|c| c.IsPlaybackPositionEnabled()).unwrap_or(true);
     if playing {
         let last = tl.LastUpdatedTime()?.UniversalTime;
         if last > 0 {
             let drift = (now_ticks() - last) as f64 / 1e7;
             if drift > 0.0 && drift < 6.0 * 3600.0 {
-                pos += drift;
+                pos += drift * playback_rate;
             }
         }
     }
@@ -146,10 +177,12 @@ fn read_state(s: &Session) -> windows::core::Result<MediaState> {
     let artist = props.Artist()?.to_string();
     let album = props.AlbumTitle()?.to_string();
     let artist = if artist.is_empty() { props.AlbumArtist().map(|a| a.to_string()).unwrap_or_default() } else { artist };
-    let app = friendly_app(&s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default());
+    let session_id = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
+    let app = friendly_app(&session_id);
+    let (title, title_fallback) = session_title(&title, &app, &session_id, playing).unwrap_or_default();
     Ok(MediaState {
         has: !title.is_empty(),
-        session_id: s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default(),
+        session_id,
         sessions: Vec::new(),
         cover_key: format!("{title}\u{1}{artist}\u{1}{album}"),
         title,
@@ -159,6 +192,9 @@ fn read_state(s: &Session) -> windows::core::Result<MediaState> {
         playing,
         position: pos.max(0.0),
         duration,
+        playback_rate,
+        can_seek,
+        title_fallback,
         sampled_at: now_ms(),
     })
 }
@@ -358,9 +394,12 @@ pub fn start(app: AppHandle) {
                         Cmd::Next => { acted = true; s.TrySkipNextAsync().and_then(|o| o.join()) }
                         Cmd::Prev => { acted = true; s.TrySkipPreviousAsync().and_then(|o| o.join()) }
                         Cmd::Seek(sec) => {
+                            let can = s.GetPlaybackInfo().and_then(|i| i.Controls()).and_then(|c| c.IsPlaybackPositionEnabled()).unwrap_or(true);
+                            if !seek_allowed(can) { Ok(true) } else {
                             acted = true;
                             let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
                             s.TryChangePlaybackPositionAsync(start + (sec * 1e7) as i64).and_then(|o| o.join())
+                            }
                         }
                         Cmd::Select(_) | Cmd::SetFollow(_) | Cmd::SetSpotifyOnly(_) | Cmd::Wake | Cmd::Quit => Ok(true),
                     };
@@ -393,7 +432,7 @@ pub fn start(app: AppHandle) {
                     meta_cache.get(id).cloned().unwrap_or_default()
                 };
                 SessionInfo { id: id.clone(), app: friendly_app(id), title, artist, playing: *playing, selected: *id == state.session_id }
-            }).filter(|s| !s.title.is_empty()).collect();
+            }).filter(|s| !s.title.is_empty() || s.playing).collect();
             state.sessions = session_list;
             // Events wake us for changes (play/pause/track/seek); the poll
             // is only a fallback and the frontend extrapolates position,
@@ -454,7 +493,7 @@ pub fn start(app: AppHandle) {
                 a.sampled_at = 0;
                 b.sampled_at = 0;
                 let expected = last_emitted.position
-                    + if last_emitted.playing { (state.sampled_at.saturating_sub(last_emitted.sampled_at)) as f64 / 1000.0 } else { 0.0 };
+                    + if last_emitted.playing { (state.sampled_at.saturating_sub(last_emitted.sampled_at)) as f64 / 1000.0 * normalize_rate(Some(last_emitted.playback_rate)) } else { 0.0 };
                 a != b || (state.position - expected).abs() > 1.5
             };
             if let Ok(mut l) = app.state::<MediaCtl>().last.lock() {
@@ -528,5 +567,35 @@ pub fn stop(app: &AppHandle) {
         if let Some(tx) = t.as_ref() {
             let _ = tx.try_send(Cmd::Quit);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rate_normalization() {
+        assert_eq!(normalize_rate(Some(1.0)), 1.0);
+        assert_eq!(normalize_rate(Some(1.25)), 1.25);
+        assert_eq!(normalize_rate(Some(1.5)), 1.5);
+        assert_eq!(normalize_rate(Some(2.0)), 2.0);
+        assert_eq!(normalize_rate(Some(0.0)), 1.0);
+        assert_eq!(normalize_rate(Some(-1.0)), 1.0);
+        assert_eq!(normalize_rate(Some(f64::NAN)), 1.0);
+        assert_eq!(normalize_rate(Some(f64::INFINITY)), 1.0);
+        assert_eq!(normalize_rate(Some(99.0)), 4.0);
+        assert_eq!(normalize_rate(None), 1.0);
+    }
+    #[test]
+    fn title_fallback_rules() {
+        assert_eq!(session_title("", "Chrome", "chrome.exe", true), Some(("Playing in Chrome".into(), true)));
+        assert_eq!(session_title("", "Chrome", "chrome.exe", false), None);
+        assert_eq!(session_title("", "", "", true), None);
+        assert_eq!(session_title("Song", "Chrome", "chrome.exe", true), Some(("Song".into(), false)));
+    }
+    #[test]
+    fn seek_guard() {
+        assert!(!seek_allowed(false));
+        assert!(seek_allowed(true));
     }
 }

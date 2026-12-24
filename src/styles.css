@@ -447,6 +447,8 @@ button:active { transform: scale(0.96); }
 .lyrics-btn.on { color: var(--accent-text, var(--accent)); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 80%, transparent)); }
 .track { height: 6px; transition: height 0.18s var(--ease); }
 .track:hover { height: 9px; }
+.track.no-seek { cursor: default; }
+.track.no-seek:hover { height: 6px; }
 .track > div { transition: width 0.35s linear; }
 .track > div::after { content: ""; position: absolute; right: -5px; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; transform: translateY(-50%) scale(0); transition: transform 0.18s var(--ease-spring); box-shadow: 0 2px 8px rgba(0,0,0,0.5); }
 .track:hover > div::after { transform: translateY(-50%) scale(1); }

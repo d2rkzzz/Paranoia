@@ -1,0 +1,45 @@
+# Privacy
+
+Paranoia has no telemetry, no account, and no analytics. This page lists
+what it stores, what it reads from Windows, and what it sends over the
+network, based on the code in this repository.
+
+## Stored locally
+
+Everything below stays on your PC, under
+`%APPDATA%\com.paranoia.desktop\`:
+
+| Data | Where |
+| --- | --- |
+| Settings, to-dos, notes, calendar cache, shelf list | local key-value store |
+| Clipboard history (text, images, copied file lists; pinned items kept) | local store + clipboard image folder |
+| API keys you paste in Settings (e.g. Gemini) | local store, never logged |
+| Crash log (`crash.log`, rotating, 1 MB cap) | app-data folder; never contains clipboard text, keys, or note/task text |
+
+## Read from Windows
+
+- Now Playing (title, artist, cover, position) from Windows media controls.
+- Volume, brightness, Bluetooth, battery and similar system status.
+- Notifications mirror, only after you enable it in Settings.
+- Clipboard contents, except formats other apps mark private
+  (password-manager exclusions are honoured and never read).
+- Files you drag onto the Shelf, and screen pixels for OCR / Glass
+  capture, only while those features are in use.
+
+## Sent over the network
+
+Only when the matching feature is used, and only to that service.
+All requests go through `src/lib/net.ts` and the allow-list in
+`src-tauri/capabilities/`:
+
+| Service | Why | What is sent |
+| --- | --- | --- |
+| lrclib.net | synced lyrics | track title, artist, album, duration |
+| api.github.com | update check / release info | version check only |
+| Open-Meteo | weather | the location you set |
+| Aladhan | prayer times | the location you set |
+| open.er-api.com | currency rates | currency codes |
+| Google / iCloud CalDAV | calendar sync, if you connect it | your calendar credentials go to that provider only |
+| Google Gemini | Ask AI, if you add your own key | the text you type in Ask |
+
+Nothing else leaves the device. There is no Paranoia server.

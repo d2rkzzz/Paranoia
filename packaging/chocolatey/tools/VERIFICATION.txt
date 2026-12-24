@@ -1,5 +1,5 @@
 VERIFICATION
 The installer is downloaded from the official GitHub release:
-https://github.com/d2rkzzz/Paranoia/releases/download/v0.3.5/Paranoia_0.3.5_x64-setup.exe
-SHA256: 0E0ADD2DB6191132B804A9F3622CF708845581D2723188F641A74B255E3BC06F
+https://github.com/d2rkzzz/Paranoia/releases/download/v0.4.0/Paranoia_0.4.0_x64-setup.exe
+SHA256: 716C6E06DBED66320B523D4DB14984396A2509D2B3ACB0D5BCEE5D2E2B060503
 Source code and license: https://github.com/d2rkzzz/Paranoia (MIT)

@@ -229,6 +229,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
   const [seekPct, setSeekPct] = useState<number | null>(null);
   const seekTimer = useRef(0);
   const seekTo = (sec: number) => {
+    if (!media.canSeek) return;
     if (media.duration > 0) {
       setSeekPct(Math.min(100, Math.max(0, (sec / media.duration) * 100)));
       window.clearTimeout(seekTimer.current);
@@ -358,14 +359,15 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
               <div className="progress tnum">
                 <span>{fmtDur(scrubPct != null ? (scrubPct / 100) * media.duration : position)}</span>
                 <div
-                  className={`track${seekPct != null ? " seeking" : ""}${scrubPct != null ? " scrubbing" : ""}`}
+                  className={`track${seekPct != null ? " seeking" : ""}${scrubPct != null ? " scrubbing" : ""}${media.canSeek ? "" : " no-seek"}`}
                   role="slider"
                   aria-label="Seek"
                   aria-valuemin={0}
                   aria-valuemax={Math.round(media.duration)}
                   aria-valuenow={Math.round((targetPct / 100) * media.duration)}
                   aria-valuetext={`${fmtDur((targetPct / 100) * media.duration)} of ${fmtDur(media.duration)}`}
-                  tabIndex={0}
+                  tabIndex={media.canSeek ? 0 : -1}
+                  aria-disabled={!media.canSeek}
                   onKeyDown={(e) => {
                     // Seek keys belong to the slider, not panel tab cycling.
                     if (["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) e.stopPropagation();
@@ -376,7 +378,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                     else if (e.key === "End") { e.preventDefault(); seekTo(media.duration); }
                   }}
                   onPointerDown={(e) => {
-                    if (e.button !== 0) return; // right-click must not seek
+                    if (!media.canSeek || e.button !== 0) return; // right-click / live stream must not seek
                     scrubRef.current = { x: e.clientX, moved: false };
                     e.currentTarget.setPointerCapture(e.pointerId);
                   }}

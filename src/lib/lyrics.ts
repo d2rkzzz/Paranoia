@@ -131,7 +131,7 @@ import type { Media } from "./hooks";
 export function useLyrics(media: Media, position: number, enabled: boolean) {
   const [ly, setLy] = useState<Lyrics | undefined>(undefined);
   useEffect(() => {
-    if (!enabled || !media.has) { setLy(undefined); return; }
+    if (!enabled || !media.has || media.titleFallback) { setLy(undefined); return; }
     let alive = true;
     setLy(undefined);
     const started = Date.now();
