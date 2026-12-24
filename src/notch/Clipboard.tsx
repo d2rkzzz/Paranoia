@@ -61,6 +61,19 @@ export function Clipboard() {
     window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopied(null), 1200);
   };
+  // Main click pastes into the app recorded at hotkey-open; the copy
+  // icon in the row actions stays plain copy-only.
+  const paste = async (id: number) => {
+    try {
+      const r = await invoke<string>("clip_paste", { id });
+      setCopied(id);
+      setErr(r.startsWith("copied:") ? r.slice(7) : "");
+    } catch {
+      setErr("Copy failed. The item may have been deleted.");
+    }
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(null), 1200);
+  };
   const act = (cmd: string, args?: Record<string, unknown>) =>
     void invoke(cmd, args).catch(() => setErr("That did not work. Try again."));
   // Pulse to confirm: the pin icon pops once the pin state lands.
@@ -100,9 +113,9 @@ export function Clipboard() {
           <div key={it.id} className={`item clip-item${copied === it.id ? " copied" : ""}${it.pinned ? " pinned" : ""}`}>
             <button
               className="clip-main"
-              onClick={() => copy(it.id)}
-              title="Click to copy"
-              aria-label={it.kind === "image" ? `Copy image ${it.width} by ${it.height}` : it.kind === "files" ? `Copy files: ${it.text.slice(0, 80)}` : `Copy: ${it.text.slice(0, 80)}`}
+              onClick={() => paste(it.id)}
+              title="Click to paste"
+              aria-label={it.kind === "image" ? `Paste image ${it.width} by ${it.height}` : it.kind === "files" ? `Paste files: ${it.text.slice(0, 80)}` : `Paste: ${it.text.slice(0, 80)}`}
             >
               {it.kind === "image" ? (
                 <>
@@ -121,6 +134,9 @@ export function Clipboard() {
               {it.pinned && <span className="clip-pin"><Icon name="pin" size={12} className="grad-icon" /></span>}
             </button>
             <div className="acts">
+              <button className="icon-btn" onClick={() => copy(it.id)} title="Copy only" aria-label="Copy only">
+                <Icon name="copy" size={13} />
+              </button>
               <button className={`icon-btn ${it.pinned ? "on" : ""}${pinPulse === it.id ? " pin-pulse" : ""}`} onClick={() => togglePin(it)} title={it.pinned ? "Unpin" : "Pin"} aria-label={it.pinned ? "Unpin" : "Pin"} aria-pressed={it.pinned}>
                 <Icon name="pin" size={13} />
               </button>

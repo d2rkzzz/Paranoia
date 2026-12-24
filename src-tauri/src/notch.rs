@@ -22,9 +22,10 @@ use windows::Win32::{
     System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
     UI::WindowsAndMessaging::{
         GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, IsIconic, IsZoomed, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        GWL_EXSTYLE, GWL_STYLE, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WS_CAPTION,
-        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        GetWindowThreadProcessId, IsIconic, IsWindow, IsZoomed, SetForegroundWindow,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, SWP_NOACTIVATE,
+        SWP_NOZORDER, SW_SHOWNOACTIVATE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW,
     },
 };
 
@@ -90,6 +91,13 @@ pub struct Inner {
     panel: Rect,
     expanded: bool,
     pinned: bool,
+    /// A text field has DOM focus: window may activate for keyboard/IME.
+    /// Off (the default) the window is WS_EX_NOACTIVATE, so pill/panel
+    /// clicks never steal foreground from a game or editor.
+    text_entry: bool,
+    /// Foreground window recorded when the clipboard panel was opened by
+    /// hotkey: the paste-to-target destination (0 = none recorded).
+    paste_target: isize,
     forced: bool,
     /// A file drag from Explorer/the desktop is over the notch. While set,
     /// nothing may collapse, peek, fullscreen-hide, resize or toggle
@@ -215,6 +223,58 @@ pub fn make_tool_window(win: &WebviewWindow) {
             let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
             let ex = (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+        }
+    }
+}
+
+/// Toggle WS_EX_NOACTIVATE: on = clicks dispatch to the WebView but the
+/// window never becomes foreground (Windows answers WM_MOUSEACTIVATE
+/// with MA_NOACTIVATE for such windows, no subclass needed); off =
+/// normal activation so text fields get keyboard + IME. Shortcut: if
+/// WebView2 ever drops the first click under NOACTIVATE on Dark's
+/// screen, gate this behind a setting instead of removing text entry.
+pub fn set_no_activate(win: &WebviewWindow, on: bool) {
+    if let Some(h) = hwnd_of(win) {
+        unsafe {
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let ex = if on {
+                ex | WS_EX_NOACTIVATE.0 as isize
+            } else {
+                ex & !(WS_EX_NOACTIVATE.0 as isize)
+            };
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+        }
+    }
+}
+
+/// Paste destination recorded at clipboard-hotkey time (0 = none).
+pub fn paste_target(app: &AppHandle) -> isize {
+    app.try_state::<NotchState>()
+        .and_then(|st| st.0.lock().ok().map(|s| s.paste_target))
+        .unwrap_or(0)
+}
+
+/// Collapse the panel and hand foreground back to the recorded paste
+/// target, but only when the notch itself is foreground (text entry):
+/// while browsing under NOACTIVATE the target never lost focus, and if
+/// the user switched apps on purpose we must not steal it back.
+pub fn collapse_and_restore(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("notch") else { return };
+    let target = {
+        let state = app.state::<NotchState>();
+        let Ok(mut st) = state.0.lock() else { return };
+        set_expanded(app, &win, &mut st, false);
+        st.paste_target
+    };
+    if target != 0 {
+        if let Some(h) = hwnd_of(&win) {
+            let fg = unsafe { GetForegroundWindow() };
+            let tgt = HWND(target as *mut core::ffi::c_void);
+            if fg == h && unsafe { IsWindow(Some(tgt)) }.as_bool() {
+                unsafe {
+                    let _ = SetForegroundWindow(tgt);
+                }
+            }
         }
     }
 }
@@ -443,6 +503,8 @@ fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: boo
     if !value {
         st.forced = false;
         st.pinned = false;
+        st.text_entry = false;
+        set_no_activate(win, true);
     }
     if value {
         set_height(win, true, st.scale());
@@ -695,6 +757,7 @@ pub fn start_poller(app: AppHandle) {
                         st.expanded = false;
                         st.forced = false;
                         st.pinned = false;
+                        st.text_entry = false;
                         st.hidden_for_fullscreen = true;
                         act = Act::Hide;
                     } else if !fs && st.hidden_for_fullscreen {
@@ -756,6 +819,7 @@ pub fn start_poller(app: AppHandle) {
                                 outside_since = None;
                                 st.expanded = false;
                                 st.pinned = false;
+                                st.text_entry = false;
                                 act = Act::Collapse;
                             }
                         }
@@ -840,10 +904,12 @@ pub fn start_poller(app: AppHandle) {
                     // for a poll and desynced ignore_applied.
                     let _ = app.emit_to("notch", "notch-expanded", open);
                     if !open {
+                        set_no_activate(&win, true);
                         shrink_later(&app);
                     }
                 }
                 Act::Hide => {
+                    set_no_activate(&win, true);
                     let _ = app.emit_to("notch", "notch-expanded", false);
                     hide(&win);
                     shrink_later(&app);
@@ -884,10 +950,20 @@ pub fn notch_set_rects(app: AppHandle, window: tauri::WebviewWindow, state: Stat
 }
 
 #[tauri::command]
-pub fn notch_set_pinned(window: tauri::WebviewWindow, state: State<'_, NotchState>, pinned: bool) {
+pub fn notch_set_pinned(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>, pinned: bool) {
     if window.label() != "notch" { return; }
+    // Pinned means a text field has focus (the only caller): allow
+    // activation + take foreground so keyboard/IME reach the field.
+    // Unpin (blur to a non-field, collapse) returns to NOACTIVATE.
     if let Ok(mut st) = state.0.lock() {
         st.pinned = pinned;
+        st.text_entry = pinned;
+    }
+    if let Some(win) = app.get_webview_window("notch") {
+        set_no_activate(&win, !pinned);
+        if pinned {
+            let _ = win.set_focus();
+        }
     }
 }
 
@@ -970,6 +1046,20 @@ pub fn notch_expand(app: AppHandle, window: tauri::WebviewWindow, state: State<'
 pub fn open_panel(app: &AppHandle, tab: &str) {
     let Some(win) = app.get_webview_window("notch") else { return };
     let state = app.state::<NotchState>();
+    if tab == "clipboard" {
+        // Record the paste destination BEFORE showing, and stay
+        // NOACTIVATE: browsing/clicking items must not steal foreground
+        // from the app the user is about to paste into.
+        let fg = unsafe { GetForegroundWindow() };
+        if let Ok(mut st) = state.0.lock() {
+            if let Some(h) = hwnd_of(&win) {
+                if fg != h && !fg.0.is_null() {
+                    st.paste_target = fg.0 as isize;
+                }
+            }
+        }
+        set_no_activate(&win, true);
+    }
     if let Ok(mut st) = state.0.lock() {
         if st.hidden_for_fullscreen || st.user_hidden {
             st.hidden_for_fullscreen = false;
@@ -985,7 +1075,12 @@ pub fn open_panel(app: &AppHandle, tab: &str) {
         st.forced = true;
     }
     let _ = app.emit_to("notch", "notch-open", tab.to_string());
-    let _ = win.set_focus();
+    if tab != "clipboard" {
+        // Explicit hotkey/tray open of a working section may activate
+        // (search/typing there); collapse returns to NOACTIVATE.
+        set_no_activate(&win, false);
+        let _ = win.set_focus();
+    }
 }
 
 #[tauri::command]
@@ -1007,6 +1102,7 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
             st.expanded = false;
             st.forced = false;
             st.pinned = false;
+            st.text_entry = false;
             st.dragging = false;
             st.peeking = false;
         }

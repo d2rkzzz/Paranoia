@@ -15,7 +15,25 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
-use windows::Win32::System::{DataExchange::GetClipboardSequenceNumber, SystemInformation::GetTickCount64};
+use windows::Win32::{
+    Foundation::{CloseHandle, HANDLE, HWND},
+    Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY},
+    System::{
+        DataExchange::GetClipboardSequenceNumber,
+        SystemInformation::GetTickCount64,
+        Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
+    },
+    UI::{
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+            KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+        },
+        WindowsAndMessaging::{
+            GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IsWindow,
+            IsWindowVisible, SetForegroundWindow,
+        },
+    },
+};
 
 const MAX_TEXT: usize = 20_000;
 /// History cap, applied to pinned and unpinned separately (oldest first
@@ -735,16 +753,18 @@ fn clip_list_blocking(items: Vec<ClipItem>, query: String, limit: usize, filter:
     (out, total)
 }
 
-#[tauri::command]
-pub fn clip_copy(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
-    if window.label() != "notch" {
-        return Err("not allowed".into());
-    }
-    let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id).cloned()).ok_or("not found")?;
-    suppress_next(&app);
+/// Put one history entry back on the clipboard, suppressed against
+/// self-re-capture. Image paths stay canonical-inside-dir checked (C7);
+/// file entries drop UNC paths (never probe/paste a network share the
+/// user did not name). Never logs contents or paths.
+fn copy_item(app: &AppHandle, dir: &std::path::Path, item: &ClipItem) -> Result<(), String> {
+    suppress_next(app);
     let result = (|| -> Result<(), String> {
         if item.kind == "files" {
-            let files = sanitize_files(item.files.clone());
+            let files: Vec<String> = sanitize_files(item.files.clone())
+                .into_iter()
+                .filter(|f| !f.starts_with("\\\\") && !f.starts_with("//"))
+                .collect();
             if files.is_empty() {
                 return Err("no files in this entry".into());
             }
@@ -752,9 +772,9 @@ pub fn clip_copy(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, 
         }
         let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
         if item.kind == "text" {
-            cb.set_text(item.text).map_err(|e| e.to_string())?;
+            cb.set_text(item.text.clone()).map_err(|e| e.to_string())?;
         } else {
-            if !image_inside(&store.dir, &item.image) { return Err("image outside clipboard folder".into()); }
+            if !image_inside(dir, &item.image) { return Err("image outside clipboard folder".into()); }
             let dec = png::Decoder::new(std::io::BufReader::new(fs::File::open(&item.image).map_err(|e| e.to_string())?));
             let mut reader = dec.read_info().map_err(|e| e.to_string())?;
             let mut buf = vec![0; reader.output_buffer_size()];
@@ -771,14 +791,193 @@ pub fn clip_copy(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, 
     })();
     match result {
         Ok(()) => {
-            mark_own(&app);
+            mark_own(app);
             Ok(())
         }
         Err(e) => {
-            clear_suppress(&app);
+            clear_suppress(app);
             Err(e)
         }
     }
+}
+
+#[tauri::command]
+pub fn clip_copy(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
+    let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id).cloned()).ok_or("not found")?;
+    copy_item(&app, &store.dir.clone(), &item)
+}
+
+// ---------------------------------------------------------- paste-to-target
+
+/// Ordered paste guards, pure and unit-tested: the first failing check
+/// decides the copy-only fallback reason.
+#[derive(Clone, Copy)]
+struct PasteInput {
+    target: isize,
+    own: isize,
+    alive: bool,
+    visible: bool,
+    shell: bool,
+    elevated: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum PasteDecision {
+    Paste,
+    CopyOnly(&'static str),
+}
+
+fn classify_paste(i: &PasteInput) -> PasteDecision {
+    if i.target == 0 {
+        return PasteDecision::CopyOnly("Copied. Open Clipboard with its hotkey to paste straight into an app.");
+    }
+    if i.target == i.own {
+        return PasteDecision::CopyOnly("Copied.");
+    }
+    if !i.alive || !i.visible {
+        return PasteDecision::CopyOnly("Copied. The app you were in is gone.");
+    }
+    if i.shell {
+        return PasteDecision::CopyOnly("Copied.");
+    }
+    if i.elevated {
+        return PasteDecision::CopyOnly("Copied. Windows blocks pasting into an admin window.");
+    }
+    PasteDecision::Paste
+}
+
+fn token_elevated(proc: HANDLE) -> bool {
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(proc, TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let mut elev = TOKEN_ELEVATION::default();
+        let mut ret = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut elev as *mut _ as *mut core::ffi::c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut ret,
+        )
+        .is_ok();
+        let _ = CloseHandle(token);
+        ok && elev.TokenIsElevated != 0
+    }
+}
+
+/// True when the target process is elevated and we are not: UIPI would
+/// silently drop the synthetic Ctrl+V, so fall back to copy-only.
+fn target_elevated(hwnd: HWND) -> bool {
+    if token_elevated(unsafe { GetCurrentProcess() }) {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if pid == 0 {
+        return false;
+    }
+    match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+        Ok(proc) => {
+            let e = token_elevated(proc);
+            unsafe {
+                let _ = CloseHandle(proc);
+            }
+            e
+        }
+        Err(_) => false,
+    }
+}
+
+fn modifiers_down() -> bool {
+    [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+        .iter()
+        .any(|vk| unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 })
+}
+
+fn send_ctrl_v() {
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)];
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+fn paste_blocking(app: AppHandle, dir: PathBuf, item: ClipItem, target: isize, own: isize) -> Result<String, String> {
+    let hwnd = HWND(target as *mut core::ffi::c_void);
+    let (alive, visible, shell, elevated) = if target == 0 {
+        (false, false, false, false)
+    } else {
+        let alive = unsafe { IsWindow(Some(hwnd)) }.as_bool();
+        let visible = alive && unsafe { IsWindowVisible(hwnd) }.as_bool();
+        let mut buf = [0u16; 64];
+        let n = if alive { unsafe { GetClassNameW(hwnd, &mut buf) } } else { 0 };
+        let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        let shell = matches!(
+            class.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+                | "Xaml_WindowedPopupClass" | "Shell_LightDismissOverlay"
+        );
+        (alive, visible, shell, alive && target_elevated(hwnd))
+    };
+    let decision = classify_paste(&PasteInput { target, own, alive, visible, shell, elevated });
+    // Copy first either way: paste and the copy-only fallback share it.
+    copy_item(&app, &dir, &item)?;
+    if let PasteDecision::CopyOnly(msg) = decision {
+        return Ok(format!("copied:{msg}"));
+    }
+    crate::notch::collapse_and_restore(&app);
+    // Held hotkey modifiers would turn Ctrl+V into Ctrl+Shift+V etc.
+    let start = std::time::Instant::now();
+    while modifiers_down() && start.elapsed() < Duration::from_millis(800) {
+        thread::sleep(Duration::from_millis(15));
+    }
+    if modifiers_down() {
+        return Ok("copied:Copied. Press Ctrl+V to paste.".into());
+    }
+    if unsafe { GetForegroundWindow() } != hwnd {
+        unsafe {
+            let _ = SetForegroundWindow(hwnd);
+        }
+        thread::sleep(Duration::from_millis(60));
+    }
+    if unsafe { GetForegroundWindow() } != hwnd {
+        return Ok("copied:Copied. Press Ctrl+V to paste.".into());
+    }
+    send_ctrl_v();
+    Ok("pasted".into())
+}
+
+/// Click an entry: copy it and paste into the app recorded when the
+/// clipboard hotkey opened the panel. Any guard failure degrades to
+/// plain copy with a short status the UI shows.
+#[tauri::command]
+pub async fn clip_paste(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64) -> Result<String, String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
+    let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id).cloned()).ok_or("not found")?;
+    let dir = store.dir.clone();
+    let target = crate::notch::paste_target(&app);
+    let own = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || paste_blocking(app, dir, item, target, own))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -917,6 +1116,17 @@ mod tests {
         assert_eq!(rd(0), 1);
         assert_eq!(&cida[rd(4)..rd(4) + 4], &parent);
         assert_eq!(&cida[rd(8)..rd(8) + 2], &child);
+    }
+    #[test]
+    fn paste_guards_in_order() {
+        let ok = PasteInput { target: 10, own: 20, alive: true, visible: true, shell: false, elevated: false };
+        assert_eq!(classify_paste(&ok), PasteDecision::Paste);
+        assert!(matches!(classify_paste(&PasteInput { target: 0, ..ok }), PasteDecision::CopyOnly(_)));
+        assert!(matches!(classify_paste(&PasteInput { target: 20, ..ok }), PasteDecision::CopyOnly(_)));
+        assert!(matches!(classify_paste(&PasteInput { alive: false, ..ok }), PasteDecision::CopyOnly(_)));
+        assert!(matches!(classify_paste(&PasteInput { visible: false, ..ok }), PasteDecision::CopyOnly(_)));
+        assert!(matches!(classify_paste(&PasteInput { shell: true, ..ok }), PasteDecision::CopyOnly(_)));
+        assert!(matches!(classify_paste(&PasteInput { elevated: true, ..ok }), PasteDecision::CopyOnly(_)));
     }
     #[test]
     fn trim_drops_expired_unpinned_keeps_pinned() {

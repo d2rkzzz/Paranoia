@@ -660,6 +660,8 @@ pub fn run() {
                 .inner_size(notch::NOTCH_W, notch::NOTCH_H)
                 .build()?;
             notch::make_tool_window(&notch);
+            // Browsing clicks never steal foreground; text entry lifts it.
+            notch::set_no_activate(&notch, true);
             let _ = notch.set_ignore_cursor_events(true);
             {
                 let state = app.state::<notch::NotchState>();
@@ -879,6 +881,7 @@ pub fn run() {
             sysmon::mic_set_mute,
             clip::clip_list,
             clip::clip_copy,
+            clip::clip_paste,
             clip::clip_delete,
             clip::clip_pin,
             clip::clip_clear,

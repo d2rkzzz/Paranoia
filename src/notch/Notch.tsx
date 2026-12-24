@@ -644,12 +644,25 @@ export function Notch() {
       // Moving between fields keeps the pin; only leaving fields unpins.
       if (isField(e.target) && !isField(e.relatedTarget)) invoke("notch_set_pinned", { pinned: false });
     };
+    // Under NOACTIVATE a field click may not focus the window, so
+    // activate on pointerdown (before focus) and focus the field once
+    // Rust lifts NOACTIVATE + takes foreground.
+    const pdown = (e: PointerEvent) => {
+      const el = e.target instanceof HTMLElement ? e.target.closest("input, textarea, select, [contenteditable]") : null;
+      if (el instanceof HTMLElement && document.activeElement !== el) {
+        void invoke("notch_set_pinned", { pinned: true })
+          .then(() => el.focus())
+          .catch(() => {});
+      }
+    };
+    document.addEventListener("pointerdown", pdown, true);
     document.addEventListener("focusin", fin);
     document.addEventListener("focusout", fout);
     const un = getCurrentWindow().onFocusChanged(({ payload }) => {
       if (!payload) invoke("notch_collapse");
     });
     return () => {
+      document.removeEventListener("pointerdown", pdown, true);
       document.removeEventListener("focusin", fin);
       document.removeEventListener("focusout", fout);
       void invoke("notch_set_pinned", { pinned: false }).catch(() => {});
