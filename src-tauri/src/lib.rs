@@ -711,12 +711,12 @@ pub fn run() {
             }
             {
                 let state = app.state::<notch::NotchState>();
-                let (picked, scale) = state
+                let (picked, scale, pill_bottom) = state
                     .0
                     .lock()
-                    .map(|st| (st.monitor().to_string(), st.scale()))
-                    .unwrap_or_else(|_| (String::new(), 1.0));
-                notch::place(&notch, &picked, false, scale);
+                    .map(|st| (st.monitor().to_string(), st.scale(), st.pill_bottom()))
+                    .unwrap_or_else(|_| (String::new(), 1.0, 0.0));
+                notch::place(&notch, &picked, false, scale, pill_bottom);
             }
             notch::show_no_activate(&notch);
             // Re-center when the display layout or scaling changes.
@@ -725,12 +725,12 @@ pub fn run() {
             notch.on_window_event(move |e| match e {
                 tauri::WindowEvent::ScaleFactorChanged { .. } => {
                     let state = h2.state::<notch::NotchState>();
-                    let (picked, open, scale) = state
+                    let (picked, open, scale, pill_bottom) = state
                         .0
                         .lock()
-                        .map(|st| (st.monitor().to_string(), st.expanded(), st.scale()))
-                        .unwrap_or_else(|_| (String::new(), false, 1.0));
-                    notch::place(&n2, &picked, open, scale);
+                        .map(|st| (st.monitor().to_string(), st.expanded(), st.scale(), st.pill_bottom()))
+                        .unwrap_or_else(|_| (String::new(), false, 1.0, 0.0));
+                    notch::place(&n2, &picked, open, scale, pill_bottom);
                 }
                 // Shelf drops saved in Rust; the JS onDragDropEvent handler
                 // is the fallback and dedupe makes double delivery harmless.
@@ -850,12 +850,12 @@ pub fn run() {
                         Layout | Wake | ShellRestart => {
                             let state = h.state::<notch::NotchState>();
                             let info = state.0.lock().ok().and_then(|st| {
-                                (!st.dragging()).then(|| (st.monitor().to_string(), st.expanded(), st.scale()))
+                                (!st.dragging()).then(|| (st.monitor().to_string(), st.expanded(), st.scale(), st.pill_bottom()))
                             });
-                            if let (Some((picked, open, scale)), Some(win)) =
+                            if let (Some((picked, open, scale, pill_bottom)), Some(win)) =
                                 (info, h.get_webview_window("notch"))
                             {
-                                notch::place(&win, &picked, open, scale);
+                                notch::place(&win, &picked, open, scale, pill_bottom);
                                 if matches!(ev, Wake) && !notch::is_hidden(&h) {
                                     // Fresh glass frame after sleep.
                                     notch::show_no_activate(&win);

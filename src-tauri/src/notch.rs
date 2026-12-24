@@ -60,12 +60,21 @@ pub const NOTCH_H_OPEN: f64 = 500.0; // 440 panel * 1.05 + 8 top + shadow margin
 /// scaled (1020 at 150%) plus the same margins as at 105%; collapsed
 /// height fits the tallest pill (Bluetooth 56 + top offset).
 /// Frontend winW() in Notch.tsx mirrors this width.
-pub fn dims(open: bool, scale: f64) -> (f64, f64) {
+///
+/// `pill_bottom` is the collapsed island's bottom edge (top offset +
+/// height, already scaled, from the rects the frontend sends). The
+/// file card island is 112 tall (96 minimal) -- taller than the base
+/// collapsed window, which clipped its bottom ~36px including the
+/// action row. So collapsed height is max(base, pill_bottom + 16
+/// shadow margin): the window grows for the card and shrinks back
+/// when the pill is short again. Open height never depends on it.
+pub fn dims(open: bool, scale: f64, pill_bottom: f64) -> (f64, f64) {
     let scale = scale.clamp(0.8, 1.5);
+    let pill_bottom = if pill_bottom.is_finite() { pill_bottom.clamp(0.0, 400.0) } else { 0.0 };
     if scale <= 1.05 {
-        (NOTCH_W, if open { NOTCH_H_OPEN } else { NOTCH_H })
+        (NOTCH_W, if open { NOTCH_H_OPEN } else { NOTCH_H.max(pill_bottom + 16.0) })
     } else {
-        (680.0 * scale + 46.0, if open { 440.0 * scale + 38.0 } else { 64.0 * scale + 20.0 })
+        (680.0 * scale + 46.0, if open { 440.0 * scale + 38.0 } else { (64.0 * scale + 20.0).max(pill_bottom + 16.0) })
     }
 }
 
@@ -179,6 +188,10 @@ impl Inner {
     }
     pub fn scale(&self) -> f64 {
         if self.scale > 0.0 { self.scale } else { 1.0 }
+    }
+    /// Collapsed island bottom edge, for sizing the window (see dims).
+    pub fn pill_bottom(&self) -> f64 {
+        self.pill.y + self.pill.h
     }
 }
 
@@ -383,7 +396,7 @@ pub fn clamp_inside(mx: i32, my: i32, mw: i32, mh: i32, x: i32, y: i32, w: i32, 
 /// monitor. No-op when the window is already exactly there, so the
 /// frontend can re-assert the pick on a timer (unplug/replug self-heals)
 /// without fighting the open/close resize.
-pub fn place(win: &WebviewWindow, chosen: &str, open: bool, scale: f64) {
+pub fn place(win: &WebviewWindow, chosen: &str, open: bool, scale: f64, pill_bottom: f64) {
     let picked = if chosen.is_empty() {
         None
     } else {
@@ -396,7 +409,7 @@ pub fn place(win: &WebviewWindow, chosen: &str, open: bool, scale: f64) {
         .or_else(|| win.current_monitor().ok().flatten());
     if let Some(m) = mon {
         let s = m.scale_factor();
-        let (logical_w, logical_h) = dims(open, scale);
+        let (logical_w, logical_h) = dims(open, scale, pill_bottom);
         let (x, y, w, h) = clamp_top_center(
             m.position().x,
             m.position().y,
@@ -456,22 +469,22 @@ pub fn notch_list_monitors(app: AppHandle, window: tauri::WebviewWindow) -> Vec<
 pub fn notch_set_monitor(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>, id: String) {
     if window.label() != "notch" { return; }
     let Some(win) = app.get_webview_window("notch") else { return };
-    let (open, scale) = {
+    let (open, scale, pill_bottom) = {
         let Ok(mut st) = state.0.lock() else { return };
         st.set_monitor(id.clone());
         if st.dragging {
             return;
         }
-        (st.expanded, st.scale())
+        (st.expanded, st.scale(), st.pill_bottom())
     };
-    place(&win, &id, open, scale);
+    place(&win, &id, open, scale, pill_bottom);
 }
 
 /// Resize the window surface to the mode: grow before the panel animates
 /// in, shrink only after the close animation has finished.
-pub fn set_height(win: &WebviewWindow, open: bool, scale: f64) {
+pub fn set_height(win: &WebviewWindow, open: bool, scale: f64, pill_bottom: f64) {
     let s = win.scale_factor().unwrap_or(1.0);
-    let (w, h) = dims(open, scale);
+    let (w, h) = dims(open, scale, pill_bottom);
     // Width is constant, so x does not move; still one atomic bounds
     // change (set_bounds), no in-between frame.
     let new_w = (w * s).round() as u32;
@@ -491,10 +504,13 @@ fn shrink_later(app: &AppHandle) {
         let state = app.state::<NotchState>();
         // !dragging too: a shrink scheduled just before a drag started must
         // not resize the window under the in-flight OLE drag.
-        let shrink = state.0.lock().ok().and_then(|st| (!st.expanded && !st.dragging).then(|| st.scale()));
-        if let Some(scale) = shrink {
+        // Pill bottom read at fire time: a file card showing by now
+        // keeps the window tall enough for it; one that just left has
+        // finished its exit morph (550ms > the island transition).
+        let shrink = state.0.lock().ok().and_then(|st| (!st.expanded && !st.dragging).then(|| (st.scale(), st.pill_bottom())));
+        if let Some((scale, pill_bottom)) = shrink {
             if let Some(win) = app.get_webview_window("notch") {
-                set_height(&win, false, scale);
+                set_height(&win, false, scale, pill_bottom);
             }
         }
     });
@@ -517,7 +533,7 @@ fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: boo
         set_no_activate(win, true);
     }
     if value {
-        set_height(win, true, st.scale());
+        set_height(win, true, st.scale(), st.pill_bottom());
         let _ = win.set_ignore_cursor_events(false);
     } else if !st.hold_pill && !st.dragging && !left_button_down() {
         // Collapsing must not make the pill click-through while it is
@@ -754,7 +770,7 @@ pub fn start_poller(app: AppHandle) {
             // the poller stays correct if the widths ever diverge again.
             let pill_shift = {
                 let scale = app.state::<NotchState>().0.lock().map(|st| st.scale()).unwrap_or(1.0);
-                (dims(true, scale).0 - dims(false, scale).0) / 2.0
+                (dims(true, scale, 0.0).0 - dims(false, scale, 0.0).0) / 2.0
             };
             let (act, next_sleep, want_ignore, pointer_entered) = {
                 let state = app.state::<NotchState>();
@@ -909,8 +925,8 @@ pub fn start_poller(app: AppHandle) {
                 Act::Expand | Act::Collapse => {
                     let open = matches!(act, Act::Expand);
                     if open {
-                        let scale = app.state::<NotchState>().0.lock().map(|st| st.scale()).unwrap_or(1.0);
-                        set_height(&win, true, scale);
+                        let (scale, pill_bottom) = app.state::<NotchState>().0.lock().map(|st| (st.scale(), st.pill_bottom())).unwrap_or((1.0, 0.0));
+                        set_height(&win, true, scale, pill_bottom);
                     }
                     // Click-through was already applied above from
                     // want_ignore, which knows about the pill hold and
@@ -945,22 +961,54 @@ pub fn notch_set_rects(app: AppHandle, window: tauri::WebviewWindow, state: Stat
     // Panel rect width is 680 * notch scale, so the scale rides along
     // without a second command. On change, resize/recenter the window
     // (never mid-drag: resizing under an OLE drag cancels the drop).
-    let resize = {
+    // The pill bottom rides the same path: a file card island (112
+    // tall) needs a taller collapsed window than the base 84, so when
+    // the needed collapsed height changes while collapsed, resize
+    // once -- grow at once on card show, shrink via shrink_later on
+    // hide so the island exit morph is never clipped mid-flight.
+    enum RectsAction {
+        Place(String, bool, f64, f64),
+        Resize(f64, f64),
+    }
+    let action = {
         let Ok(mut st) = state.0.lock() else { return };
+        let old_bottom = st.pill_bottom();
         st.pill = pill;
         st.panel = panel;
         let scale = scale.unwrap_or(panel.w / 680.0).clamp(0.8, 1.5);
         if (scale - st.scale()).abs() > 0.001 && !st.dragging {
             st.set_scale(scale);
-            Some((st.monitor.clone(), st.expanded, scale))
+            Some(RectsAction::Place(st.monitor.clone(), st.expanded, scale, st.pill_bottom()))
+        } else if !st.expanded && !st.dragging
+            && dims(false, st.scale(), st.pill_bottom()).1 != dims(false, st.scale(), old_bottom).1
+        {
+            Some(RectsAction::Resize(st.scale(), st.pill_bottom()))
         } else {
             None
         }
     };
-    if let Some((monitor, open, scale)) = resize {
-        if let Some(win) = app.get_webview_window("notch") {
-            place(&win, &monitor, open, scale);
+    match action {
+        Some(RectsAction::Place(monitor, open, scale, pill_bottom)) => {
+            if let Some(win) = app.get_webview_window("notch") {
+                place(&win, &monitor, open, scale, pill_bottom);
+            }
         }
+        Some(RectsAction::Resize(scale, pill_bottom)) => {
+            if let Some(win) = app.get_webview_window("notch") {
+                // Grow only against the window's actual height: a card
+                // appearing while the panel close morph still runs
+                // (window still open-tall) must not shrink it early --
+                // shrink_later then lands on the card height instead.
+                let needed = dims(false, scale, pill_bottom).1;
+                let current = win.outer_size().map(|sz| sz.height as f64 / win.scale_factor().unwrap_or(1.0)).unwrap_or(0.0);
+                if needed > current + 1.0 {
+                    set_height(&win, false, scale, pill_bottom);
+                } else if needed < current - 1.0 {
+                    shrink_later(&app);
+                }
+            }
+        }
+        None => {}
     }
     notify_glass();
 }
@@ -1132,8 +1180,8 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
     } else {
         let fs_hidden = state.0.lock().map(|s| s.hidden_for_fullscreen).unwrap_or(false);
         if !fs_hidden {
-            let scale = state.0.lock().map(|s| s.scale()).unwrap_or(1.0);
-            set_height(&win, false, scale);
+            let (scale, pill_bottom) = state.0.lock().map(|s| (s.scale(), s.pill_bottom())).unwrap_or((1.0, 0.0));
+            set_height(&win, false, scale, pill_bottom);
             show_no_activate(&win);
         }
     }
@@ -1536,6 +1584,28 @@ mod tests {
         assert_eq!(glass_opacity(false, 85.0), 0.85);
         assert_eq!(glass_opacity(true, 85.0), 0.0);
         assert_eq!(glass_opacity(false, f64::NAN), 1.0);
+    }
+
+    #[test]
+    fn collapsed_height_fits_file_card() {
+        // File card island 560x112 at top offset 8: bottom 120, window
+        // grows past the base 84 so the action row is not clipped.
+        assert_eq!(dims(false, 1.0, 120.0), (NOTCH_W, 136.0));
+        // Minimal card 500x96: bottom 104.
+        assert_eq!(dims(false, 1.0, 104.0).1, 120.0);
+        // Classic style, card flush to the top: bottom 112.
+        assert_eq!(dims(false, 1.0, 112.0).1, 128.0);
+        // Bluetooth pill 56 at offset 8 and the plain pill stay base.
+        assert_eq!(dims(false, 1.0, 64.0).1, NOTCH_H);
+        assert_eq!(dims(false, 1.0, 40.0).1, NOTCH_H);
+        assert_eq!(dims(false, 1.0, 0.0).1, NOTCH_H);
+        // Scaled card at 150%: bottom 8 + 112*1.5 = 176.
+        assert_eq!(dims(false, 1.5, 176.0).1, 192.0);
+        // Scaled base still wins for a short pill at 150%.
+        assert_eq!(dims(false, 1.5, 92.0).1, 64.0 * 1.5 + 20.0);
+        // Open height ignores the pill; corrupt bottoms fall to base.
+        assert_eq!(dims(true, 1.0, 120.0).1, NOTCH_H_OPEN);
+        assert_eq!(dims(false, 1.0, f64::NAN).1, NOTCH_H);
     }
 
     #[test]
