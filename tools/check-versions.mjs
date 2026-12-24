@@ -1,0 +1,46 @@
+// Version agreement check. No dependencies, plain Node.
+//   node tools/check-versions.mjs            all five files agree
+//   node tools/check-versions.mjs v0.4.2     all five files match the tag
+//   node tools/check-versions.mjs --core     package/tauri/Cargo only
+// Packaging manifests lag between releases, so main and PR builds use
+// --core. Tag builds check all five and fail before anything is built.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const args = process.argv.slice(2);
+const rootFlag = args.indexOf("--root");
+const root =
+  rootFlag >= 0 ? args[rootFlag + 1] : join(dirname(fileURLToPath(import.meta.url)), "..");
+const rest = args.filter((a, i) => a !== "--root" && i !== rootFlag + 1);
+const coreOnly = rest.includes("--core");
+const tag = rest.find((a) => a !== "--core");
+
+const read = (p) => readFileSync(join(root, p), "utf8");
+const jsonVersion = (p) => JSON.parse(read(p)).version;
+const matchVersion = (p, re) => {
+  const m = read(p).match(re);
+  if (!m) throw new Error(`no version found in ${p}`);
+  return m[1];
+};
+
+const all = [
+  ["package.json", jsonVersion("package.json")],
+  ["src-tauri/tauri.conf.json", jsonVersion("src-tauri/tauri.conf.json")],
+  ["src-tauri/Cargo.toml", matchVersion("src-tauri/Cargo.toml", /^version\s*=\s*"([^"]+)"/m)],
+  ["packaging/chocolatey/paranoia.nuspec", matchVersion("packaging/chocolatey/paranoia.nuspec", /<version>([^<]+)<\/version>/)],
+  ["bucket/paranoia.json", jsonVersion("bucket/paranoia.json")],
+];
+const checked = coreOnly ? all.slice(0, 3) : all;
+const expected = tag ? tag.replace(/^v/, "") : checked[0][1];
+
+for (const [file, version] of checked) console.log(`${file}=${version}`);
+console.log(`expected=${expected}${tag ? ` (tag ${tag})` : ""}`);
+
+const bad = checked.filter(([, version]) => version !== expected);
+if (bad.length) {
+  for (const [file, version] of bad)
+    console.error(`mismatch: ${file} is ${version}, expected ${expected}`);
+  process.exit(1);
+}
+console.log("versions agree");
