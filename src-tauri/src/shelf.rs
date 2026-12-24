@@ -273,19 +273,27 @@ fn thumbnail_data_url(path: &str, md: &std::fs::Metadata) -> Option<String> {
 /// IShellItemImageFactory thumbnail (96px, thumbnail-only so a missing
 /// thumbnail falls back to the icon instead of a generic shell image).
 fn shell_thumbnail(path: &str) -> Option<String> {
+    shell_item_image(path, true)
+}
+
+/// IShellItemImageFactory image: thumbnail-only for media, icon-only
+/// for shortcuts (.url/.lnk) so the shell resolves the same icon
+/// Explorer shows instead of a generic document/FILE tile.
+fn shell_item_image(path: &str, thumbnail_only: bool) -> Option<String> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::DeleteObject;
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY};
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY};
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
         let factory: windows::core::Result<IShellItemImageFactory> =
             SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None);
         let out = factory.ok().and_then(|f| {
-            let hbm = f.GetImage(SIZE { cx: 96, cy: 96 }, SIIGBF_THUMBNAILONLY).ok()?;
-            let url = hbitmap_png(hbm, true);
+            let flags = if thumbnail_only { SIIGBF_THUMBNAILONLY } else { SIIGBF_ICONONLY };
+            let hbm = f.GetImage(SIZE { cx: 96, cy: 96 }, flags).ok()?;
+            let url = hbitmap_png(hbm, thumbnail_only);
             let _ = DeleteObject(hbm.into());
             url
         });
@@ -387,27 +395,84 @@ fn is_unc(path: &str) -> bool {
 /// Steam game shortcuts are .url files: the real icon lives in the
 /// IconFile= line inside, and asking Windows for the .url itself returns
 /// a generic white document. Resolve that line first when it exists.
+fn expand_env(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    let mut rest = v;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('%') {
+            Some(end) if end > 0 => {
+                let name = &after[..end];
+                match std::env::var(name) {
+                    Ok(val) => out.push_str(&val),
+                    Err(_) => {
+                        out.push('%');
+                        out.push_str(name);
+                        out.push('%');
+                    }
+                }
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// IconFile= value from .url text, resolved against the shortcut's
+/// folder when relative; None when missing/UNC/not on disk.
+fn parse_icon_file(text: &str, base_dir: Option<&std::path::Path>) -> Option<String> {
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("IconFile") {
+                let v = expand_env(v.trim().trim_matches('"'));
+                if v.is_empty() || is_unc(&v) {
+                    return None;
+                }
+                let p = std::path::Path::new(&v);
+                let full = if p.is_absolute() {
+                    p.to_path_buf()
+                } else {
+                    base_dir?.join(p)
+                };
+                if full.exists() && !is_unc(&full.to_string_lossy()) {
+                    return Some(full.to_string_lossy().into_owned());
+                }
+                return None;
+            }
+        }
+    }
+    None
+}
+
 fn icon_source_path(path: &str) -> String {
     if !path.to_lowercase().ends_with(".url") {
         return path.to_string();
     }
-    let Ok(text) = std::fs::read_to_string(path) else {
+    // .url files are often ANSI, not UTF-8: lossy read so one accented
+    // byte cannot drop the whole IconFile line.
+    let Ok(bytes) = std::fs::read(path) else {
         return path.to_string();
     };
-    for line in text.lines() {
-        if let Some((k, v)) = line.split_once('=') {
-            if k.trim().eq_ignore_ascii_case("IconFile") {
-                let v = v.trim().trim_matches('"');
-                if !v.is_empty() && !is_unc(v) && std::path::Path::new(v).exists() {
-                    return v.to_string();
-                }
-            }
+    let text = String::from_utf8_lossy(&bytes);
+    parse_icon_file(&text, std::path::Path::new(path).parent())
+        .unwrap_or_else(|| path.to_string())
+}
+fn icon_data_url(path: &str) -> Option<String> {
+    // Shortcuts: let the shell resolve the Explorer icon (.url IconFile
+    // and .lnk target alike); SHGetFileInfo on the shortcut itself can
+    // return a generic document. Fall through on any failure.
+    let lower = path.to_lowercase();
+    if lower.ends_with(".url") || lower.ends_with(".lnk") {
+        if let Some(url) = shell_item_image(path, false) {
+            return Some(url);
         }
     }
-    path.to_string()
-}
-
-fn icon_data_url(path: &str) -> Option<String> {
     let resolved = icon_source_path(path);
     let path = resolved.as_str();
     use windows::core::PCWSTR;
@@ -427,7 +492,7 @@ fn icon_data_url(path: &str) -> Option<String> {
             SHGFI_ICON | SHGFI_LARGEICON,
         );
         if res == 0 || info.hIcon.is_invalid() {
-            return None;
+            return shell_item_image(path, false);
         }
         let hicon = info.hIcon;
         let mut ii = ICONINFO::default();
@@ -445,6 +510,7 @@ fn icon_data_url(path: &str) -> Option<String> {
         let _ = DestroyIcon(hicon);
         out
     }
+    .or_else(|| shell_item_image(path, false))
 }
 
 /// Copy-only drag-out: drag a Shelf tile into Explorer/other apps.
@@ -497,9 +563,11 @@ impl windows::Win32::System::Ole::IDropSource_Impl for DragSource_Impl {
         // Real button state too: a stale MK_LBUTTON flag (capture held
         // by the WebView) must not keep the drag loop alive forever.
         let down = unsafe {
-            windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(
+            (windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(
                 windows::Win32::UI::Input::KeyboardAndMouse::VK_LBUTTON.0 as i32,
-            ) as u16 & 0x8000) != 0
+            ) as u16
+                & 0x8000)
+                != 0
         };
         if !keys.contains(MK_LBUTTON) || !down {
             return windows::core::HRESULT(0x0004_0100u32 as i32); // DRAGDROP_S_DROP
@@ -576,7 +644,7 @@ fn drag_out_blocking(hwnd: isize, paths: &[String]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_fresh, is_unc, path_root, thumb_kind, ThumbKind};
+    use super::{cache_fresh, expand_env, is_unc, parse_icon_file, path_root, thumb_kind, ThumbKind};
     #[test]
     fn unc_paths_detected_local_paths_allowed() {
         assert!(is_unc(r"\\attacker\share\icon.ico"));
@@ -585,6 +653,17 @@ mod tests {
         assert!(!is_unc(r"C:\Games\icon.ico"));
         assert!(!is_unc(r"\\?\C:\Games\icon.ico"));
         assert!(!is_unc("relative/icon.ico"));
+    }
+    #[test]
+    fn icon_file_parsing_env_relative_and_unc() {
+        // SAFETY: single-threaded test env set, unique name.
+        std::env::set_var("PARANOIA_TEST_ICON_DIR", r"C:\Games");
+        assert_eq!(expand_env(r"%PARANOIA_TEST_ICON_DIR%\a.ico"), r"C:\Games\a.ico");
+        assert_eq!(expand_env(r"%NOPE_MISSING_VAR%\a.ico"), r"%NOPE_MISSING_VAR%\a.ico");
+        // UNC IconFile never probed, missing file rejected.
+        assert_eq!(parse_icon_file(r"IconFile=\\attacker\share\a.ico", None), None);
+        assert_eq!(parse_icon_file(r"IconFile=C:\nope\missing.ico", None), None);
+        assert_eq!(parse_icon_file("[InternetShortcut]\nURL=steam://x", None), None);
     }
     #[test]
     fn thumb_routing_only_picture_video_pdf() {
