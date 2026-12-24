@@ -14,6 +14,14 @@ const ownWrites = new Set<string>();
 let writeSeq = 0;
 const subs = new Map<string, Set<(v: unknown) => void>>();
 let listening = false;
+// Runtime power gate (Energy Saver / display off / session lock): a
+// temporary data-reduce-gpu overlay. Never persisted; the stored motion
+// setting below stays exactly as the user chose it.
+let powerGate = false;
+let manualReduceGpu = false;
+const syncReduceGpu = () => {
+  document.documentElement.dataset.reduceGpu = manualReduceGpu || powerGate ? "1" : "0";
+};
 
 const bump = (key: string) => rev.set(key, (rev.get(key) ?? 0) + 1);
 const notify = (key: string, v: unknown) => subs.get(key)?.forEach((f) => f(v));
@@ -32,6 +40,12 @@ function ensureListener() {
     cache.set(key, value);
     notify(key, value);
   });
+  listen<boolean>("power-gate", (e) => {
+    powerGate = e.payload === true;
+    syncReduceGpu();
+  });
+  // Baseline may have fired before this window listened; read it back.
+  invoke<boolean>("power_gate_get").then((g) => { powerGate = g === true; syncReduceGpu(); }).catch(() => {});
 }
 
 export async function kvGet<T>(key: string, fallback: T): Promise<T> {
@@ -614,7 +628,8 @@ export function applyAppearance(s: Settings) {
   root.dataset.spotlight = s.spotlight ? "1" : "0";
   delete root.dataset.colorMode;
   root.dataset.dynamicBg = s.dynamicBg ? "1" : "0";
-  root.dataset.reduceGpu = s.motion === "battery" ? "1" : "0";
+  manualReduceGpu = s.motion === "battery";
+  syncReduceGpu();
   root.dataset.motion = s.motion;
   root.dataset.minimal = s.minimal ? "1" : "0";
   const custom = s.customFonts.find((x) => `custom:${x.id}` === s.font);

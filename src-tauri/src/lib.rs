@@ -822,6 +822,16 @@ pub fn run() {
                     use sysevents::SysEvent::*;
                     match ev {
                         Foreground => notch::request_fs_recheck(),
+                        PowerGate(gated) => {
+                            // Runtime overlay only; stored motion untouched.
+                            let _ = h.emit("power-gate", gated);
+                            if !gated && !notch::is_hidden(&h) {
+                                if let Some(win) = h.get_webview_window("notch") {
+                                    // Fresh glass frame on return.
+                                    notch::show_no_activate(&win);
+                                }
+                            }
+                        }
                         Layout | Wake | ShellRestart => {
                             let state = h.state::<notch::NotchState>();
                             let info = state.0.lock().ok().and_then(|st| {
@@ -857,6 +867,7 @@ pub fn run() {
             kv::kv_get,
             kv::kv_set,
             kv::kv_patch,
+            sysevents::power_gate_get,
             notch::notch_set_rects,
             notch::notch_set_glass,
             notch::notch_glass_capture_mode,

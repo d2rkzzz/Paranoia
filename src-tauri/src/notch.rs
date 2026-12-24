@@ -856,7 +856,9 @@ pub fn start_poller(app: AppHandle) {
                 let want_ignore = !(st.expanded || st.dragging || st.hold_pill || drag_approach || pill_hover)
                     || outside_panel
                     || st.user_hidden || st.hidden_for_fullscreen || st.peeking;
-                let next_sleep = if st.user_hidden || st.hidden_for_fullscreen {
+                let next_sleep = if crate::sysevents::power_gated() {
+                    300
+                } else if st.user_hidden || st.hidden_for_fullscreen {
                     300
                 } else if st.expanded || st.peeking {
                     25
@@ -878,8 +880,9 @@ pub fn start_poller(app: AppHandle) {
                 (act, next_sleep, want_ignore, pointer_entered)
             };
             sleep_ms = next_sleep;
-            if pointer_entered {
+            if pointer_entered && !crate::sysevents::power_gated() {
                 // Full-rate glass + thaw on hover, once per enter.
+                // Skipped while power-gated (Energy Saver/display/lock).
                 rf_glass::pointer_over(hwnd.0 as isize);
             }
             if want_ignore != ignore_applied {
