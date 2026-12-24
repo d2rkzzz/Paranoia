@@ -3436,3 +3436,91 @@ html[data-reduce-gpu="1"] .pill-focus-track i { transition: none; }
 }
 html[data-reduce-gpu="1"] .awake-durs button { transition: none; }
 html[data-reduce-gpu="1"] .awake-durs button:active { transform: none; }
+
+/* ------------------------------------------------- overlay HUD glide
+   Volume/brightness/Caps/Num/Scroll/language/Bluetooth HUDs share one
+   shell that never remounts on a kind change: the old layer crossfades
+   out under the new one, same-kind ticks update in place, and the bar
+   glides on transform scaleX (no width layout per frame). Enter is a
+   240ms spring settle, exit a faster 140ms ease-in, and both ride the
+   same transition so a quick dismiss interrupts the entrance instead
+   of fighting a keyframe. Transform/opacity only, no idle loops, no
+   will-change: nothing here repaints or thaws the glass per tick. */
+.ov:not(.fc) {
+  padding: 0; animation: none;
+  transition: opacity 240ms var(--ease-spring), transform 240ms var(--ease-spring);
+}
+@starting-style {
+  .ov:not(.fc) { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  html[data-minimal="1"] .ov:not(.fc) { transform: translateY(-2px); }
+}
+.ov:not(.fc).is-closing {
+  transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit);
+}
+.ov-layer {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  gap: 10px; padding: 0 14px;
+}
+.ov-layer.ov-bt { gap: 12px; padding: 0 16px; }
+.ov-layer-in { animation: ov-layer-in 180ms var(--ease-out-crisp) backwards; }
+@keyframes ov-layer-in { from { opacity: 0; transform: translateY(3px) scale(0.99); } }
+.ov-layer-out {
+  opacity: 0; pointer-events: none;
+  animation: ov-layer-out 180ms var(--ease-exit) backwards;
+}
+@keyframes ov-layer-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-2px) scale(0.99); }
+}
+/* The outgoing layer is a snapshot: its inner swaps must not replay. */
+.ov-layer-out .ov-ico, .ov-layer-out .ov-swap, .ov-layer-out .chip,
+.ov-layer-out .ov-bt-ring-fill { animation: none; }
+/* Bar: full-width fill, scaleX glide with a soft spring overshoot on
+   big jumps; repeated ticks retarget mid-flight and chase smoothly.
+   The number updates instantly, the bar catches up behind it. */
+.ov-bar > div {
+  width: 100%; transform-origin: left center;
+  transition: transform 220ms var(--ease-spring-soft);
+}
+.ov-val { width: 38px; flex: none; }
+/* Icon/label swaps: only on a semantic change (mute, lock on/off,
+   language), never per value tick. */
+.ov-ico {
+  display: inline-grid; place-items: center; flex: none;
+  animation: ov-ico-in 160ms var(--ease-spring-soft) backwards;
+}
+@keyframes ov-ico-in { from { opacity: 0; transform: scale(0.82); } }
+.ov-swap { animation: ov-swap-in 160ms var(--ease-out-crisp) backwards; }
+@keyframes ov-swap-in { from { opacity: 0; transform: translateY(2px); } }
+/* Bluetooth battery updates glide like the pill ring; the entrance
+   sweep still owns the first fill. */
+.ov-bt-ring-fill { transition: stroke-dashoffset var(--dur-med) var(--ease); }
+/* Focus pill underneath an overlay: fade out under the HUD, crossfade
+   back during its exit. Fill backwards on the entrance so the under
+   opacity is not overridden after it lands. */
+.pill-focus {
+  animation-fill-mode: backwards;
+  transition: opacity 180ms var(--ease-out-crisp);
+}
+.pill-focus.under { opacity: 0; }
+/* Minimalist: same glides, shorter, no overshoot, no travel. */
+html[data-minimal="1"] .ov:not(.fc) {
+  transition-duration: var(--dur-micro2);
+  transition-timing-function: var(--ease-out-crisp);
+}
+html[data-minimal="1"] .ov:not(.fc).is-closing { transition-duration: var(--dur-exit); }
+html[data-minimal="1"] .ov-layer-in { animation-name: ov-fade-in; animation-duration: 140ms; }
+html[data-minimal="1"] .ov-layer-out { animation-name: ov-fade-out; animation-duration: 140ms; }
+@keyframes ov-fade-in { from { opacity: 0; } }
+@keyframes ov-fade-out { from { opacity: 1; } to { opacity: 0; } }
+html[data-minimal="1"] .ov-bar > div { transition: transform 160ms var(--ease-out-crisp); }
+html[data-minimal="1"] .ov-ico, html[data-minimal="1"] .ov-swap { animation-duration: 120ms; }
+/* Reduced motion / Reduce GPU: instant, no crossfade layer in JS. */
+@media (prefers-reduced-motion: reduce) {
+  .ov-layer-in, .ov-layer-out, .ov-ico, .ov-swap { animation: none !important; }
+  .ov-bar > div, .ov-bt-ring-fill, .pill-focus { transition: none !important; }
+}
+html[data-reduce-gpu="1"] .ov-layer-in, html[data-reduce-gpu="1"] .ov-layer-out,
+html[data-reduce-gpu="1"] .ov-ico, html[data-reduce-gpu="1"] .ov-swap { animation: none; }
+html[data-reduce-gpu="1"] .ov-bar > div, html[data-reduce-gpu="1"] .ov-bt-ring-fill,
+html[data-reduce-gpu="1"] .pill-focus { transition: none; }

@@ -73,112 +73,154 @@ function BtRing({ battery, name }: { battery: number; name: string }) {
 function OverlayView({ ov, onDismiss, onHold, closing }: { ov: Ov; onDismiss: () => void; onHold: () => void; closing?: boolean }) {
   const [upd, setUpd] = useState<string | null>(null);
   const [updFailed, setUpdFailed] = useState(false);
-  if (ov.kind === "volume" || ov.kind === "brightness") {
-    const pct = Math.round(ov.value * 100);
-    const icon = ov.kind === "brightness" ? "sun" : ov.on || pct === 0 ? "mute" : "volume";
-    return (
-      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
-        <Icon name={icon} size={16} />
-        <div className="ov-bar">
-          <div style={{ width: `${ov.kind === "volume" && ov.on ? 0 : pct}%` }} />
-        </div>
-        <span className="ov-val tnum">{ov.kind === "volume" && ov.on ? "Muted" : pct}</span>
-      </div>
-    );
+  const motionOK = useMotionOK();
+  // Identity is what the HUD is, not its value: same-kind ticks keep the
+  // layer mounted so the bar glides in place and the entrance never
+  // restarts per tick. A kind change crossfades the old layer out under
+  // the new one inside the same shell, instead of remounting the whole
+  // pill content with a fresh entrance pop.
+  const id = `${ov.kind}:${ov.updateVersion ?? ov.snoozeTodoId ?? ""}`;
+  const [layerId, setLayerId] = useState(id);
+  const [prev, setPrev] = useState<Ov | null>(null);
+  const lastOv = useRef(ov);
+  if (layerId !== id) {
+    setPrev(motionOK ? lastOv.current : null);
+    setLayerId(id);
   }
-  if (ov.kind === "bluetooth") {
-    const [name, kind] = ov.label.split("\u0001");
-    const icon = ["headset", "gamepad", "mouse", "keyboard"].includes(kind) ? kind : "bluetooth";
-    const battery = ov.value >= 0 ? Math.min(100, Math.round(ov.value)) : null;
-    return (
-      <div className={`ov ov-bt${closing ? " is-closing" : ""}`} key={ov.at}>
-        <span className="ov-bt-icon">
-          <Icon name={icon} size={18} />
-        </span>
-        <span className="ov-bt-text">
-          <span className="ov-bt-title ellipsis">{name} Connected</span>
-          <span className="ov-bt-sub">Bluetooth</span>
-        </span>
-        {battery !== null ? (
-          <span
-            className={`ov-bt-ring${battery <= 20 ? " low" : ""}`}
-            style={{ "--bt-off": 100 - battery } as CSSProperties}
-            role="img"
-            aria-label={`Battery ${battery}%`}
-          >
-            <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
-              <circle className="ov-bt-ring-track" cx="18" cy="18" r="15.5" pathLength="100" />
-              <circle className="ov-bt-ring-fill" cx="18" cy="18" r="15.5" pathLength="100" />
-            </svg>
-            <span className="ov-bt-ring-num tnum">
-              {battery}
-              <small>%</small>
-            </span>
+  useEffect(() => { lastOv.current = ov; });
+  useEffect(() => {
+    if (!prev) return;
+    const t = window.setTimeout(() => setPrev(null), 190);
+    return () => window.clearTimeout(t);
+  }, [prev]);
+  // A different update must not inherit the last one's download state
+  // now that the shell survives kind changes.
+  useEffect(() => { setUpd(null); setUpdFailed(false); }, [ov.updateVersion]);
+
+  const content = (o: Ov) => {
+    if (o.kind === "volume" || o.kind === "brightness") {
+      const pct = Math.round(o.value * 100);
+      const muted = o.kind === "volume" && o.on;
+      const icon = o.kind === "brightness" ? "sun" : muted || pct === 0 ? "mute" : "volume";
+      return (
+        <>
+          <span className="ov-ico" key={icon}><Icon name={icon} size={16} /></span>
+          <div className="ov-bar">
+            <div style={{ transform: `scaleX(${(muted ? 0 : pct) / 100})` }} />
+          </div>
+          {/* Keyed by muted only: the number itself updates in place per
+              tick, the swap fade runs just for Muted <-> number. */}
+          <span className="ov-val ov-swap tnum" key={muted ? "muted" : "num"}>{muted ? "Muted" : pct}</span>
+        </>
+      );
+    }
+    if (o.kind === "bluetooth") {
+      const [name, kind] = o.label.split("\u0001");
+      const icon = ["headset", "gamepad", "mouse", "keyboard"].includes(kind) ? kind : "bluetooth";
+      const battery = o.value >= 0 ? Math.min(100, Math.round(o.value)) : null;
+      return (
+        <>
+          <span className="ov-bt-icon ov-ico" key={icon}>
+            <Icon name={icon} size={18} />
           </span>
-        ) : (
-          <Icon name="bluetooth" size={15} className="grad-icon" />
+          <span className="ov-bt-text">
+            <span className="ov-bt-title ov-swap ellipsis" key={name}>{name} Connected</span>
+            <span className="ov-bt-sub">Bluetooth</span>
+          </span>
+          {battery !== null ? (
+            <span
+              className={`ov-bt-ring${battery <= 20 ? " low" : ""}`}
+              style={{ "--bt-off": 100 - battery } as CSSProperties}
+              role="img"
+              aria-label={`Battery ${battery}%`}
+            >
+              <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+                <circle className="ov-bt-ring-track" cx="18" cy="18" r="15.5" pathLength="100" />
+                <circle className="ov-bt-ring-fill" cx="18" cy="18" r="15.5" pathLength="100" />
+              </svg>
+              <span className="ov-bt-ring-num tnum">
+                {battery}
+                <small>%</small>
+              </span>
+            </span>
+          ) : (
+            <Icon name="bluetooth" size={15} className="grad-icon" />
+          )}
+        </>
+      );
+    }
+    if (o.kind === "mic") {
+      return (
+        <>
+          <span className="ov-ico" key={o.on ? "muted" : "on"}><Icon name="mic" size={16} className={o.on ? "" : "grad-icon"} /></span>
+          <span className="ov-text ov-swap" key={o.on ? "muted" : "on"}>Microphone {o.on ? "muted" : "on"}</span>
+        </>
+      );
+    }
+    if (o.kind === "caps" || o.kind === "num" || o.kind === "scroll") {
+      const lock = { caps: ["caps", "Caps Lock"], num: ["keyboard", "Num Lock"], scroll: ["mouse", "Scroll Lock"] }[o.kind];
+      return (
+        <>
+          <span className="ov-ico" key={`${lock[0]}-${o.on}`}><Icon name={lock[0]} size={16} className={o.on ? "grad-icon" : ""} /></span>
+          <span className="ov-text ov-swap" key={o.on ? "on" : "off"}>{lock[1]} {o.on ? "on" : "off"}</span>
+        </>
+      );
+    }
+    if (o.kind === "lang") {
+      const [native, code] = o.label.split("\u0001");
+      return (
+        <>
+          <span className="ov-ico" key="globe"><Icon name="globe" size={16} /></span>
+          <span className="ov-text ov-swap ellipsis" key={code}>{native || code}</span>
+          <span className="chip" key={`chip-${code}`}>{code}</span>
+        </>
+      );
+    }
+    if (o.updateVersion) {
+      return (
+        <>
+          <span className="ov-ico" key="spark"><Icon name="spark" size={16} className="grad-icon" /></span>
+          <span className="ov-text ov-swap ellipsis" key={updFailed ? "failed" : o.label}>{updFailed ? "Update failed" : o.label}</span>
+          <button
+            className="ov-update"
+            disabled={upd !== null && !updFailed}
+            onClick={() => {
+              onHold(); // keep progress/failure on screen past the 30s auto-dismiss
+              setUpdFailed(false);
+              setUpd("Downloading…");
+              installUpdate((pct) => setUpd(pct === null ? "Downloading…" : `Downloading ${pct}%`))
+                .catch(() => { setUpdFailed(true); setUpd("Retry"); });
+            }}
+          >
+            {upd ?? "Download & restart"}
+          </button>
+          <button className="ov-snooze" onClick={() => { void kvSet("updateLaterVersion", o.updateVersion); onDismiss(); }}>Later</button>
+        </>
+      );
+    }
+    return (
+      <>
+        <span className="ov-ico" key={o.icon ?? "bell"}><Icon name={o.icon ?? "bell"} size={16} className="grad-icon" /></span>
+        <span className="ov-text ov-swap ellipsis" key={o.label}>{o.label}</span>
+        {o.snoozeTodoId && (
+          <button className="ov-snooze" onClick={() => { void snoozeTodo(o.snoozeTodoId!); onDismiss(); }}>
+            Snooze 10m
+          </button>
         )}
-      </div>
+      </>
     );
-  }
-  if (ov.kind === "mic") {
-    return (
-      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
-        <Icon name="mic" size={16} className={ov.on ? "" : "grad-icon"} />
-        <span className="ov-text">Microphone {ov.on ? "muted" : "on"}</span>
-      </div>
-    );
-  }
-  if (ov.kind === "caps" || ov.kind === "num" || ov.kind === "scroll") {
-    const lock = { caps: ["caps", "Caps Lock"], num: ["keyboard", "Num Lock"], scroll: ["mouse", "Scroll Lock"] }[ov.kind];
-    return (
-      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
-        <Icon name={lock[0]} size={16} className={ov.on ? "grad-icon" : ""} />
-        <span className="ov-text">{lock[1]} {ov.on ? "on" : "off"}</span>
-      </div>
-    );
-  }
-  if (ov.kind === "lang") {
-    const [native, code] = ov.label.split("\u0001");
-    return (
-      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
-        <Icon name="globe" size={16} />
-        <span className="ov-text ellipsis">{native || code}</span>
-        <span className="chip">{code}</span>
-      </div>
-    );
-  }
-  if (ov.updateVersion) {
-    return (
-      <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
-        <Icon name="spark" size={16} className="grad-icon" />
-        <span className="ov-text ellipsis">{updFailed ? "Update failed" : ov.label}</span>
-        <button
-          className="ov-update"
-          disabled={upd !== null && !updFailed}
-          onClick={() => {
-            onHold(); // keep progress/failure on screen past the 30s auto-dismiss
-            setUpdFailed(false);
-            setUpd("Downloading…");
-            installUpdate((pct) => setUpd(pct === null ? "Downloading…" : `Downloading ${pct}%`))
-              .catch(() => { setUpdFailed(true); setUpd("Retry"); });
-          }}
-        >
-          {upd ?? "Download & restart"}
-        </button>
-        <button className="ov-snooze" onClick={() => { void kvSet("updateLaterVersion", ov.updateVersion); onDismiss(); }}>Later</button>
-      </div>
-    );
-  }
+  };
+
   return (
-    <div className={`ov${closing ? " is-closing" : ""}`} key={ov.at}>
-      <Icon name={ov.icon ?? "bell"} size={16} className="grad-icon" />
-      <span className="ov-text ellipsis">{ov.label}</span>
-      {ov.snoozeTodoId && (
-        <button className="ov-snooze" onClick={() => { void snoozeTodo(ov.snoozeTodoId!); onDismiss(); }}>
-          Snooze 10m
-        </button>
+    <div className={`ov${closing ? " is-closing" : ""}`}>
+      {prev && (
+        <div className={`ov-layer ov-layer-out${prev.kind === "bluetooth" ? " ov-bt" : ""}`} aria-hidden="true" inert>
+          {content(prev)}
+        </div>
       )}
+      <div className={`ov-layer${prev ? " ov-layer-in" : ""}${ov.kind === "bluetooth" ? " ov-bt" : ""}`} key={id}>
+        {content(ov)}
+      </div>
     </div>
   );
 }
@@ -1016,15 +1058,25 @@ export function Notch() {
           <div className="pill-row">
           {shownFc ? (
             <FileCardView card={shownFc} onDismiss={dismissFileCard} onPause={setFcPaused} closing={fcPresence.closing} />
-          ) : pill.display === "focus" ? (
-            <span key={`focus-${focus.mode}-${focusPaused ? "paused" : "running"}`} className={`pill-focus ${focus.mode === "break" ? "break" : ""} ${focusPaused ? "paused" : ""}`}>
-              <Icon name={focusPaused ? "pause" : focus.mode === "break" ? "coffee" : "timer"} size={15} className="grad-icon" />
-              <span className="pill-focus-time tnum">{formatFocusRemaining(focusRemaining(focus, now.getTime()))}</span>
-              {!s.minimal && <span className="pill-focus-label">{focusPaused ? "Paused" : focus.mode === "break" ? "Break" : "Focus"}</span>}
-              <span className="pill-focus-track" aria-hidden="true">
-                <i style={{ transform: `scaleX(${focusProgress(focusRemaining(focus, now.getTime()), focus.total)})` }} />
+          ) : pill.display === "focus" || (focusOn && shownOv) ? (
+            /* Focus stays mounted underneath an overlay HUD (faded out,
+               never unmounted): when the HUD exits, Focus crossfades
+               back in place instead of remounting with a fresh entrance
+               after an empty beat. Same fragment shape with and without
+               the overlay, so the span itself never remounts. */
+            <>
+              <span key={`focus-${focus.mode}-${focusPaused ? "paused" : "running"}`} className={`pill-focus ${focus.mode === "break" ? "break" : ""} ${focusPaused ? "paused" : ""} ${shownOv && !ovPresence.closing ? "under" : ""}`} aria-hidden={!!shownOv && !ovPresence.closing}>
+                <Icon name={focusPaused ? "pause" : focus.mode === "break" ? "coffee" : "timer"} size={15} className="grad-icon" />
+                <span className="pill-focus-time tnum">{formatFocusRemaining(focusRemaining(focus, now.getTime()))}</span>
+                {!s.minimal && <span className="pill-focus-label">{focusPaused ? "Paused" : focus.mode === "break" ? "Break" : "Focus"}</span>}
+                <span className="pill-focus-track" aria-hidden="true">
+                  <i style={{ transform: `scaleX(${focusProgress(focusRemaining(focus, now.getTime()), focus.total)})` }} />
+                </span>
               </span>
-            </span>
+              {shownOv && (
+                <OverlayView ov={shownOv} onDismiss={dismissOv} onHold={holdOv} closing={ovPresence.closing} />
+              )}
+            </>
           ) : mini ? (
             media.has && cover && s.coverStyle !== "off" ? (
               <img className={`mini-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" />
