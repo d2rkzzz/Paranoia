@@ -7,6 +7,7 @@ mod notch;
 mod ocr;
 mod shelf;
 mod sys;
+mod sysevents;
 mod sysmon;
 mod winnotify;
 
@@ -17,6 +18,34 @@ use tauri::{
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+/// Size + position Ask on the cursor's monitor, clamped inside it so a
+/// small/scaled display never pushes the card off-screen. Window only;
+/// the card's internal layout is untouched.
+fn clamp_ask(app: &AppHandle, w: &tauri::WebviewWindow) {
+    if let Ok(pos) = app.cursor_position() {
+        if let Ok(Some(m)) = w.monitor_from_point(pos.x, pos.y) {
+            let scale = m.scale_factor();
+            let max_w = (m.size().width as f64 / scale).floor();
+            let max_h = (m.size().height as f64 / scale).floor();
+            let _ = w.set_size(tauri::LogicalSize::new(760.0_f64.min(max_w), 560.0_f64.min(max_h)));
+            let size = w.outer_size().unwrap_or_default();
+            let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
+            let y = m.position().y + (m.size().height as f64 * 0.22) as i32;
+            let (x, y) = notch::clamp_inside(
+                m.position().x,
+                m.position().y,
+                m.size().width as i32,
+                m.size().height as i32,
+                x,
+                y,
+                size.width as i32,
+                size.height as i32,
+            );
+            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+}
 
 fn toggle_ask(app: &AppHandle, mode: &str) { toggle_ask_prefill(app, mode, None) }
 fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
@@ -49,14 +78,7 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
                 .build();
             if let Ok(w) = built {
                 notch::make_tool_window(&w);
-                if let Ok(pos) = app2.cursor_position() {
-                    if let Ok(Some(m)) = w.monitor_from_point(pos.x, pos.y) {
-                        let size = w.outer_size().unwrap_or_default();
-                        let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
-                        let y = m.position().y + (m.size().height as f64 * 0.22) as i32;
-                        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
-                    }
-                }
+                clamp_ask(&app2, &w);
                 let _ = w.set_focus();
             }
         });
@@ -73,15 +95,7 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
     // older build can never carry over. The frontend ResizeObserver
     // then shrinks height to the card.
     let _ = w.set_size(tauri::LogicalSize::new(760.0, 560.0));
-    // Center on the monitor that has the cursor, a little above the middle.
-    if let Ok(pos) = app.cursor_position() {
-        if let Ok(Some(m)) = w.monitor_from_point(pos.x, pos.y) {
-            let size = w.outer_size().unwrap_or_default();
-            let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
-            let y = m.position().y + (m.size().height as f64 * 0.22) as i32;
-            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
-        }
-    }
+    clamp_ask(app, &w);
     let _ = w.show();
     let _ = w.set_focus();
     let m = if mode == "toggle" { "ask" } else { mode };
@@ -796,6 +810,35 @@ pub fn run() {
             build_tray(&handle)?;
 
             notch::start_poller(handle.clone());
+            // System events: layout/wake re-place the notch, foreground
+            // triggers an instant fullscreen recheck. The frontend
+            // monitor re-send and 1s poll stay as fallbacks until the
+            // event path is screen-proven.
+            {
+                let h = handle.clone();
+                sysevents::start(move |ev| {
+                    use sysevents::SysEvent::*;
+                    match ev {
+                        Foreground => notch::request_fs_recheck(),
+                        Layout | Wake | ShellRestart => {
+                            let state = h.state::<notch::NotchState>();
+                            let info = state.0.lock().ok().and_then(|st| {
+                                (!st.dragging).then(|| (st.monitor().to_string(), st.expanded(), st.scale()))
+                            });
+                            if let (Some((picked, open, scale)), Some(win)) =
+                                (info, h.get_webview_window("notch"))
+                            {
+                                notch::place(&win, &picked, open, scale);
+                                if matches!(ev, Wake) && !notch::is_hidden(&h) {
+                                    // Fresh glass frame after sleep.
+                                    notch::show_no_activate(&win);
+                                }
+                            }
+                            notch::request_fs_recheck();
+                        }
+                    }
+                });
+            }
             media::start(handle.clone());
             sysmon::start(handle.clone());
             clip::start(handle.clone());
@@ -874,6 +917,9 @@ pub fn run() {
                 if code.is_none() {
                     api.prevent_exit();
                 }
+            }
+            if let RunEvent::Exit = event {
+                sysevents::stop();
             }
         });
 }

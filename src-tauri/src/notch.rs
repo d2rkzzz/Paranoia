@@ -12,16 +12,28 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 use windows::Win32::{
-    Foundation::{HWND, POINT, RECT},
+    Foundation::{CloseHandle, HWND, POINT, RECT},
     UI::HiDpi::GetDpiForWindow,
     UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LBUTTON, VK_MENU, VK_SHIFT},
-    Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+    Graphics::Gdi::{
+        EnumDisplayDevicesW, GetMonitorInfoW, MonitorFromWindow, DISPLAY_DEVICEW, MONITORINFO,
+        MONITOR_DEFAULTTONEAREST,
+    },
+    System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
     UI::WindowsAndMessaging::{
         GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, IsZoomed, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
-        SWP_NOACTIVATE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        GetWindowThreadProcessId, IsIconic, IsZoomed, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        GWL_EXSTYLE, GWL_STYLE, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WS_CAPTION,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     },
 };
+
+/// Set by the system-event window on foreground changes so the poller
+/// rechecks fullscreen at once instead of waiting for its 1s fallback.
+static FS_RECHECK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn request_fs_recheck() {
+    FS_RECHECK.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Window width, the SAME open and collapsed. A narrower collapsed
 /// window (560) saved GPU composite area, but shrink_later then moved
@@ -219,14 +231,78 @@ fn hide(win: &WebviewWindow) {
     let _ = win.hide();
 }
 
-/// Stable id for a monitor: its device name (e.g. `\\.\DISPLAY2`) when
-/// Windows reports one, else its position, which at least survives a
-/// restart with the same layout. Stored in settings as the user's pick.
+/// Stable id for a monitor: its device interface path (survives replug
+/// into another port / DISPLAYn renumbering), else the device name
+/// (e.g. `\\.\DISPLAY2`), else its position. Stored in settings.
 fn monitor_id(m: &tauri::Monitor) -> String {
-    match m.name() {
-        Some(n) if !n.is_empty() => n.to_string(),
-        _ => format!("{}x{}", m.position().x, m.position().y),
+    if let Some(n) = m.name().filter(|n| !n.is_empty()) {
+        if let Some(path) = device_interface_path(n) {
+            return path;
+        }
+        return n.to_string();
     }
+    format!("{}x{}", m.position().x, m.position().y)
+}
+
+/// `\\.\DISPLAY2` -> the monitor's device interface path via
+/// EnumDisplayDevices (DeviceID), when Windows reports one.
+fn device_interface_path(display: &str) -> Option<String> {
+    let wide: Vec<u16> = display.encode_utf16().chain([0]).collect();
+    let mut dev = DISPLAY_DEVICEW {
+        cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+        ..Default::default()
+    };
+    let ok = unsafe {
+        EnumDisplayDevicesW(
+            windows::core::PCWSTR(wide.as_ptr()),
+            0,
+            &mut dev,
+            0,
+        )
+    }
+    .as_bool();
+    if !ok {
+        return None;
+    }
+    let id = String::from_utf16_lossy(&dev.DeviceID);
+    let id = id.trim_end_matches('\0').trim().to_string();
+    (!id.is_empty()).then_some(id)
+}
+
+/// Does a saved pick match this monitor? Accepts the current stable id
+/// plus the legacy ids older builds stored (device name, position), so
+/// an existing pick keeps working after the id scheme changed.
+fn monitor_matches(saved: &str, stable: &str, legacy_name: &str, legacy_pos: &str) -> bool {
+    !saved.is_empty() && (saved == stable || saved == legacy_name || saved == legacy_pos)
+}
+
+fn monitor_is_pick(m: &tauri::Monitor, saved: &str) -> bool {
+    monitor_matches(
+        saved,
+        &monitor_id(m),
+        m.name().unwrap_or_default(),
+        &format!("{}x{}", m.position().x, m.position().y),
+    )
+}
+
+/// Clamp a window of (w,h) to the top-center of a monitor rect, never
+/// wider/taller than the monitor and never outside it (negative-origin
+/// secondary monitors included). Pure math, unit-tested below.
+pub fn clamp_top_center(mx: i32, my: i32, mw: i32, mh: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
+    let w = w.clamp(1, mw.max(1));
+    let h = h.clamp(1, mh.max(1));
+    let x = (mx + (mw - w) / 2).clamp(mx, mx + (mw - w).max(0));
+    let y = my.clamp(my, my + (mh - h).max(0));
+    (x, y, w, h)
+}
+
+/// Clamp a desired top-left so a (w,h) window stays inside a monitor
+/// rect. Pure math, unit-tested below.
+pub fn clamp_inside(mx: i32, my: i32, mw: i32, mh: i32, x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
+    (
+        x.clamp(mx, mx + (mw - w).max(0)),
+        y.clamp(my, my + (mh - h).max(0)),
+    )
 }
 
 /// Put the notch window at the top center of the picked monitor. An empty
@@ -240,7 +316,7 @@ pub fn place(win: &WebviewWindow, chosen: &str, open: bool, scale: f64) {
     } else {
         win.available_monitors()
             .ok()
-            .and_then(|ms| ms.into_iter().find(|m| monitor_id(m) == chosen))
+            .and_then(|ms| ms.into_iter().find(|m| monitor_is_pick(m, chosen)))
     };
     let mon = picked
         .or_else(|| win.primary_monitor().ok().flatten())
@@ -248,10 +324,15 @@ pub fn place(win: &WebviewWindow, chosen: &str, open: bool, scale: f64) {
     if let Some(m) = mon {
         let s = m.scale_factor();
         let (logical_w, logical_h) = dims(open, scale);
-        let w = (logical_w * s).round() as u32;
-        let h = (logical_h * s).round() as u32;
-        let x = m.position().x + (m.size().width as i32 - w as i32) / 2;
-        let y = m.position().y;
+        let (x, y, w, h) = clamp_top_center(
+            m.position().x,
+            m.position().y,
+            m.size().width as i32,
+            m.size().height as i32,
+            (logical_w * s).round() as i32,
+            (logical_h * s).round() as i32,
+        );
+        let (w, h) = (w as u32, h as u32);
         let already = win.outer_position().map(|p| p.x == x && p.y == y).unwrap_or(false)
             && win.outer_size().map(|sz| sz.width == w && sz.height == h).unwrap_or(false);
         if !already {
@@ -378,6 +459,95 @@ fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: boo
     }
 }
 
+/// Pure fullscreen decision, unit-tested below. `covers` = window rect
+/// covers its monitor; `same_monitor` = that is the notch's monitor.
+struct FsInput<'a> {
+    class: &'a str,
+    exe: &'a str,
+    own: bool,
+    zoomed: bool,
+    has_caption: bool,
+    covers: bool,
+    same_monitor: bool,
+}
+
+fn classify_fullscreen(i: &FsInput) -> bool {
+    if i.own || !i.covers || !i.same_monitor {
+        return false;
+    }
+    // Shell surfaces and light-dismiss overlays (desktop, taskbar,
+    // Start/search, Win+V clipboard, notification center).
+    if matches!(
+        i.class,
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            | "Xaml_WindowedPopupClass" | "Shell_LightDismissOverlay"
+    ) {
+        return false;
+    }
+    let exe = i.exe.to_ascii_lowercase();
+    // Shell hosts draw CoreWindow overlays; a real UWP app in fullscreen
+    // is also CoreWindow but from its own exe, so the exe decides.
+    if matches!(
+        exe.as_str(),
+        "startmenuexperiencehost.exe" | "searchhost.exe" | "shellexperiencehost.exe"
+            | "textinputhost.exe" | "lockapp.exe"
+    ) {
+        return false;
+    }
+    // Capture overlays cover the screen on purpose; hiding under them
+    // would also hide from the screenshot the user is taking.
+    if matches!(
+        exe.as_str(),
+        "snippingtool.exe" | "screenclippinghost.exe" | "sharex.exe" | "greenshot.exe"
+            | "lightshot.exe" | "picpick.exe" | "flameshot.exe"
+    ) {
+        return false;
+    }
+    // A maximized window WITH a caption is normal work (it can cover the
+    // monitor when the taskbar auto-hides). Maximized/borderless with no
+    // caption covering everything is a borderless game or UWP fullscreen.
+    if i.zoomed && i.has_caption {
+        return false;
+    }
+    true
+}
+
+/// Foreground exe file name, cached by HWND+PID so the 1s poll does not
+/// open the process every tick.
+fn exe_name(hwnd: HWND, pid: u32) -> String {
+    static CACHE: Mutex<Option<(isize, u32, String)>> = Mutex::new(None);
+    if let Ok(cache) = CACHE.lock() {
+        if let Some((h, p, name)) = &*cache {
+            if *h == hwnd.0 as isize && *p == pid {
+                return name.clone();
+            }
+        }
+    }
+    let mut name = String::new();
+    unsafe {
+        if let Ok(proc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut buf = [0u16; 512];
+            let mut len = buf.len() as u32;
+            if QueryFullProcessImageNameW(
+                proc,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok()
+            {
+                let path = String::from_utf16_lossy(&buf[..len as usize]);
+                name = path.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
+            }
+            let _ = CloseHandle(proc);
+        }
+    }
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((hwnd.0 as isize, pid, name.clone()));
+    }
+    name
+}
+
 /// True when the foreground window covers the whole monitor the notch is
 /// on (games, videos, slides). A fullscreen game on another monitor must
 /// not hide the notch.
@@ -389,24 +559,8 @@ fn foreground_is_fullscreen(notch_hwnd: HWND) -> bool {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(fg, Some(&mut pid));
-        if pid == std::process::id() {
-            return false;
-        }
-        let mut buf = [0u16; 64];
-        let n = GetClassNameW(fg, &mut buf);
-        let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
-            return false;
-        }
-        // A maximized window can cover the whole monitor when the taskbar auto-hides;
-        // that is normal work, not a full-screen game or video.
-        if IsZoomed(fg).as_bool() {
-            return false;
-        }
         let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-        if mon != MonitorFromWindow(notch_hwnd, MONITOR_DEFAULTTONEAREST) {
-            return false;
-        }
+        let same_monitor = mon == MonitorFromWindow(notch_hwnd, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !GetMonitorInfoW(mon, &mut mi).as_bool() {
             return false;
@@ -416,7 +570,23 @@ fn foreground_is_fullscreen(notch_hwnd: HWND) -> bool {
             return false;
         }
         let m = mi.rcMonitor;
-        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+        let covers = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+        if !covers {
+            return false;
+        }
+        let mut buf = [0u16; 64];
+        let n = GetClassNameW(fg, &mut buf);
+        let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        let style = GetWindowLongPtrW(fg, GWL_STYLE) as u32;
+        classify_fullscreen(&FsInput {
+            class: &class,
+            exe: &exe_name(fg, pid),
+            own: pid == std::process::id(),
+            zoomed: IsZoomed(fg).as_bool(),
+            has_caption: style & WS_CAPTION.0 != 0,
+            covers,
+            same_monitor,
+        })
     }
 }
 
@@ -456,6 +626,8 @@ pub fn start_poller(app: AppHandle) {
         let mut ignore_applied = true;
         // Pointer inside the pill/panel last poll, for the enter edge.
         let mut pointer_was_in = false;
+        // Stay-up: bounded minimize recovery (Win+D / Show Desktop).
+        let mut restore_attempts: Vec<Instant> = Vec::new();
         loop {
             thread::sleep(Duration::from_millis(sleep_ms));
             // Window geometry and cursor straight from Win32 (no main-thread round trip).
@@ -468,7 +640,8 @@ pub fn start_poller(app: AppHandle) {
             let scale = if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 };
             let lx = (pt.x - r.left) as f64 / scale;
             let ly = (pt.y - r.top) as f64 / scale;
-            let fs_due = last_fs_check.elapsed() > Duration::from_millis(1000);
+            let fs_due = FS_RECHECK.swap(false, std::sync::atomic::Ordering::Relaxed)
+                || last_fs_check.elapsed() > Duration::from_millis(1000);
             let fs = if fs_due {
                 last_fs_check = Instant::now();
                 Some(foreground_is_fullscreen(hwnd))
@@ -476,6 +649,29 @@ pub fn start_poller(app: AppHandle) {
                 None
             };
 
+            // Stay-up: if something minimized the notch (Win+D, Show
+            // Desktop, an external minimize), bring it back without
+            // activating. Bounded: at most 5 restores per 10s, so it can
+            // never fight the OS in a loop. Intentional hide uses
+            // hide(), not minimize, so it is never undone here.
+            if unsafe { IsIconic(hwnd) }.as_bool() {
+                let intentional = app
+                    .state::<NotchState>()
+                    .0
+                    .lock()
+                    .map(|st| st.user_hidden || st.hidden_for_fullscreen || st.dragging)
+                    .unwrap_or(false);
+                restore_attempts.retain(|t| t.elapsed() < Duration::from_secs(10));
+                if !intentional && restore_attempts.len() < 5 {
+                    restore_attempts.push(Instant::now());
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                    }
+                    if let Some(win) = app.get_webview_window("notch") {
+                        show_no_activate(&win);
+                    }
+                }
+            }
             let button_down = left_button_down();
             // Pill rect arrives in window coordinates. Width is constant
             // open/collapsed, so this shift is 0; kept as a formula so
@@ -1017,5 +1213,74 @@ fn glass_thread(app: AppHandle) {
     if let Ok(mut g) = GLASS.lock() {
         g.running = false;
         if failed { g.enabled = false; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fs(class: &str, exe: &str, zoomed: bool, caption: bool) -> bool {
+        classify_fullscreen(&FsInput {
+            class,
+            exe,
+            own: false,
+            zoomed,
+            has_caption: caption,
+            covers: true,
+            same_monitor: true,
+        })
+    }
+
+    #[test]
+    fn fullscreen_matrix() {
+        // Normal maximized app with caption: stays visible.
+        assert!(!fs("Chrome_WidgetWin_1", "chrome.exe", true, true));
+        // Borderless maximized game, no caption: hides.
+        assert!(fs("UnrealWindow", "game.exe", true, false));
+        // Exclusive/F11, not zoomed: hides.
+        assert!(fs("Chrome_WidgetWin_1", "chrome.exe", false, true));
+        // UWP fullscreen (CoreWindow, own exe): hides.
+        assert!(fs("Windows.UI.Core.CoreWindow", "videoapp.exe", false, false));
+        // Shell / light-dismiss overlays: stay visible.
+        assert!(!fs("Xaml_WindowedPopupClass", "explorer.exe", false, false));
+        assert!(!fs("Windows.UI.Core.CoreWindow", "StartMenuExperienceHost.exe", false, false));
+        assert!(!fs("Progman", "explorer.exe", false, false));
+        // Capture tools: stay visible.
+        assert!(!fs("WinUIDesktopWin32WindowClass", "SnippingTool.exe", false, false));
+        assert!(!fs("ShareX", "ShareX.exe", false, false));
+        // Other monitor / not covering / own window: never hides.
+        let mut i = FsInput { class: "UnrealWindow", exe: "game.exe", own: false, zoomed: false, has_caption: false, covers: true, same_monitor: false };
+        assert!(!classify_fullscreen(&i));
+        i.same_monitor = true;
+        i.covers = false;
+        assert!(!classify_fullscreen(&i));
+        i.covers = true;
+        i.own = true;
+        assert!(!classify_fullscreen(&i));
+    }
+
+    #[test]
+    fn monitor_legacy_migration() {
+        let stable = "MONITOR\\ABC123\\{guid}";
+        assert!(monitor_matches(stable, stable, "\\\\.\\DISPLAY2", "1920x0"));
+        assert!(monitor_matches("\\\\.\\DISPLAY2", stable, "\\\\.\\DISPLAY2", "1920x0"));
+        assert!(monitor_matches("1920x0", stable, "\\\\.\\DISPLAY2", "1920x0"));
+        assert!(!monitor_matches("\\\\.\\DISPLAY3", stable, "\\\\.\\DISPLAY2", "1920x0"));
+        assert!(!monitor_matches("", stable, "\\\\.\\DISPLAY2", "1920x0"));
+    }
+
+    #[test]
+    fn clamp_math() {
+        // Narrow monitor: width capped, centered inside.
+        assert_eq!(clamp_top_center(0, 0, 640, 480, 760, 500), (0, 0, 640, 480));
+        // Negative-origin secondary monitor.
+        assert_eq!(clamp_top_center(-1920, 0, 1920, 1080, 760, 84), (-1340, 0, 760, 84));
+        // Fractional DPI: 1280 logical at 150% = 1920 physical, window
+        // 760*1.5=1140 physical still fits and centers.
+        assert_eq!(clamp_top_center(0, 0, 1920, 1080, 1140, 126), (390, 0, 1140, 126));
+        // Ask clamp inside a small monitor.
+        assert_eq!(clamp_inside(0, 0, 800, 600, 100, 400, 760, 560), (40, 40));
+        assert_eq!(clamp_inside(-800, 0, 800, 600, -900, -50, 760, 560), (-800, 0));
     }
 }
