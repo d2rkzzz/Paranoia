@@ -901,7 +901,6 @@ pub fn run() {
             sys::copy_files,
             shelf::shelf_add_files,
             shelf::shelf_meta,
-            shelf::shelf_drag_out,
             sys::show_settings,
             sys::quit,
             ask_open,

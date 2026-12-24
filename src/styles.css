@@ -2313,14 +2313,7 @@ html[data-reduce-gpu="1"] .segmented .wopt.on { animation: none; }
   .volume-bar .volume-slider, .controls, button:not(:disabled), .clip-item, .shelf-tile, .todo-row { transition: none !important; }
 }
 
-/* Drag-lift: pressing a Shelf tile lifts it like picking the file up;
-   clipboard rows get the same shadow on hover. Transform/shadow only. */
-.shelf-tile { cursor: grab; }
-.shelf-tile:active { cursor: grabbing; transform: translateY(-4px) scale(1.03); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); border-color: var(--line2); z-index: 2; transition-duration: 0.12s; }
-/* While the shell drag loop owns the mouse the source tile dims in
-   place (Explorer-style); without this it stayed lifted/stuck because
-   the OLE loop eats the pointerup that would clear :active. */
-.shelf-tile.dragging, .shelf-tile.dragging:hover, .shelf-tile.dragging:active { cursor: grabbing; opacity: 0.45; transform: none; box-shadow: none; }
+/* Shelf tiles are click-to-open only; no drag-out lift to get stuck. */
 .clip-item:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 
 /* Odometer digits (panel clock): changed digit rolls up in place. */
@@ -2328,7 +2321,6 @@ html[data-reduce-gpu="1"] .segmented .wopt.on { animation: none; }
 .odo-digit { display: inline-block; animation: odo-roll var(--dur-med) var(--ease) backwards; }
 @keyframes odo-roll { from { opacity: 0; transform: translateY(0.65em); } to { opacity: 1; transform: none; } }
 html[data-reduce-gpu="1"] .odo-digit { animation: none; }
-html[data-reduce-gpu="1"] .shelf-tile:active { transform: none; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .odo-digit { animation: none; } }
 
 /* Sidebar section icons: bare glyphs, no background tile. */

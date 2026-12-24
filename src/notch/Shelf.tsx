@@ -40,9 +40,6 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
   const copyTimer = useRef(0);
   const addedTimer = useRef(0);
   const prevPaths = useRef<string[] | null>(null);
-  const dragStart = useRef<{ path: string; x: number; y: number } | null>(null);
-  const draggedAt = useRef(0);
-  const [draggingPath, setDraggingPath] = useState<string | null>(null);
   const [undoClosing, setUndoClosing] = useState(false);
   useEffect(() => () => { window.clearTimeout(undoTimer.current); window.clearTimeout(restoredTimer.current); window.clearTimeout(msgTimer.current); window.clearTimeout(copyTimer.current); window.clearTimeout(addedTimer.current); }, []);
   // Pulse to confirm: tiles that just landed (Add files picker or drop)
@@ -178,28 +175,9 @@ export function Shelf({ dragOver }: { dragOver: boolean }) {
               return (
                 <div
                   key={it.path}
-                  className={`shelf-tile${draggingPath === it.path ? " dragging" : ""}${gone ? " gone" : ""}${restored.includes(it.path) ? " restored" : ""}${justAdded.includes(it.path) ? " just-added" : ""}`}
+                  className={`shelf-tile${gone ? " gone" : ""}${restored.includes(it.path) ? " restored" : ""}${justAdded.includes(it.path) ? " just-added" : ""}`}
                   title={gone ? `${it.path} (moved or deleted)` : it.path}
-                  onClick={(e) => { if (Date.now() - draggedAt.current < 400) return; if (!gone && !(e.target as HTMLElement).closest("button")) void invoke("open_path", { path: it.path }).catch((err) => say(String(err))); }}
-                  onPointerDown={(e) => { if (!gone && e.button === 0 && !(e.target as HTMLElement).closest("button")) dragStart.current = { path: it.path, x: e.clientX, y: e.clientY }; }}
-                  onPointerMove={(e) => {
-                    const d = dragStart.current;
-                    if (!d || d.path !== it.path) return;
-                    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) return;
-                    dragStart.current = null;
-                    draggedAt.current = Date.now();
-                    // Hand the mouse to the shell drag loop: WebView2
-                    // pointer capture would keep :active stuck on the
-                    // tile and starve the OLE loop of move/up.
-                    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* not captured */ }
-                    setDraggingPath(it.path);
-                    // Copy-only shell drag; resolves after the drop.
-                    void invoke("shelf_drag_out", { paths: [it.path] })
-                      .catch((err) => say(String(err)))
-                      .finally(() => { draggedAt.current = Date.now(); setDraggingPath(null); });
-                  }}
-                  onPointerUp={() => { dragStart.current = null; }}
-                  onPointerCancel={() => { dragStart.current = null; }}
+                  onClick={(e) => { if (!gone && !(e.target as HTMLElement).closest("button")) void invoke("open_path", { path: it.path }).catch((err) => say(String(err))); }}
                 >
                   <div className="shelf-ico">
                     {m?.icon ? (
