@@ -472,7 +472,8 @@ pub async fn shelf_drag_out(app: AppHandle, window: tauri::WebviewWindow, paths:
     }
     // Keep the panel open while the drag is outside it.
     crate::notch::set_dragging(&app, true);
-    let result = tauri::async_runtime::spawn_blocking(move || drag_out_blocking(&paths))
+    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let result = tauri::async_runtime::spawn_blocking(move || drag_out_blocking(hwnd, &paths))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
@@ -493,7 +494,14 @@ impl windows::Win32::System::Ole::IDropSource_Impl for DragSource_Impl {
         if escape.as_bool() {
             return windows::core::HRESULT(0x0004_0101u32 as i32); // DRAGDROP_S_CANCEL
         }
-        if !keys.contains(MK_LBUTTON) {
+        // Real button state too: a stale MK_LBUTTON flag (capture held
+        // by the WebView) must not keep the drag loop alive forever.
+        let down = unsafe {
+            windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(
+                windows::Win32::UI::Input::KeyboardAndMouse::VK_LBUTTON.0 as i32,
+            ) as u16 & 0x8000) != 0
+        };
+        if !keys.contains(MK_LBUTTON) || !down {
             return windows::core::HRESULT(0x0004_0100u32 as i32); // DRAGDROP_S_DROP
         }
         windows::core::HRESULT(0)
@@ -503,7 +511,7 @@ impl windows::Win32::System::Ole::IDropSource_Impl for DragSource_Impl {
     }
 }
 
-fn drag_out_blocking(paths: &[String]) -> Result<(), String> {
+fn drag_out_blocking(hwnd: isize, paths: &[String]) -> Result<(), String> {
     use windows::core::PCWSTR;
     use windows::Win32::System::Com::IDataObject;
     use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY};
@@ -543,7 +551,10 @@ fn drag_out_blocking(paths: &[String]) -> Result<(), String> {
                     Ok(data) => {
                         let source: windows::Win32::System::Ole::IDropSource = DragSource.into();
                         // Copy only: MOVE/DELETE are never offered.
-                        SHDoDragDrop(None, &data, &source, DROPEFFECT_COPY)
+                        // Source HWND lets the shell obtain a drag
+                        // image instead of a stuck/generic ghost.
+                        let owner = (hwnd != 0).then_some(windows::Win32::Foundation::HWND(hwnd as *mut _));
+                        SHDoDragDrop(owner, &data, &source, DROPEFFECT_COPY)
                             .map(|_| ())
                             .map_err(|e| e.message())
                     }

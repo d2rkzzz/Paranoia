@@ -2317,6 +2317,10 @@ html[data-reduce-gpu="1"] .segmented .wopt.on { animation: none; }
    clipboard rows get the same shadow on hover. Transform/shadow only. */
 .shelf-tile { cursor: grab; }
 .shelf-tile:active { cursor: grabbing; transform: translateY(-4px) scale(1.03); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); border-color: var(--line2); z-index: 2; transition-duration: 0.12s; }
+/* While the shell drag loop owns the mouse the source tile dims in
+   place (Explorer-style); without this it stayed lifted/stuck because
+   the OLE loop eats the pointerup that would clear :active. */
+.shelf-tile.dragging, .shelf-tile.dragging:hover, .shelf-tile.dragging:active { cursor: grabbing; opacity: 0.45; transform: none; box-shadow: none; }
 .clip-item:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 
 /* Odometer digits (panel clock): changed digit rolls up in place. */
