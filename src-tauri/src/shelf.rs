@@ -450,51 +450,55 @@ fn parse_icon_file(text: &str, base_dir: Option<&std::path::Path>) -> Option<Str
     None
 }
 
-fn icon_source_path(path: &str) -> String {
-    if !path.to_lowercase().ends_with(".url") {
-        return path.to_string();
+/// IconIndex= value from .url text (0 when missing/invalid).
+fn parse_icon_index(text: &str) -> i32 {
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("IconIndex") {
+                return v.trim().parse::<i32>().ok().filter(|i| (0..=1024).contains(i)).unwrap_or(0);
+            }
+        }
     }
-    // .url files are often ANSI, not UTF-8: lossy read so one accented
-    // byte cannot drop the whole IconFile line.
-    let Ok(bytes) = std::fs::read(path) else {
-        return path.to_string();
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    parse_icon_file(&text, std::path::Path::new(path).parent())
-        .unwrap_or_else(|| path.to_string())
+    0
 }
-fn icon_data_url(path: &str) -> Option<String> {
-    // Shortcuts: let the shell resolve the Explorer icon (.url IconFile
-    // and .lnk target alike); SHGetFileInfo on the shortcut itself can
-    // return a generic document. Fall through on any failure.
-    let lower = path.to_lowercase();
-    if lower.ends_with(".url") || lower.ends_with(".lnk") {
-        if let Some(url) = shell_item_image(path, false) {
-            return Some(url);
-        }
-    }
-    let resolved = icon_source_path(path);
-    let path = resolved.as_str();
-    use windows::core::PCWSTR;
-    use windows::Win32::Graphics::Gdi::DeleteObject;
-    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
-    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 
+/// .url text: usually ANSI, sometimes UTF-16LE. Lossy either way so one
+/// accented byte cannot drop the whole IconFile line.
+fn decode_url_text(bytes: &[u8]) -> String {
+    let utf16 = bytes.starts_with(&[0xFF, 0xFE])
+        || (bytes.len() > 3 && bytes[1] == 0 && bytes[3] == 0 && bytes[0] != 0);
+    if utf16 {
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+/// For a .url, the (IconFile, IconIndex) it points at; the path itself
+/// and 0 when there is no usable IconFile on disk.
+fn icon_source_path(path: &str) -> (String, i32) {
+    if !path.to_lowercase().ends_with(".url") {
+        return (path.to_string(), 0);
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return (path.to_string(), 0);
+    };
+    let text = decode_url_text(&bytes);
+    match parse_icon_file(&text, std::path::Path::new(path).parent()) {
+        Some(icon) => (icon, parse_icon_index(&text)),
+        None => (path.to_string(), 0),
+    }
+}
+
+/// HICON -> PNG data URL; consumes and destroys the icon.
+fn hicon_png(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<String> {
+    use windows::Win32::Graphics::Gdi::DeleteObject;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
     unsafe {
-        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut info = SHFILEINFOW::default();
-        let res = SHGetFileInfoW(
-            PCWSTR(wide.as_ptr()),
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            Some(&mut info),
-            std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON,
-        );
-        if res == 0 || info.hIcon.is_invalid() {
-            return shell_item_image(path, false);
-        }
-        let hicon = info.hIcon;
         let mut ii = ICONINFO::default();
         let out = if GetIconInfo(hicon, &mut ii).is_ok() && !ii.hbmColor.is_invalid() {
             hbitmap_png(ii.hbmColor, false)
@@ -510,12 +514,80 @@ fn icon_data_url(path: &str) -> Option<String> {
         let _ = DestroyIcon(hicon);
         out
     }
-    .or_else(|| shell_item_image(path, false))
+}
+
+/// Icon at `index` straight out of an .ico/.exe/.dll (ExtractIconExW).
+fn extract_icon_data_url(path: &str, index: i32) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::ExtractIconExW;
+    use windows::Win32::UI::WindowsAndMessaging::HICON;
+    unsafe {
+        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut large = HICON::default();
+        let count = ExtractIconExW(PCWSTR(wide.as_ptr()), index, Some(&mut large), None, 1);
+        if count == 0 || large.is_invalid() {
+            return None;
+        }
+        hicon_png(large)
+    }
+}
+
+/// SHGetFileInfoW large icon for a path.
+fn shget_icon_data_url(path: &str) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
+    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
+    unsafe {
+        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut info = SHFILEINFOW::default();
+        let res = SHGetFileInfoW(
+            PCWSTR(wide.as_ptr()),
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&mut info),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        if res == 0 || info.hIcon.is_invalid() {
+            return None;
+        }
+        hicon_png(info.hIcon)
+    }
+}
+
+fn icon_data_url(path: &str) -> Option<String> {
+    let lower = path.to_lowercase();
+    if lower.ends_with(".url") {
+        // Asking the shell for a .url itself SUCCEEDS with a generic
+        // blank page (Steam game shortcuts: Wallpaper Engine, Deadlock),
+        // so the real icon must come from IconFile= first; shell on the
+        // shortcut is only the fallback when IconFile is unusable.
+        let (resolved, index) = icon_source_path(path);
+        if resolved != path {
+            if let Some(url) = extract_icon_data_url(&resolved, index)
+                .or_else(|| extract_icon_data_url(&resolved, 0))
+                .or_else(|| shget_icon_data_url(&resolved))
+                .or_else(|| shell_item_image(&resolved, false))
+            {
+                return Some(url);
+            }
+        }
+        return shell_item_image(path, false).or_else(|| shget_icon_data_url(path));
+    }
+    if lower.ends_with(".lnk") {
+        // .lnk: shell resolves the target icon Explorer shows.
+        if let Some(url) = shell_item_image(path, false) {
+            return Some(url);
+        }
+    }
+    shget_icon_data_url(path).or_else(|| shell_item_image(path, false))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_fresh, expand_env, is_unc, parse_icon_file, path_root, thumb_kind, ThumbKind};
+    use super::{
+        cache_fresh, decode_url_text, expand_env, is_unc, parse_icon_file, parse_icon_index,
+        path_root, thumb_kind, ThumbKind,
+    };
     #[test]
     fn unc_paths_detected_local_paths_allowed() {
         assert!(is_unc(r"\\attacker\share\icon.ico"));
@@ -535,6 +607,20 @@ mod tests {
         assert_eq!(parse_icon_file(r"IconFile=\\attacker\share\a.ico", None), None);
         assert_eq!(parse_icon_file(r"IconFile=C:\nope\missing.ico", None), None);
         assert_eq!(parse_icon_file("[InternetShortcut]\nURL=steam://x", None), None);
+    }
+    #[test]
+    fn icon_index_and_url_text_decoding() {
+        assert_eq!(parse_icon_index("[InternetShortcut]\nIconIndex=3"), 3);
+        assert_eq!(parse_icon_index("IconIndex=0"), 0);
+        assert_eq!(parse_icon_index("URL=steam://rungameid/431960"), 0);
+        assert_eq!(parse_icon_index("IconIndex=-1"), 0);
+        assert_eq!(parse_icon_index("IconIndex=junk"), 0);
+        // UTF-16LE .url (BOM) still yields its IconFile line.
+        let text = "[InternetShortcut]\r\nIconFile=C:\\Games\\we.ico\r\nIconIndex=0";
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(text.encode_utf16().flat_map(|u| u.to_le_bytes()));
+        assert_eq!(decode_url_text(&bytes), text);
+        assert_eq!(decode_url_text(text.as_bytes()), text);
     }
     #[test]
     fn thumb_routing_only_picture_video_pdf() {
