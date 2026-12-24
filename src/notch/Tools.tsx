@@ -194,7 +194,7 @@ export function Tools() {
           </div>
         </div>
         <div className="awake-durs" role="group" aria-label="Keep awake duration">
-          <span className="awake-dur-ind" aria-hidden="true" style={{ transform: `translateX(${Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(awake.minutes)) * 100}%)` }} />
+          <span className="awake-dur-ind" aria-hidden="true" style={{ transform: `translateX(${[0, 48, 88, 128][Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(awake.minutes))]}px) scaleX(${[1, 38 / 46, 38 / 46, 72 / 46][Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(awake.minutes))]})` }} />
           {AWAKE_DURATIONS.map((m) => (
             <button
               key={m}

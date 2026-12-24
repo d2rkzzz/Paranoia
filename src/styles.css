@@ -3244,3 +3244,15 @@ html[data-reduce-gpu="1"] .tools-grid .tool-card,
 html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { animation: none; }
 html[data-reduce-gpu="1"] .awake-dur-ind, html[data-reduce-gpu="1"] .radio-switch::after { transition: none; }
 html[data-reduce-gpu="1"] .tool-card:hover { transform: none; }
+
+/* Focus ring text + Keep awake segment fix: line-height:0 collapsed the
+   time/today stack; equal flex segments wrapped "Until off". */
+.focus-ring { width: 112px; height: 112px; line-height: normal; flex: none; }
+.focus-ring svg { width: 112px; height: 112px; }
+.focus-ring > div { gap: 3px; line-height: 1.15; }
+.focus-time { font-size: 24px; line-height: 1.1; }
+.awake-durs { display: grid; grid-template-columns: 46px 38px 38px 72px; gap: 2px; }
+.awake-durs button { flex: none; width: 100%; height: 28px; padding: 0; white-space: nowrap; }
+.awake-dur-ind { width: 46px; transform-origin: left center; will-change: transform; transition: transform .48s cubic-bezier(.22, 1.25, .36, 1); }
+@media (prefers-reduced-motion: reduce) { .awake-dur-ind { transition: none; } }
+html[data-reduce-gpu="1"] .awake-dur-ind { transition: none; }
