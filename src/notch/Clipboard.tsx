@@ -102,12 +102,10 @@ export function Clipboard() {
   };
   const [snipDone, setSnipDone] = useState<string | null>(null);
   const pasteSnippet = async (id: string, text: string) => {
-    let clip = "";
-    if (text.includes("{clipboard}")) {
-      try { clip = await navigator.clipboard.readText(); } catch { clip = ""; }
-    }
     try {
-      const r = await invoke<string>("paste_text", { text: expandSnippet(text, new Date(), clip, s.use24h) });
+      // {clipboard} stays literal here: Rust resolves it (the notch
+      // is WS_EX_NOACTIVATE, so navigator.clipboard cannot read).
+      const r = await invoke<string>("paste_text", { text: expandSnippet(text, new Date(), "{clipboard}", s.use24h) });
       setSnipDone(id);
       setErr(r.startsWith("copied:") ? r.slice(7) : "");
     } catch {
@@ -141,9 +139,9 @@ export function Clipboard() {
           <button key={id} role="tab" aria-selected={filter === id} className={`clip-chip${filter === id ? " on" : ""}`} onClick={() => { setFilter(id); setLimit(60); }}>{label}</button>
         ))}
       </div>
-      {s.snippets.length > 0 && (
+      {s.snippets.some((sn) => sn.text.trim()) && (
         <div className="clip-snippets" aria-label="Quick snippets">
-          {s.snippets.map((sn) => (
+          {s.snippets.filter((sn) => sn.text.trim()).map((sn) => (
             <button key={sn.id} className="clip-transform" title={`Paste snippet: ${sn.label}`}
               onClick={() => void pasteSnippet(sn.id, sn.text)}>
               <Icon name="clip" size={11} />

@@ -1013,7 +1013,7 @@ fn send_ctrl_v() {
     }
 }
 
-fn paste_blocking(app: AppHandle, dir: PathBuf, item: ClipItem, target: isize, own: isize) -> Result<String, String> {
+fn paste_blocking(app: AppHandle, dir: PathBuf, item: ClipItem, target: isize, own: isize, restore: Option<String>) -> Result<String, String> {
     let hwnd = HWND(target as *mut core::ffi::c_void);
     let (alive, visible, shell, elevated) = if target == 0 {
         (false, false, false, false)
@@ -1055,6 +1055,15 @@ fn paste_blocking(app: AppHandle, dir: PathBuf, item: ClipItem, target: isize, o
         return Ok("copied:Copied. Press Ctrl+V to paste.".into());
     }
     send_ctrl_v();
+    if let Some(prev) = restore {
+        // Snippet paste must not clobber the user's clipboard.
+        thread::sleep(Duration::from_millis(150));
+        suppress_next(&app);
+        if let Ok(mut cb) = arboard::Clipboard::new() {
+            let _ = cb.set_text(prev);
+        }
+        mark_own(&app);
+    }
     Ok("pasted".into())
 }
 
@@ -1070,7 +1079,7 @@ pub async fn clip_paste(app: AppHandle, window: tauri::WebviewWindow, store: Sta
     let dir = store.dir.clone();
     let target = crate::notch::paste_target(&app);
     let own = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-    tauri::async_runtime::spawn_blocking(move || paste_blocking(app, dir, item, target, own))
+    tauri::async_runtime::spawn_blocking(move || paste_blocking(app, dir, item, target, own, None))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -1091,6 +1100,21 @@ pub async fn paste_text(
     if text.len() > 64 * 1024 {
         return Err("snippet is too large".into());
     }
+    // {clipboard} resolves here: the notch never activates, so the
+    // webview cannot read the clipboard. Private-marked clipboard
+    // content is never read (excluded_by_source fails closed).
+    let (text, restore) = if text.contains("{clipboard}") {
+        if excluded_by_source() {
+            (text.replace("{clipboard}", ""), None)
+        } else {
+            let prev = arboard::Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok());
+            (text.replace("{clipboard}", prev.as_deref().unwrap_or("")), prev)
+        }
+    } else {
+        let prev = if excluded_by_source() { None }
+            else { arboard::Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok()) };
+        (text, prev)
+    };
     let item = ClipItem {
         id: 0,
         kind: "text".into(),
@@ -1106,7 +1130,7 @@ pub async fn paste_text(
     let dir = store.dir.clone();
     let target = crate::notch::paste_target(&app);
     let own = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-    tauri::async_runtime::spawn_blocking(move || paste_blocking(app, dir, item, target, own))
+    tauri::async_runtime::spawn_blocking(move || paste_blocking(app, dir, item, target, own, restore))
         .await
         .map_err(|e| e.to_string())?
 }

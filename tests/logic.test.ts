@@ -504,6 +504,5 @@ eq("badge parse wrong prefix", parseBadgeToken(`XX.${badgePayload}.${badgeSig}`)
 eq("year badge", yearBadge(Date.UTC(2026, 0, 1)), "Local install since 2026");
 eq("year badge none", yearBadge(0), null);
 
-import { hashFromSums } from "../src/lib/update";
-eq("sums hash found", hashFromSums(`${"a".repeat(64)}  Paranoia_0.5.1_x64-portable.zip\n`, "Paranoia_0.5.1_x64-portable.zip"), "a".repeat(64));
-eq("sums hash missing", hashFromSums(`${"a".repeat(64)}  other.zip\n`, "Paranoia_0.5.1_x64-portable.zip"), null);
+eq("redact luhn card", redactSecrets("card 4242 4242 4242 4242 ok"), "card [number redacted] ok");
+eq("redact timestamp kept", redactSecrets("at 1735689600000 done"), null);

@@ -12,6 +12,7 @@
 // the badge keypair offline and pastes the public half here, so no
 // token verifies before then.
 export const BADGE_PUBLIC_KEY_B64 = "";
+export const BADGE_CLAIM_ENABLED = BADGE_PUBLIC_KEY_B64.length > 0;
 
 export type BadgeTier = "og" | "supporter";
 export type Badge = { id: string; tier: BadgeTier; holder: string; iat: number; ver: string };
@@ -37,7 +38,7 @@ export function parseBadgeToken(token: string): { badge: Badge; signed: Uint8Arr
     if (typeof p.holder !== "string" || !p.holder.trim() || p.holder.length > 64) return null;
     if (typeof p.iat !== "number" || !Number.isFinite(p.iat)) return null;
     return {
-      badge: { id: p.id, tier: p.tier, holder: p.holder, iat: p.iat, ver: typeof p.ver === "string" ? p.ver : "" },
+      badge: { id: p.id.slice(0, 64), tier: p.tier, holder: p.holder.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 48), iat: p.iat, ver: typeof p.ver === "string" ? p.ver : "" },
       signed,
       sig,
     };

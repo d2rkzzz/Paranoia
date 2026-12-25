@@ -22,7 +22,8 @@ writes the Windows startup registry key.
 Secrets at rest (your Gemini key, calendar links, and the clipboard
 history file) are sealed with Windows DPAPI, tied to your Windows
 user account. Clipboard images themselves are plain PNG files in the
-clipboard folder. Because DPAPI is per-user, a portable folder moved
+clipboard folder (not encrypted yet; anyone with access to your
+Windows account files can open them). Because DPAPI is per-user, a portable folder moved
 to another PC or Windows user cannot unseal those secrets there:
 Paranoia keeps the sealed copies untouched (clipboard history is
 copied aside) instead of wiping them, and they read again back on the

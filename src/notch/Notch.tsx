@@ -959,8 +959,9 @@ export function Notch() {
   // Live meeting: started, not ended (all-day never counts). The
   // elapsed chip ticks once a second only while one is live.
   const [liveTick, setLiveTick] = useState(() => Date.now());
-  const liveMeeting = calEvents.find((e) => e.joinUrl && !e.allDay && e.start.getTime() <= liveTick && e.end.getTime() > liveTick);
-  const meetingCandidate = calEvents.some((e) => e.joinUrl && !e.allDay && e.end.getTime() > liveTick && e.start.getTime() <= liveTick + 15 * 60_000);
+  const effectiveNow = Math.max(now.getTime(), liveTick);
+  const liveMeeting = calEvents.find((e) => e.joinUrl && !e.allDay && e.start.getTime() <= effectiveNow && e.end.getTime() > effectiveNow);
+  const meetingCandidate = calEvents.some((e) => e.joinUrl && !e.allDay && e.end.getTime() > effectiveNow);
   useEffect(() => {
     if (!meetingCandidate) return;
     const id = setInterval(() => setLiveTick(Date.now()), liveMeeting ? 1000 : 15_000);
@@ -969,7 +970,7 @@ export function Notch() {
   const nextMeeting = liveMeeting ?? calEvents.find((e) => e.joinUrl && !e.allDay && e.start.getTime() - now.getTime() <= 10 * 60_000 && e.start.getTime() - now.getTime() > -5 * 60_000);
   const meetingInMin = nextMeeting ? (nextMeeting.start.getTime() - now.getTime()) / 60_000 : null;
   const meetingLive = !!liveMeeting && nextMeeting === liveMeeting;
-  const meetingW = meetingLive ? 96 : 42;
+  const meetingW = meetingLive ? (effectiveNow - (liveMeeting?.start.getTime() ?? effectiveNow) >= 3600_000 ? 112 : 96) : 42;
   const live = liveActivities({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has, meetingInMin });
   const splitMedia = live.primary === "focus" && live.secondary === "media" && !open;
   // Urgent meeting takes the primary slot in liveActivities; the

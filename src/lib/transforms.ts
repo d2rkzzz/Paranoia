@@ -75,14 +75,27 @@ const REDACTIONS: [RegExp, string][] = [
   [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g, "[secret redacted]"],
   [/\b(password|passwd|pwd|api[_-]?key|secret|token)\s*[:=]\s*\S+/gi, "$1=[redacted]"],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email redacted]"],
-  [/\b(?:\d[ -]?){13,19}\b/g, "[number redacted]"],
 ];
 
 /** Best-effort secret/PII scrub for pasting logs into chats. It is a
  *  seatbelt, not a guarantee, and the chip label says best-effort. */
+const luhnOk = (digits: string): boolean => {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = digits.charCodeAt(digits.length - 1 - i) - 48;
+    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  return sum % 10 === 0;
+};
+
 export function redactSecrets(text: string): string | null {
   let out = text;
   for (const [re, rep] of REDACTIONS) out = out.replace(re, rep);
+  // Card-like numbers only when Luhn-valid, so timestamps and order
+  // numbers are not scrubbed by mistake.
+  out = out.replace(/\b(?:\d[ -]?){13,19}\b/g, (m) =>
+    luhnOk(m.replace(/\D/g, "")) ? "[number redacted]" : m);
   return out !== text ? out : null;
 }
 

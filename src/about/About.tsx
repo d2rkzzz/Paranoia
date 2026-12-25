@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CURRENT_VERSION } from "../lib/update";
 import { useEffect, useState } from "react";
 import { kvGet, kvSet } from "../lib/store";
-import { verifyBadgeToken, yearBadge, type Badge } from "../lib/badge";
+import { BADGE_CLAIM_ENABLED, verifyBadgeToken, yearBadge, type Badge } from "../lib/badge";
 import iconUrl from "../../assets/icon.svg";
 import { Icon } from "../ui/Icon";
 
@@ -104,14 +104,14 @@ export function About() {
         {year && <Row label={year} value="" badge="Year" />}
         {badge ? (
           <Row label={`${badge.tier === "og" ? "OG" : "Supporter"} · Issued to ${badge.holder}`} value={badge.ver ? `since ${badge.ver}` : ""} badge={badge.tier === "og" ? "OG" : "Supporter"} />
-        ) : (
+        ) : BADGE_CLAIM_ENABLED ? (
           <div className="item about-badge-claim">
             <span className="grow">Have an OG or Supporter token?</span>
             <input className="field" aria-label="Badge token" placeholder="PRN1.…" value={token}
               onChange={(e) => setToken(e.target.value)} />
             <button className="btn sm" disabled={!token.trim()} onClick={() => void claimBadge()}>Claim</button>
           </div>
-        )}
+        ) : null}
       </div>
       {badgeMsg && <p className="hint" role="alert">{badgeMsg}</p>}
       <p className="about-privacy">

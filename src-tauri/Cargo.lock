@@ -2939,6 +2939,7 @@ dependencies = [
  "base64 0.22.1",
  "clipboard-win",
  "flate2",
+ "minisign-verify",
  "png 0.17.16",
  "rf-glass",
  "serde",

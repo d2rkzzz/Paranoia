@@ -94,6 +94,75 @@ mod tests {
     }
 }
 
+/// Updater public key (same key as tauri.conf.json plugins.updater).
+const UPDATER_PUBKEY_B64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENBQTc0QzBDMTJENjJBRDgKUldUWUt0WVNERXlueXNVTXBDU0x5d2xmSENBbUlpd055SXRMYlUwejhJcm0vT3phc2FJL1BnSmoK";
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 { crc = (crc >> 1) ^ (0xEDB8_8320 & (0u32).wrapping_sub(crc & 1)); }
+    }
+    !crc
+}
+
+/// Wait for the old portable process (--after-pid) before the
+/// single-instance plugin can bounce this launch, then remove the
+/// renamed old exe. Called first thing in run().
+pub fn wait_after_pid() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--after-pid") {
+        if let Some(pid) = args.get(i + 1).and_then(|s| s.parse::<u32>().ok()) {
+            #[cfg(windows)]
+            unsafe {
+                use windows::Win32::Foundation::CloseHandle;
+                use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+                if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                    let _ = WaitForSingleObject(h, 15_000);
+                    let _ = CloseHandle(h);
+                }
+            }
+        }
+    }
+    if let Some(dir) = portable_dir() {
+        let _ = std::fs::remove_file(dir.join("Paranoia.old.exe"));
+        let _ = std::fs::remove_file(dir.join("Paranoia.new.exe"));
+    }
+}
+
+fn download(url: &str, cap: u64) -> Result<Vec<u8>, String> {
+    // Only release assets of this repo; curl follows the redirect to
+    // the asset host, and the minisign check below is the real gate.
+    if !url.starts_with("https://github.com/d2rkzzz/Paranoia/releases/download/")
+        || url.contains("..") || url.contains(char::is_whitespace) {
+        return Err("bad update link".into());
+    }
+    let out = std::process::Command::new("curl.exe")
+        .args(["-fsSL", "--max-time", "180", "--max-filesize", &cap.to_string(), url])
+        .output().map_err(|e| format!("download failed: {e}"))?;
+    if !out.status.success() || out.stdout.len() as u64 > cap {
+        return Err("update download failed; nothing was changed".into());
+    }
+    Ok(out.stdout)
+}
+
+fn verify_signed(zip: &[u8], sig_b64: &[u8]) -> Result<(), String> {
+    use base64::Engine;
+    let dec = |b: &[u8]| base64::engine::general_purpose::STANDARD
+        .decode(String::from_utf8_lossy(b).trim())
+        .map_err(|_| "update signature is damaged".to_string());
+    let pk_text = String::from_utf8(dec(UPDATER_PUBKEY_B64.as_bytes())?)
+        .map_err(|_| "update key is damaged".to_string())?;
+    let sig_text = String::from_utf8(dec(sig_b64)?)
+        .map_err(|_| "update signature is damaged".to_string())?;
+    let pk = minisign_verify::PublicKey::decode(&pk_text)
+        .map_err(|_| "update key is damaged".to_string())?;
+    let sig = minisign_verify::Signature::decode(&sig_text)
+        .map_err(|_| "update signature is damaged".to_string())?;
+    pk.verify(zip, &sig, false)
+        .map_err(|_| "portable zip signature mismatch; nothing was changed".to_string())
+}
+
 /// One entry pulled out of a portable update zip.
 fn zip_entry(zip: &[u8], want: &str) -> Result<Option<Vec<u8>>, String> {
     // End of central directory: last 22+ bytes, comment length at +20.
@@ -134,8 +203,9 @@ fn zip_entry(zip: &[u8], want: &str) -> Result<Option<Vec<u8>>, String> {
         let extra_len = u16at(at + 30)?;
         let comment_len = u16at(at + 32)?;
         let local = u32at(at + 42)?;
+        let name_end = (at + 46).checked_add(name_len).ok_or("update zip is damaged")?;
         let name = zip
-            .get(at + 46..at + 46 + name_len)
+            .get(at + 46..name_end)
             .ok_or("update zip is truncated")?;
         let name = String::from_utf8_lossy(name).into_owned();
         // Zip-slip guard: the portable zip only ever holds these two
@@ -150,9 +220,11 @@ fn zip_entry(zip: &[u8], want: &str) -> Result<Option<Vec<u8>>, String> {
             if zip.get(local..local + 4) != Some(b"PK\x03\x04") {
                 return Err("update zip entry is damaged".into());
             }
-            let data_at = local + 30 + u16at(local + 26)? + u16at(local + 28)?;
+            let data_at = local.checked_add(30 + u16at(local + 26)? + u16at(local + 28)?)
+                .ok_or("update zip is damaged")?;
+            let data_end = data_at.checked_add(packed).ok_or("update zip is damaged")?;
             let data = zip
-                .get(data_at..data_at + packed)
+                .get(data_at..data_end)
                 .ok_or("update zip is truncated")?;
             let out = match method {
                 0 => data.to_vec(),
@@ -170,24 +242,27 @@ fn zip_entry(zip: &[u8], want: &str) -> Result<Option<Vec<u8>>, String> {
             if out.len() != plain {
                 return Err("update zip entry size mismatch".into());
             }
+            if crc32(&out) != u32at(at + 16)? as u32 {
+                return Err("update zip entry checksum mismatch".into());
+            }
             return Ok(Some(out));
         }
-        at += 46 + name_len + extra_len + comment_len;
+        at = at.checked_add(46 + name_len + extra_len + comment_len).ok_or("update zip is damaged")?;
     }
     Ok(None)
 }
 
-/// Portable in-place update: the frontend downloads the release zip,
-/// verifies its SHA-256 against SHA256SUMS.txt, and hands the bytes
-/// here base64-encoded. Only Paranoia.exe is replaced (the running
-/// exe is renamed aside first, which Windows allows); portable.txt
-/// and the whole data folder stay untouched. On any failure the old
-/// exe is put back. The new exe is spawned, then this process exits.
+/// Portable in-place update: Rust downloads the release zip and its
+/// .sig, verifies the minisign signature before writing anything,
+/// then swaps Paranoia.exe in place (data folder untouched) and
+/// restarts with --after-pid so the new process waits for this one
+/// to exit instead of bouncing off the single-instance lock.
 #[tauri::command]
-pub fn portable_update_apply(
+pub async fn portable_update_apply(
     app: AppHandle,
     window: tauri::WebviewWindow,
-    zip_base64: String,
+    zip_url: String,
+    sig_url: String,
 ) -> Result<(), String> {
     if !matches!(window.label(), "notch" | "settings") {
         return Err("not allowed".into());
@@ -196,13 +271,15 @@ pub fn portable_update_apply(
     if !ensure_writable(&app) {
         return Err("this portable folder is read-only; move it somewhere writable first".into());
     }
-    use base64::Engine;
-    let zip = base64::engine::general_purpose::STANDARD
-        .decode(zip_base64.as_bytes())
-        .map_err(|_| "update download is damaged".to_string())?;
-    if zip.len() > 32 * 1024 * 1024 {
-        return Err("update zip is too large".into());
+    if !zip_url.ends_with("-portable.zip") || sig_url != format!("{zip_url}.sig") {
+        return Err("bad update link".into());
     }
+    let zip = tauri::async_runtime::spawn_blocking(move || {
+        let zip = download(&zip_url, 32 * 1024 * 1024)?;
+        let sig = download(&sig_url, 64 * 1024)?;
+        verify_signed(&zip, &sig)?;
+        Ok::<Vec<u8>, String>(zip)
+    }).await.map_err(|e| e.to_string())??;
     let exe_bytes = zip_entry(&zip, "Paranoia.exe")?.ok_or("update zip has no Paranoia.exe")?;
     if exe_bytes.len() < 1024 * 1024 || &exe_bytes[..2] != b"MZ" {
         return Err("update exe does not look like a Windows program".into());
@@ -221,13 +298,10 @@ pub fn portable_update_apply(
         let _ = std::fs::remove_file(&staged);
         return Err(format!("could not put the new exe in place: {e}"));
     }
-    match std::process::Command::new(&exe).current_dir(&dir).spawn() {
-        Ok(_) => {
-            app.exit(0);
-            Ok(())
-        }
+    match std::process::Command::new(&exe).current_dir(&dir)
+        .args(["--after-pid", &std::process::id().to_string()]).spawn() {
+        Ok(_) => { app.exit(0); Ok(()) }
         Err(e) => {
-            // Roll back so the folder still runs the old version.
             let _ = std::fs::rename(&exe, &staged);
             let _ = std::fs::rename(&old, &exe);
             let _ = std::fs::remove_file(&staged);
@@ -238,14 +312,14 @@ pub fn portable_update_apply(
 
 #[cfg(test)]
 mod zip_tests {
-    use super::zip_entry;
+    use super::{crc32, zip_entry};
 
     fn stored_zip(name: &str, data: &[u8]) -> Vec<u8> {
         let mut z = Vec::new();
         let local_at = 0usize;
         z.extend_from_slice(b"PK\x03\x04");
         z.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        z.extend_from_slice(&[0, 0, 0, 0]); // crc, unchecked here
+        z.extend_from_slice(&crc32(data).to_le_bytes());
         z.extend_from_slice(&(data.len() as u32).to_le_bytes());
         z.extend_from_slice(&(data.len() as u32).to_le_bytes());
         z.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -255,7 +329,7 @@ mod zip_tests {
         let cd_at = z.len();
         z.extend_from_slice(b"PK\x01\x02");
         z.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        z.extend_from_slice(&[0, 0, 0, 0]);
+        z.extend_from_slice(&crc32(data).to_le_bytes());
         z.extend_from_slice(&(data.len() as u32).to_le_bytes());
         z.extend_from_slice(&(data.len() as u32).to_le_bytes());
         z.extend_from_slice(&(name.len() as u16).to_le_bytes());
