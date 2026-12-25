@@ -79,15 +79,16 @@ fn capture_webview(app: &AppHandle) -> Result<Vec<u8>, String> {
     let win = app.get_webview_window("notch").ok_or("notch window missing")?;
     let (tx, rx) = mpsc::channel::<Result<Vec<u8>, String>>();
     win.with_webview(move |wv| {
-        use webview2_com::Microsoft::Web::WebView2::Win32::{
-            ICoreWebView2CapturePreviewCompletedHandler, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        use webview2_com::{
+            CapturePreviewCompletedHandler,
+            Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
         };
         let tx2 = tx.clone();
         let start = (|| -> Result<IStream, String> {
             let stream = unsafe { SHCreateMemStream(None) }.ok_or("stream failed")?;
             let core = unsafe { wv.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
             let stream2 = stream.clone();
-            let handler = ICoreWebView2CapturePreviewCompletedHandler::create(Box::new(move |result| {
+            let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
                 let out = result.map_err(|e| e.to_string()).and_then(|()| read_stream(&stream2));
                 let _ = tx2.send(out);
                 Ok(())
