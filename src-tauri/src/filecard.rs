@@ -230,10 +230,18 @@ fn known_dir(kind: Kind) -> Option<PathBuf> {
 /// Reveal stays available for everything. (The Shelf allows .lnk on
 /// purpose; a download card does not.)
 pub(crate) fn open_blocked(path: &str) -> bool {
-    // Watcher paths are canonical (\\?\C:\...); the verbatim prefix is
-    // not a UNC share, so judge the plain drive path.
+    // Watcher paths are canonical (\\?\C:\...); the verbatim/device
+    // prefix on a local drive or volume mount is not a UNC share,
+    // so only a true share or a blocked extension refuses.
+    if is_true_unc(path) {
+        return true;
+    }
     let plain = plain_path(Path::new(path));
-    crate::sys::open_refused(&plain).is_some() || crate::sys::file_ext(&plain) == "lnk"
+    let judged = plain
+        .strip_prefix(r"\\?\")
+        .or_else(|| plain.strip_prefix(r"\\.\" ))
+        .unwrap_or(&plain);
+    crate::sys::open_refused(judged).is_some() || crate::sys::file_ext(judged) == "lnk"
 }
 
 /// Names that are never a finished file: browser partials, temp files,
@@ -635,37 +643,58 @@ fn validate_card_path(window: &tauri::WebviewWindow, path: &str) -> Result<PathB
     if window.label() != "notch" {
         return Err("not allowed".into());
     }
-    // Accept the canonical \\?\C:\ form older cards may still echo;
-    // a real UNC share (\\server or \\?\UNC\server) stays refused.
-    let plain = plain_path(Path::new(path));
-    if plain.starts_with("\\\\") || plain.starts_with("//") {
+    // A real UNC share (\\server, //server or \\?\UNC\server) stays
+    // refused; every local form (plain drive, \\?\C:\ verbatim,
+    // \\.\C:\ device, \\?\Volume{...}\ mount, forward slashes) is
+    // judged by where it canonicalizes, never by its string prefix.
+    if is_true_unc(path) {
+        return Err("That file cannot be used from a file card.".into());
+    }
+    let canonical = fs::canonicalize(path.replace('/', "\\"))
+        .map_err(|_| "That file is no longer there.".to_string())?;
+    if is_true_unc(&canonical.to_string_lossy()) {
         return Err("That file cannot be used from a file card.".into());
     }
     for kind in [Kind::Screenshot, Kind::Download] {
         if let Some(dir) = known_dir(kind) {
-            if crate::clip::inside_dir(&dir, &plain) {
-                let canonical = fs::canonicalize(&plain)
-                    .map_err(|_| "That file is no longer there.".to_string())?;
-                let md = fs::metadata(&canonical)
-                    .map_err(|_| "That file is no longer there.".to_string())?;
-                if md.is_file() && !hidden_or_system(&md) {
-                    return Ok(canonical);
+            if let Ok(dir) = fs::canonicalize(&dir) {
+                if canonical.parent() == Some(dir.as_path()) {
+                    let md = fs::metadata(&canonical)
+                        .map_err(|_| "That file is no longer there.".to_string())?;
+                    if md.is_file() && !hidden_or_system(&md) {
+                        return Ok(canonical);
+                    }
+                    return Err("That file cannot be used from a file card.".into());
                 }
-                return Err("That file cannot be used from a file card.".into());
             }
         }
     }
     Err("That file is not in Screenshots or Downloads.".into())
 }
 
+/// True only for a network share path. The verbatim/device prefixes
+/// on a local drive or volume mount are not a share.
+fn is_true_unc(path: &str) -> bool {
+    let s = path.replace('/', "\\").to_lowercase();
+    s.starts_with(r"\\?\unc\")
+        || (s.starts_with(r"\\") && !s.starts_with(r"\\?\") && !s.starts_with(r"\\.\"))
+}
+
 /// Canonical paths carry the \\?\ verbatim prefix; Explorer, the
-/// opener and CF_HDROP all prefer the plain drive path.
+/// opener and CF_HDROP all prefer the plain drive path. Only a
+/// drive-letter remainder is stripped: a volume mount or UNC form
+/// stays verbatim so it still resolves when echoed back.
 fn plain_path(path: &Path) -> String {
-    let s = path.to_string_lossy().into_owned();
-    match s.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.to_lowercase().starts_with("unc\\") => rest.to_string(),
-        _ => s,
+    let s = path.to_string_lossy().replace('/', "\\");
+    for prefix in [r"\\?\", r"\\.\"] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            let b = rest.as_bytes();
+            if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
+                return rest.to_string();
+            }
+        }
     }
+    s
 }
 
 #[tauri::command]
@@ -909,6 +938,48 @@ mod tests {
     fn plain_path_strips_verbatim_prefix_only() {
         assert_eq!(plain_path(Path::new(r"\\?\C:\Users\dark\Downloads\a.zip")), r"C:\Users\dark\Downloads\a.zip");
         assert_eq!(plain_path(Path::new(r"C:\Users\dark\Downloads\a.zip")), r"C:\Users\dark\Downloads\a.zip");
+        assert_eq!(plain_path(Path::new(r"\\.\C:\Users\dark\Downloads\a.zip")), r"C:\Users\dark\Downloads\a.zip");
+        // Volume mounts and shares stay verbatim so they still resolve.
+        assert_eq!(
+            plain_path(Path::new(r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\Users\dark\Downloads\a.zip")),
+            r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\Users\dark\Downloads\a.zip"
+        );
+        assert_eq!(
+            plain_path(Path::new(r"\\?\UNC\server\share\a.zip")),
+            r"\\?\UNC\server\share\a.zip"
+        );
+    }
+
+    #[test]
+    fn card_files_allow_every_local_path_form() {
+        // Exact names from the failing cards, in every form the
+        // watcher, payload or frontend echo can carry.
+        for p in [
+            r"C:\Users\youss\Downloads\paranoia-windows (16).zip",
+            r"\\?\C:\Users\youss\Downloads\paranoia-windows (16).zip",
+            r"\\.\C:\Users\youss\Downloads\paranoia-windows (16).zip",
+            "//?/C:/Users/youss/Downloads/paranoia-windows (16).zip",
+            "C:/Users/youss/Downloads/paranoia-windows (16).zip",
+            r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\Users\youss\Downloads\paranoia-windows (16).zip",
+            r"C:\Users\youss\Pictures\Screenshots\Screenshot 2026-12-25 005209.png",
+            r"\\?\C:\Users\youss\Pictures\Screenshots\Screenshot 2026-12-25 005209.png",
+            r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\Users\youss\Pictures\Screenshots\Screenshot 2026-12-25 005209.png",
+        ] {
+            assert!(!open_blocked(p), "should allow {p}");
+            assert!(!is_true_unc(p), "not a share {p}");
+        }
+        for p in [
+            r"\\server\share\paranoia-windows (16).zip",
+            "//server/share/paranoia-windows (16).zip",
+            r"\\?\UNC\server\share\Screenshot 2026-12-25 005209.png",
+            r"\\?\C:\Users\youss\Downloads\setup.exe",
+            r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\Users\youss\Downloads\run.ps1",
+            r"C:\Users\youss\Downloads\game.lnk",
+        ] {
+            assert!(open_blocked(p), "should block {p}");
+        }
+        assert!(is_true_unc(r"\\server\share\a.zip"));
+        assert!(is_true_unc(r"\\?\UNC\server\share\a.zip"));
     }
 
     #[test]
