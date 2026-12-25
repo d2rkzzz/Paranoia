@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, Runtime, WebviewWindowBuilder};
 
-/// Folder holding the exe, when portable mode is on.
+/// Folder holding the exe, when portable mode is on (marker present).
 pub fn portable_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.to_path_buf();
