@@ -12,7 +12,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter};
 use windows::{
-    core::{implement, w, GUID, PCWSTR},
+    core::{implement, interface, w, GUID, HRESULT, IUnknown, IUnknown_Vtbl, PCWSTR},
     Devices::{
         Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice},
         Enumeration::{DeviceInformation, DeviceWatcher},
@@ -31,13 +31,21 @@ use windows::{
                 DEVPROP_TYPE_UINT32,
             },
         },
-        Foundation::DEVPROPKEY,
+        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
+        Foundation::{DEVPROPKEY, PROPERTYKEY},
         Globalization::{GetLocaleInfoEx, LCIDToLocaleName},
         Media::Audio::{
-            eCapture, eConsole, eRender, Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl}, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, DEVICE_STATE, EDataFlow, ERole,
+            eCapture, eCommunications, eConsole, eMultimedia, eRender, Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl}, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
             MMDeviceEnumerator,
         },
-        System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
+        System::{
+            Com::{
+                StructuredStorage::{PropVariantClear, PROPVARIANT},
+                CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+                STGM_READ,
+            },
+            Variant::VT_LPWSTR,
+        },
         UI::{
             Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, GetKeyboardLayout, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP},
             WindowsAndMessaging::{
@@ -282,6 +290,163 @@ pub fn output_toggle(app: &AppHandle) {
     let (v, muted) = volume_get_inner();
     volume_set_mute_inner(!muted);
     emit(app, "volume", v as f64, !muted, String::new());
+}
+
+/// One active playback endpoint for the Home quick switcher.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioOutput {
+    pub id: String,
+    pub name: String,
+    /// True for the console-role default (the device the volume slider drives).
+    pub is_default: bool,
+}
+
+// Windows has no public API to change the default endpoint. The Sound
+// control panel uses this undocumented COM interface, whose vtable layout
+// has been stable since Windows 7. Only SetDefaultEndpoint is called; the
+// ten methods before it are declared so its slot index lines up.
+#[allow(non_snake_case)]
+#[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+unsafe trait IPolicyConfig: IUnknown {
+    unsafe fn GetMixFormat(&self, id: PCWSTR, format: *mut *mut std::ffi::c_void) -> HRESULT;
+    unsafe fn GetDeviceFormat(&self, id: PCWSTR, is_default: i32, format: *mut *mut std::ffi::c_void) -> HRESULT;
+    unsafe fn ResetDeviceFormat(&self, id: PCWSTR) -> HRESULT;
+    unsafe fn SetDeviceFormat(&self, id: PCWSTR, endpoint: *const std::ffi::c_void, mix: *const std::ffi::c_void) -> HRESULT;
+    unsafe fn GetProcessingPeriod(&self, id: PCWSTR, is_default: i32, default_period: *mut i64, min_period: *mut i64) -> HRESULT;
+    unsafe fn SetProcessingPeriod(&self, id: PCWSTR, period: *const i64) -> HRESULT;
+    unsafe fn GetShareMode(&self, id: PCWSTR, mode: *mut std::ffi::c_void) -> HRESULT;
+    unsafe fn SetShareMode(&self, id: PCWSTR, mode: *const std::ffi::c_void) -> HRESULT;
+    unsafe fn GetPropertyValue(&self, id: PCWSTR, key: *const PROPERTYKEY, value: *mut PROPVARIANT) -> HRESULT;
+    unsafe fn SetPropertyValue(&self, id: PCWSTR, key: *const PROPERTYKEY, value: *const PROPVARIANT) -> HRESULT;
+    unsafe fn SetDefaultEndpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
+    unsafe fn SetEndpointVisibility(&self, id: PCWSTR, visible: i32) -> HRESULT;
+}
+
+/// CPolicyConfigClient, the class behind IPolicyConfig.
+const POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+
+/// Every role moves together: a switch that left communications on the old
+/// headset would read as half-broken in calls.
+const OUTPUT_ROLES: [ERole; 3] = [eConsole, eMultimedia, eCommunications];
+
+fn device_id(dev: &IMMDevice) -> Option<String> {
+    unsafe {
+        let raw = dev.GetId().ok()?;
+        let id = raw.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(raw.0 as *const std::ffi::c_void));
+        if id.is_empty() { None } else { Some(id) }
+    }
+}
+
+fn device_name(dev: &IMMDevice) -> String {
+    unsafe {
+        let Ok(store) = dev.OpenPropertyStore(STGM_READ) else {
+            return "Unknown output".into();
+        };
+        let Ok(mut value) = store.GetValue(&PKEY_Device_FriendlyName) else {
+            return "Unknown output".into();
+        };
+        let inner = &value.Anonymous.Anonymous;
+        let name = if inner.vt == VT_LPWSTR {
+            inner.Anonymous.pwszVal.to_string().unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let _ = PropVariantClear(&mut value);
+        if name.trim().is_empty() { "Unknown output".into() } else { name }
+    }
+}
+
+fn audio_outputs_inner() -> Result<Vec<AudioOutput>, String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            .map_err(|_| "Audio devices are unavailable.".to_string())?;
+        let default_id = en
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .ok()
+            .and_then(|d| device_id(&d));
+        let collection = en
+            .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+            .map_err(|_| "Audio devices are unavailable.".to_string())?;
+        let count = collection.GetCount().unwrap_or(0);
+        let mut out = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            // A device unplugged mid-enumeration is skipped, not an error.
+            let Ok(dev) = collection.Item(i) else { continue };
+            let Some(id) = device_id(&dev) else { continue };
+            out.push(AudioOutput {
+                is_default: default_id.as_deref() == Some(id.as_str()),
+                name: device_name(&dev),
+                id,
+            });
+        }
+        // Default first so the chip and the check agree at a glance; the
+        // rest keep Windows' own order.
+        out.sort_by_key(|d| !d.is_default);
+        Ok(out)
+    }
+}
+
+#[tauri::command]
+pub fn audio_outputs(window: tauri::WebviewWindow) -> Result<Vec<AudioOutput>, String> {
+    if window.label() != "notch" {
+        return Err("Audio devices are unavailable.".into());
+    }
+    audio_outputs_inner()
+}
+
+fn set_default_all_roles(policy: &IPolicyConfig, id: &str) -> Result<(), ()> {
+    let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
+    for role in OUTPUT_ROLES {
+        unsafe { policy.SetDefaultEndpoint(PCWSTR(wide.as_ptr()), role) }
+            .ok()
+            .map_err(|_| ())?;
+    }
+    Ok(())
+}
+
+/// Switch the default playback device for console, multimedia and
+/// communications together. Clean failure: the id must be an active render
+/// endpoint, and if any role refuses, the previous default is restored for
+/// every role before the error reaches the UI, so the optimistic check in
+/// Home can simply revert.
+#[tauri::command]
+pub fn audio_output_set(
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<Vec<AudioOutput>, String> {
+    if window.label() != "notch" {
+        return Err("Audio devices are unavailable.".into());
+    }
+    let before = audio_outputs_inner()?;
+    let previous = before.iter().find(|d| d.is_default).map(|d| d.id.clone());
+    if !before.iter().any(|d| d.id == id) {
+        return Err("That output is no longer available.".into());
+    }
+    if previous.as_deref() == Some(id.as_str()) {
+        return Ok(before);
+    }
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+    let policy: IPolicyConfig = unsafe {
+        CoCreateInstance(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
+            .map_err(|_| "Windows refused the output switch.".to_string())?
+    };
+    if set_default_all_roles(&policy, &id).is_err() {
+        // Half-applied is worse than not applied: put every role back.
+        if let Some(prev) = &previous {
+            let _ = set_default_all_roles(&policy, prev);
+        }
+        drop_cached_endpoint(eRender);
+        return Err("Windows refused the output switch.".into());
+    }
+    // The volume slider must drive the new device, not the cached old one.
+    drop_cached_endpoint(eRender);
+    DEV_DIRTY.store(true, Ordering::SeqCst);
+    audio_outputs_inner()
 }
 
 fn lang_name(langid: u16) -> (String, String) {
@@ -1015,7 +1180,13 @@ pub fn start(app: AppHandle) {
 
 #[cfg(test)]
 mod lock_tests {
-    use super::{brightness_changed, lock_diff, poll_sleep};
+    use super::{brightness_changed, lock_diff, poll_sleep, OUTPUT_ROLES};
+    use windows::Win32::Media::Audio::{eCommunications, eConsole, eMultimedia};
+
+    #[test]
+    fn output_switch_moves_every_role() {
+        assert_eq!(OUTPUT_ROLES, [eConsole, eMultimedia, eCommunications]);
+    }
     use std::time::Duration;
 
     #[test]

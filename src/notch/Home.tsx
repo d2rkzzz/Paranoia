@@ -63,10 +63,17 @@ function VolumeBar() {
     const up = () => {
       dragging.current = false;
     };
+    const switched = () => {
+      invoke<[number, boolean]>("volume_get")
+        .then(([v, m]) => { setVol(Math.round(v * 100)); setMuted(m); })
+        .catch(() => {});
+    };
+    window.addEventListener("paranoia-output-switched", switched);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     window.addEventListener("blur", up);
     return () => {
+      window.removeEventListener("paranoia-output-switched", switched);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       window.removeEventListener("blur", up);
@@ -143,6 +150,11 @@ function AudioToggles() {
   useEffect(() => {
     invoke<boolean>("mic_get").then(setMic).catch(() => { /* unknown: stays disabled */ });
     invoke<[number, boolean]>("volume_get").then(([, m]) => setOut(m)).catch(() => { /* unknown: stays disabled */ });
+    const switched = () => {
+      invoke<[number, boolean]>("volume_get").then(([, m]) => setOut(m)).catch(() => {});
+    };
+    window.addEventListener("paranoia-output-switched", switched);
+    return () => window.removeEventListener("paranoia-output-switched", switched);
   }, []);
   // Output mute also changes from the slider speaker / media keys.
   useEvent<{ kind: string; value: number; on: boolean }>("overlay", (o) => {
@@ -170,6 +182,138 @@ function AudioToggles() {
     <span className="audio-toggles">
       {btn(mic, "mic", "microphone", (m) => { setMic(m); void invoke("mic_set_mute", { muted: m }).catch(() => setMic(!m)); })}
       {btn(out, "headset", "output", (m) => { setOut(m); void invoke("volume_set_mute", { muted: m }).catch(() => setOut(!m)); })}
+    </span>
+  );
+}
+
+type AudioOutput = { id: string; name: string; isDefault: boolean };
+
+/** Quick output switcher: current device chip beside the mute toggles,
+ *  popover list below it. Switching is optimistic; a refused switch
+ *  reverts the check and says so in the popover instead of lying. */
+function OutputSwitcher() {
+  const [devices, setDevices] = useState<AudioOutput[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
+  const timer = useRef(0);
+  const panelOpen = usePanelOpen();
+  const refresh = () => {
+    invoke<AudioOutput[]>("audio_outputs")
+      .then((list) => { setDevices(list); setError(""); })
+      .catch(() => setError("Audio devices are unavailable."));
+  };
+  // Fresh list each time the panel opens: headsets come and go while the
+  // pill is collapsed, and a stale list would offer dead devices.
+  useEffect(() => {
+    if (panelOpen) refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelOpen]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const close = () => {
+    if (!open) return;
+    setOpen(false);
+    setClosing(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setClosing(false), 160);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const current = devices?.find((d) => d.isDefault) ?? devices?.[0];
+  const pick = (d: AudioOutput) => {
+    if (busy || d.isDefault) { close(); return; }
+    const before = devices;
+    setBusy(d.id);
+    setError("");
+    setDevices((list) => list?.map((x) => ({ ...x, isDefault: x.id === d.id })) ?? list);
+    invoke<AudioOutput[]>("audio_output_set", { id: d.id })
+      .then((list) => {
+        setDevices(list);
+        setBusy(null);
+        close();
+        // Volume/mute belong to the new device now; nudge the slider and
+        // toggles to re-read instead of showing the old device's level.
+        void invoke<[number, boolean]>("volume_get").catch(() => {});
+        window.dispatchEvent(new CustomEvent("paranoia-output-switched"));
+      })
+      .catch((e) => {
+        setDevices(before);
+        setBusy(null);
+        setError(typeof e === "string" ? e : "Windows refused the output switch.");
+      });
+  };
+  return (
+    <span className="output-switch" ref={rootRef}>
+      <button
+        ref={chipRef}
+        type="button"
+        className={`output-chip${open ? " open" : ""}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={current ? `Audio output: ${current.name}. Switch output` : "Audio output. Switch output"}
+        title={current ? `Output: ${current.name}` : "Switch audio output"}
+        onClick={() => {
+          if (open) return close();
+          setClosing(false);
+          setOpen(true);
+          refresh();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); close(); }
+        }}
+      >
+        <Icon name="headset" size={15} />
+        <span className="output-name ellipsis">{current?.name ?? "Output"}</span>
+        <span className="drop-chev"><Icon name="chevR" size={12} /></span>
+      </button>
+      {(open || closing) && (
+        <div
+          role="listbox"
+          aria-label="Audio output"
+          className={`drop-menu output-menu${open ? " is-open" : " is-closing"}`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              close();
+              chipRef.current?.focus();
+            }
+          }}
+        >
+          <div className="output-head">Audio output</div>
+          {devices === null && !error && <div className="output-note">Looking for outputs…</div>}
+          {devices !== null && devices.length === 0 && <div className="output-note">No active outputs found.</div>}
+          {devices?.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              role="option"
+              aria-selected={d.isDefault}
+              disabled={busy !== null}
+              className={`drop-item${d.isDefault ? " on" : ""}`}
+              title={d.name}
+              onClick={() => pick(d)}
+            >
+              <span className="ellipsis">{d.name}</span>
+              {busy === d.id ? <span className="output-busy">Switching…</span> : d.isDefault && <Icon name="check" size={12} />}
+            </button>
+          ))}
+          {devices !== null && devices.length === 1 && !error && (
+            <div className="output-note">Only one output is active.</div>
+          )}
+          {error && <div className="output-note error" role="alert">{error}</div>}
+        </div>
+      )}
     </span>
   );
 }
@@ -353,7 +497,10 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                   </div>
                 )}
               </div>
-              {!s.minimal && <AudioToggles />}
+              <span className="music-top-actions">
+                {!s.minimal && <AudioToggles />}
+                <OutputSwitcher />
+              </span>
             </div>
             {media.duration > 0 && (
               <div className="progress tnum">
@@ -471,6 +618,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
             <div className="faint" style={{ maxWidth: 300, lineHeight: 1.5, fontSize: 12 }}>
               Play something in Spotify, Apple Music or YouTube in your browser. It shows up here with lyrics.
             </div>
+            <div style={{ marginTop: 10 }}><OutputSwitcher /></div>
           </div>
         )}
       </div>

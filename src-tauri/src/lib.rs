@@ -992,6 +992,8 @@ pub fn run() {
             sysmon::volume_set_mute,
             sysmon::mic_get,
             sysmon::mic_set_mute,
+            sysmon::audio_outputs,
+            sysmon::audio_output_set,
             clip::clip_list,
             clip::clip_copy,
             clip::clip_paste,

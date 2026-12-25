@@ -1027,6 +1027,38 @@ html[data-reduce-gpu="1"] .island.s-glass::after { display: none; }
 .ly-seek { cursor: pointer; }
 .ly-seek:hover { opacity: 1; color: var(--text); }
 
+/* output-switch: current playback device chip + popover list, under the
+   mic/output mute toggles. Quiet chrome, one accent (the check), menu
+   reuses the drop-menu morph (transform/opacity, close faster). */
+.music-top-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; align-self: flex-start; flex: none; }
+.output-switch { position: relative; display: inline-flex; }
+.output-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 9px;
+  border-radius: 10px; color: var(--dim); font-size: 11px; font-weight: 600;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line);
+  transition: color 0.18s var(--ease), background 0.18s var(--ease), border-color 0.18s var(--ease), transform 0.18s var(--ease);
+}
+.output-chip:hover { color: #fff; background: rgba(255, 255, 255, 0.11); }
+.output-chip:active { transform: scale(0.96); }
+.output-chip.open { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.output-chip.open .drop-chev { transform: rotate(-90deg); }
+.output-name { max-width: 92px; }
+.home.minimal .output-name { display: none; }
+.output-menu {
+  left: auto; right: 0; width: 236px; max-height: 188px; transform-origin: top right;
+}
+.home.minimal .output-menu { max-height: 150px; }
+.output-head { padding: 5px 8px 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.output-note { padding: 5px 8px 6px; font-size: 11px; color: var(--dim); line-height: 1.45; }
+.output-note.error { color: var(--bad); animation: err-shake 0.28s linear; }
+.output-busy { flex: none; font-size: 11px; color: var(--dim); }
+@media (prefers-reduced-motion: reduce) {
+  .output-chip, .output-menu { transition: none; }
+  .output-note.error { animation: none; }
+}
+html[data-reduce-gpu="1"] .output-menu { transition: none; }
+html[data-reduce-gpu="1"] .output-note.error { animation: none; }
+
 /* calendar-todo */
 /* Calendar tab: legend under the month grid, compact notifications. */
 .cal-legend { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--faint); }
@@ -2296,7 +2328,7 @@ html[data-reduce-gpu="1"] .acc, html[data-reduce-gpu="1"] .acc-inner { transitio
    let panel content exceed island height and clip the bottom. */
 .island.dyn-on > .pill, .island.dyn-on > .panel { z-index: 2; }
 .island.dyn-on .card, .island.dyn-on .widget, .island.dyn-on .todo-card, .island.dyn-on .shelf-tile, .island.dyn-on .clip-item { background: color-mix(in srgb, var(--card) 58%, transparent); }
-.island.dyn-on .tab.on, .island.dyn-on .session-chip, .island.dyn-on .audio-toggle, .island.dyn-on .chip { background: color-mix(in srgb, var(--card2) 62%, transparent); }
+.island.dyn-on .tab.on, .island.dyn-on .session-chip, .island.dyn-on .audio-toggle, .island.dyn-on .output-chip, .island.dyn-on .chip { background: color-mix(in srgb, var(--card2) 62%, transparent); }
 
 .island.dyn-on .widget, .island.dyn-on .card {
   box-shadow: 0 1px 2px rgba(0,0,0,0.10), 0 6px 16px rgba(0,0,0,0.14), 0 18px 38px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.10);
