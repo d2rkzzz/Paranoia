@@ -306,7 +306,8 @@ pub struct AudioOutput {
 // control panel uses this undocumented COM interface, whose vtable layout
 // has been stable since Windows 7. Only SetDefaultEndpoint is called; the
 // ten methods before it are declared so its slot index lines up.
-#[allow(non_snake_case)]
+// Method names keep their Windows casing; the interface macro rejects
+// non-doc attributes, so no #[allow] here (warnings only).
 #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
 unsafe trait IPolicyConfig: IUnknown {
     unsafe fn GetMixFormat(&self, id: PCWSTR, format: *mut *mut std::ffi::c_void) -> HRESULT;
