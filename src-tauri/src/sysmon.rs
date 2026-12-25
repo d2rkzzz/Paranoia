@@ -132,6 +132,22 @@ fn gate_on(app: &AppHandle, gate: u8) -> bool {
     GATES.load(Ordering::Relaxed) & gate != 0 && !crate::notch::is_hidden(app)
 }
 
+/// Next sleep for a sysmon poller. While power-gated (Energy Saver,
+/// display off or session locked; battery alone never gates) the loop
+/// does no work and only re-checks the gate every 300ms, the cursor
+/// poller's gated rate, so ungating resumes within 300ms instead of
+/// waiting out a full poll interval.
+fn poll_sleep(base_ms: u64, gated: bool) -> Duration {
+    Duration::from_millis(if gated { 300 } else { base_ms })
+}
+
+/// Brightness overlay decision. The baseline is kept across a
+/// power-gated stretch, so a change made while gated still emits on
+/// the first read after ungating; no baseline yet means no flash.
+fn brightness_changed(last: Option<u8>, now: u8) -> bool {
+    matches!(last, Some(lb) if lb != now)
+}
+
 fn endpoint() -> Option<IAudioEndpointVolume> {
     endpoint_for(eRender)
 }
@@ -615,7 +631,7 @@ pub fn start(app: AppHandle) {
         let mut pending_hkl: Option<(isize, u8)> = None;
         let mut was_on = [false; 3]; // volume, caps, lang
         loop {
-            thread::sleep(Duration::from_millis(150));
+            thread::sleep(poll_sleep(150, crate::sysevents::power_gated()));
             if STOP.load(Ordering::SeqCst) {
                 if let Some(e) = &ep {
                     let _ = unsafe { e.UnregisterControlChangeNotify(&vol_events) };
@@ -624,6 +640,14 @@ pub fn start(app: AppHandle) {
                     let _ = unsafe { en.UnregisterEndpointNotificationCallback(&dev_events) };
                 }
                 return;
+            }
+            // Power-gated: no key/layout/volume reads and no overlays.
+            // was_on resets so the first ungated poll re-baselines
+            // instead of flashing for a change made while gated;
+            // VOL_DIRTY/DEV_DIRTY stay set and are consumed on return.
+            if crate::sysevents::power_gated() {
+                was_on = [false; 3];
+                continue;
             }
             // A hardware volume key recently down is what may peek; a
             // background app changing volume must not flash the pill.
@@ -939,11 +963,21 @@ pub fn start(app: AppHandle) {
         let Ok(conn) = wmi::WMIConnection::with_namespace_path("root\\WMI", com) else { return };
         let mut last: Option<u8> = None;
         let mut failures = 0;
+        let mut gated = crate::sysevents::power_gated();
         loop {
-            thread::sleep(Duration::from_millis(1200));
+            thread::sleep(poll_sleep(1200, gated));
             if STOP.load(Ordering::SeqCst) {
                 return;
             }
+            // Power-gated: no WMI query, and `last` is kept (unlike the
+            // toggle-off path below) so a brightness change made while
+            // gated emits on the first ungated read, which runs at
+            // once instead of after another 1200ms sleep.
+            if crate::sysevents::power_gated() {
+                gated = true;
+                continue;
+            }
+            gated = false;
             if !gate_on(&app, GATE_BRIGHTNESS) {
                 last = None; // re-baseline on return, no stale flash
                 continue;
@@ -952,10 +986,8 @@ pub fn start(app: AppHandle) {
                 Ok(v) if !v.is_empty() => {
                     failures = 0;
                     let b = v[0].current_brightness;
-                    if let Some(lb) = last {
-                        if lb != b {
-                            emit(&app, "brightness", b as f64 / 100.0, false, String::new());
-                        }
+                    if brightness_changed(last, b) {
+                        emit(&app, "brightness", b as f64 / 100.0, false, String::new());
                     }
                     last = Some(b);
                 }
@@ -972,7 +1004,26 @@ pub fn start(app: AppHandle) {
 
 #[cfg(test)]
 mod lock_tests {
-    use super::lock_diff;
+    use super::{brightness_changed, lock_diff, poll_sleep};
+    use std::time::Duration;
+
+    #[test]
+    fn poll_sleep_scales_only_while_gated() {
+        assert_eq!(poll_sleep(150, false), Duration::from_millis(150));
+        assert_eq!(poll_sleep(1200, false), Duration::from_millis(1200));
+        // Gated re-check is prompt for both loops, never a full interval.
+        assert_eq!(poll_sleep(150, true), Duration::from_millis(300));
+        assert_eq!(poll_sleep(1200, true), Duration::from_millis(300));
+    }
+
+    #[test]
+    fn brightness_baseline_survives_gate() {
+        // Change made while gated: preserved baseline still emits.
+        assert!(brightness_changed(Some(50), 80));
+        assert!(!brightness_changed(Some(50), 50));
+        // No baseline yet (startup gated): first read stays quiet.
+        assert!(!brightness_changed(None, 80));
+    }
 
     #[test]
     fn baseline_suppressed() {

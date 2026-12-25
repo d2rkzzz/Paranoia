@@ -211,7 +211,7 @@ fn publish(app: &AppHandle, shared: &Arc<Mutex<AwakeState>>, state: AwakeState) 
     if let Ok(mut s) = shared.lock() {
         *s = state;
     }
-    let _ = app.emit("keep-awake", AwakeStatus::from(state));
+    let _ = app.emit_to("notch", "keep-awake", AwakeStatus::from(state));
 }
 
 /// Release the hold and join the parked thread. Called on app exit.

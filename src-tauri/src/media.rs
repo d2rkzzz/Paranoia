@@ -462,13 +462,13 @@ pub fn start(app: AppHandle) {
                     if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
                         *c = cover.clone();
                     }
-                    let _ = app.emit("media-cover", cover);
+                    let _ = app.emit_to("notch", "media-cover", cover);
                 } else if first && cover.is_none() {
                     // Clear the previous song's art/colors immediately.
                     if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
                         *c = None;
                     }
-                    let _ = app.emit("media-cover", Option::<String>::None);
+                    let _ = app.emit_to("notch", "media-cover", Option::<String>::None);
                 }
                 if !cover_done && cover_tries <= COVER_RETRY_MS.len() {
                     cover_next = Instant::now() + Duration::from_millis(COVER_RETRY_MS[cover_tries - 1]);
@@ -482,7 +482,7 @@ pub fn start(app: AppHandle) {
                 if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
                     *c = None;
                 }
-                let _ = app.emit("media-cover", Option::<String>::None);
+                let _ = app.emit_to("notch", "media-cover", Option::<String>::None);
             }
 
             let changed = {
@@ -500,7 +500,7 @@ pub fn start(app: AppHandle) {
                 *l = state.clone();
             }
             if changed {
-                let _ = app.emit("media", state.clone());
+                let _ = app.emit_to("notch", "media", state.clone());
                 last_emitted = state;
             }
         }

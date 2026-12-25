@@ -45,6 +45,30 @@ const TTL_MS: u64 = 30 * 86400_000;
 /// 20MP covers a 5K screenshot; the byte cap bounds the raw RGBA buffer.
 const MAX_IMAGE_PIXELS: u64 = 20_000_000;
 const MAX_IMAGE_BYTES: usize = 96 * 1024 * 1024;
+/// Decoded PNG cap, checked from the header before allocating the frame
+/// buffer: a crafted header must not force a huge allocation.
+const MAX_PNG_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+
+/// Validate PNG header dimensions, then the decoded size, before the
+/// caller allocates. `output_size` is only evaluated once the pixel
+/// count is known sane, so its arithmetic cannot overflow first.
+pub(crate) fn checked_png_output_size(
+    width: u32,
+    height: u32,
+    output_size: impl FnOnce() -> usize,
+) -> Result<usize, String> {
+    let pixels = (width as u64)
+        .checked_mul(height as u64)
+        .ok_or_else(|| "image too large to copy".to_string())?;
+    if width == 0 || height == 0 || pixels > MAX_IMAGE_PIXELS {
+        return Err("image too large to copy".into());
+    }
+    let size = output_size();
+    if size > MAX_PNG_OUTPUT_BYTES {
+        return Err("image too large to copy".into());
+    }
+    Ok(size)
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -433,7 +457,7 @@ fn capture(app: &AppHandle, seq: u32, last_seq: &mut u32) {
         }
     }
     if added {
-        let _ = app.emit("clipboard-changed", ());
+        let _ = app.emit_to("notch", "clipboard-changed", ());
     }
 }
 
@@ -782,7 +806,10 @@ fn copy_item(app: &AppHandle, dir: &std::path::Path, item: &ClipItem) -> Result<
             if !image_inside(dir, &item.image) { return Err("image outside clipboard folder".into()); }
             let dec = png::Decoder::new(std::io::BufReader::new(fs::File::open(&item.image).map_err(|e| e.to_string())?));
             let mut reader = dec.read_info().map_err(|e| e.to_string())?;
-            let mut buf = vec![0; reader.output_buffer_size()];
+            let size = checked_png_output_size(reader.info().width, reader.info().height, || {
+                reader.output_buffer_size()
+            })?;
+            let mut buf = vec![0; size];
             let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
             buf.truncate(info.buffer_size());
             cb.set_image(arboard::ImageData {
@@ -1001,7 +1028,7 @@ pub fn clip_delete(app: AppHandle, window: tauri::WebviewWindow, store: State<'_
         }
     }
     drop(items);
-    let _ = app.emit("clipboard-changed", ());
+    let _ = app.emit_to("notch", "clipboard-changed", ());
     Ok(())
 }
 
@@ -1018,7 +1045,7 @@ pub fn clip_pin(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, C
     store.save(&next)?;
     *items = next;
     drop(items);
-    let _ = app.emit("clipboard-changed", ());
+    let _ = app.emit_to("notch", "clipboard-changed", ());
     Ok(())
 }
 
@@ -1041,7 +1068,7 @@ pub fn clip_clear(app: AppHandle, window: tauri::WebviewWindow, store: State<'_,
     for f in drop_files {
         remove_image(&store.dir, &f);
     }
-    let _ = app.emit("clipboard-changed", ());
+    let _ = app.emit_to("notch", "clipboard-changed", ());
     Ok(())
 }
 
@@ -1142,5 +1169,19 @@ mod tests {
         assert_eq!(removed.len(), 1);
         assert_eq!(items.len(), 1);
         assert!(items[0].pinned);
+    }
+    #[test]
+    fn png_size_guard_rejects_before_allocating() {
+        // Sane header passes and returns the decoded size.
+        assert_eq!(checked_png_output_size(1920, 1080, || 1920 * 1080 * 4), Ok(1920 * 1080 * 4));
+        // Exactly at both caps passes.
+        assert_eq!(checked_png_output_size(5000, 4000, || MAX_PNG_OUTPUT_BYTES), Ok(MAX_PNG_OUTPUT_BYTES));
+        // Zero, over-pixel-cap and huge dimensions reject without
+        // ever evaluating the output size.
+        for (w, h) in [(0, 1080), (1920, 0), (5001, 4000), (u32::MAX, u32::MAX)] {
+            assert!(checked_png_output_size(w, h, || panic!("must not evaluate")).is_err(), "{w}x{h}");
+        }
+        // Decoded buffer over the byte cap rejects even under the pixel cap.
+        assert!(checked_png_output_size(5000, 4000, || MAX_PNG_OUTPUT_BYTES + 1).is_err());
     }
 }

@@ -732,8 +732,8 @@ pub fn run() {
                         .unwrap_or_else(|_| (String::new(), false, 1.0, 0.0));
                     notch::place(&n2, &picked, open, scale, pill_bottom);
                 }
-                // Shelf drops saved in Rust; the JS onDragDropEvent handler
-                // is the fallback and dedupe makes double delivery harmless.
+                // Shelf drops saved here only; the JS onDragDropEvent
+                // handler gets the same drop but must not save/flash.
                 tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Enter { .. })
                 | tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Over { .. }) => {
                     shelf::on_drag_over(&h2)

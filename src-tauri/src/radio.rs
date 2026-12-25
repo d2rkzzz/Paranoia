@@ -515,7 +515,7 @@ impl Worker {
             return;
         }
         self.last = Some(status.clone());
-        let _ = self.app.emit("radios", status);
+        let _ = self.app.emit_to("notch", "radios", status);
     }
 }
 

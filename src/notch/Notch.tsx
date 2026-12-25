@@ -6,7 +6,7 @@ import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, typ
 import { Icon } from "../ui/Icon";
 import { fmtTime, mediaControl, mediaSelect, mediaSetFollow, mediaSetSpotifyOnly, useEvent, useMedia, useMinuteClock, PanelOpen, type Media } from "../lib/hooks";
 import { focusRemaining, useFocus } from "../lib/data";
-import { kvGet, kvSet, useKv, useSettings, type IdleItemId, type Note, type Settings } from "../lib/store";
+import { kvSet, useKv, useSettings, type IdleItemId, type Note, type Settings } from "../lib/store";
 import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
 import { fmtClock, MoonGlyph } from "../widgets/Widgets";
 import { Home } from "./Home";
@@ -21,7 +21,6 @@ import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fil
 
 // Lazy tabs: only Home loads with the pill; the rest split out and
 // preload on idle so first click still feels instant.
-import type { ShelfItem } from "./Shelf";
 const Calendar = lazy(() => import("./Calendar").then((m) => ({ default: m.Calendar })));
 const Tasks = lazy(() => import("./Tasks").then((m) => ({ default: m.Tasks })));
 const Tools = lazy(() => import("./Tools").then((m) => ({ default: m.Tools })));
@@ -755,7 +754,7 @@ export function Notch() {
       draggingRef.current = v;
       void invoke("notch_set_dragging", { dragging: v });
     };
-    const un = getCurrentWebview().onDragDropEvent(async (e) => {
+    const un = getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
       if (p.type === "enter" || p.type === "over") {
         // `over` repeats constantly; setDragging only invokes on the edge,
@@ -768,43 +767,14 @@ export function Notch() {
         setDragOver(false);
         setDragging(false);
       } else if (p.type === "drop") {
+        // Hover/pin/tab only: Rust owns the shelf write and the one
+        // flash (shelf-drag below). Tauri delivers this same drop to
+        // both handlers, so saving or flashing here too raced the
+        // Rust write and flashed a second, wrong label.
         setDragOver(false);
         setShelfPage("shelf");
         setTab("shelf");
-        try {
-          const paths = (p.paths ?? []).map((x) => x.trim()).filter(Boolean);
-          if (!paths.length) {
-            flash("Nothing to add to the Shelf", "shelf");
-            return;
-          }
-          const list = await kvGet<ShelfItem[]>("shelf", []);
-          // Windows paths are case-insensitive; dedupe against the shelf
-          // and within the dropped batch itself.
-          const known = new Set(list.map((x) => x.path.toLowerCase()));
-          const add: ShelfItem[] = [];
-          for (const path of paths) {
-            const key = path.toLowerCase();
-            if (known.has(key)) continue;
-            known.add(key);
-            // Keep the full name; Shelf displayName strips the extension
-            // once (stripping here too ate "My.App" from "My.App.lnk").
-            const base = path.split(/[\\/]/).pop() ?? path;
-            add.push({ path, name: base, added: Date.now() });
-          }
-          if (add.length) await kvSet("shelf", [...add, ...list]);
-          // Panel stays open on the Shelf either way, so a duplicate drop
-          // still shows the item already there instead of looking lost.
-          flash(
-            add.length
-              ? `Added ${add.length} to the Shelf`
-              : "Already on the Shelf",
-            "shelf",
-          );
-        } finally {
-          // Release the pin only after the save, so the panel cannot
-          // collapse before the new items are on screen.
-          setDragging(false);
-        }
+        setDragging(false);
       }
     });
     return () => {
@@ -813,15 +783,15 @@ export function Notch() {
     };
   }, []);
 
-  // Rust WindowEvent::DragDrop path: Rust already saved the items and
-  // broadcasts kv-changed; JS onDragDropEvent above is the fallback.
-  useEvent<{ over: boolean; added: number | null }>("shelf-drag", (p) => {
+  // Rust WindowEvent::DragDrop path: sole shelf writer. It saves,
+  // broadcasts kv-changed, and this event carries the one flash.
+  useEvent<{ over: boolean; added: number | null; empty: boolean }>("shelf-drag", (p) => {
     setDragOver(p.over);
     if (p.over) { setShelfPage("shelf"); setTab("shelf"); }
     if (p.added != null) {
       setShelfPage("shelf");
       setTab("shelf");
-      flash(p.added ? `Added ${p.added} to the Shelf` : "Already on the Shelf", "shelf");
+      flash(p.empty ? "Nothing to add to the Shelf" : p.added ? `Added ${p.added} to the Shelf` : "Already on the Shelf", "shelf");
     }
   });
 
@@ -860,14 +830,12 @@ export function Notch() {
   }, []);
 
   // Idle rotation: cycles the collapsed pill through the chosen items.
-  // Media, overlays and mini always win; a running focus session wins too
-  // unless Focus is one of the rotating items.
+  // Media, overlays, mini and a running focus session always win.
   const rot = s.idleRotation;
   const idleData = useIdleData(s, rot.enabled || s.minimal);
   const focusOnEarly = focus.mode !== "idle";
   const worldTz = rot.worldTz && s.clocks.includes(rot.worldTz) ? rot.worldTz : s.clocks[0];
   const available: IdleItemId[] = rot.items.filter((id) => {
-    if (id === "focus") return focusOnEarly;
     if (id === "weather") return !!idleData.weather;
     if (id === "prayer") return !!idleData.prayer && idleData.prayer.at.getTime() > now.getTime() - 60_000;
     if (id === "world") return !!worldTz;
@@ -925,7 +893,7 @@ export function Notch() {
     if (!btn) { ind.style.opacity = "0"; return; }
     ind.style.opacity = "1";
     const tx = btn.offsetLeft, tw = btn.offsetWidth, now = performance.now();
-    const paint = (x: number, w: number) => { ind.style.transform = `translateX(${x}px)`; ind.style.width = `${w}px`; };
+    const paint = (x: number, w: number) => { ind.style.transform = `translate3d(${x}px,0,0) scaleX(${w / 92})`; };
     if (!motionOK || !open || !indSpring.current) {
       if (indSpring.current) cancelAnimationFrame(indSpring.current.raf);
       indSpring.current = { x: { x: tx, v: 0, target: tx, t0: now }, w: { x: tw, v: 0, target: tw, t0: now }, raf: 0 };
@@ -1012,8 +980,8 @@ export function Notch() {
   }, [s.notchStyle]);
   useEffect(() => {
     const radius = open ? 26 * openScale : mini ? 18 * scale : 20 * scale;
-    void invoke("notch_set_glass", { enabled: glassOn, radius, ...glassLookRef.current }).catch(() => setGlassFailed(true));
-  }, [glassOn, open, mini, scale, openScale, ready]);
+    void invoke("notch_set_glass", { enabled: glassOn, radius, ...glassLookRef.current, instant: !motionOK }).catch(() => setGlassFailed(true));
+  }, [glassOn, open, mini, scale, openScale, ready, motionOK]);
 
   useEffect(() => {
     const t = window.setTimeout(preloadTabs, 2500);
@@ -1145,12 +1113,6 @@ export function Notch() {
                   <span className="pill-title tnum">
                     {idleData.prayer.name} in {(() => { const left = Math.max(0, idleData.prayer.at.getTime() - now.getTime()); const h = Math.floor(left / 3600_000); const m = Math.floor((left % 3600_000) / 60_000); return h > 0 ? `${h}h ${m}m` : `${m}m`; })()}
                   </span>
-                  <span className="pill-dot" />
-                </>
-              ) : idleItem === "focus" ? (
-                <>
-                  <Icon name="timer" size={15} className="grad-icon" />
-                  <span className="pill-title tnum">{focus.mode === "break" ? "Break" : "Focus"} {fmtClock(focusRemaining(focus, now.getTime()))}</span>
                   <span className="pill-dot" />
                 </>
               ) : idleItem === "weather" && idleData.weather ? (

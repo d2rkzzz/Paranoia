@@ -83,13 +83,13 @@ Exit.
 ## Three styles
 
 <p align="center">
-  <img src="assets/readme/pills.svg" alt="The Paranoia pill in Floating, Classic and Glass styles" />
+  <img src="assets/readme/pills.svg" alt="The Paranoia pill in Island, Notch and Glass styles" />
 </p>
 
-Classic sits attached to the top edge, Floating hovers below it, and Glass is a Liquid
-Glass pill with layered translucency, a specular edge and a tint sampled from your album
-art. You can also minimize the pill to a tiny square or circle that reopens on hover,
-and size the notch from 80% to 150%.
+Notch sits attached to the top edge and Island hovers below it. Glass floats too,
+and bends and frosts the live screen behind the pill, using the GPU. You can also
+minimize the pill to a tiny square or circle that reopens on hover, and size the
+notch from 80% to 150%.
 
 ## Ask and Translate
 
@@ -179,7 +179,7 @@ can read that calendar.
 | Keys | Action |
 | --- | --- |
 | Ctrl+Alt+Space | Ask Paranoia (toggle) |
-| Tab (in Ask) | Switch Ask / Translate |
+| Ctrl+Tab / Ctrl+Shift+Tab (in Ask) | Switch Ask / Translate |
 | Ctrl+Alt+O | Smart OCR |
 | Ctrl+Alt+V | Clipboard history |
 | Ctrl+Alt+D | Open the notch panel |
@@ -207,7 +207,7 @@ applies live:
 - **Media Player:** cover styles (default, rounded, rotating, bouncy, off, with speed and
   intensity sliders), song-title effects (glow, neon, flicker, glitch, gradient), and
   show/hide toggles for artist, album and source app.
-- **Notch & widgets:** Classic/Floating/Glass, notch size from 80% to 150%, which monitor
+- **Notch & widgets:** Notch/Island/Glass, notch size from 80% to 150%, which monitor
   the notch lives on (primary by default; unplug it and the notch falls back to the
   primary screen, then returns when you plug it back in), your 2 Home widgets, weather
   units, world clocks, countdown, focus/water lengths.
@@ -239,16 +239,16 @@ applies live:
 A notch that drains your battery is worse than no notch, so idle work was audited hard:
 pollers slow down when nothing is happening, the pill clock re-renders once a minute,
 equalizer bars animate on the compositor, and loop animations freeze wherever they can't
-be seen. The glass pill deliberately uses layered gradients instead of `backdrop-filter`
-blur. Over a transparent window that blur could never sample the desktop, it only made
-the WebView2 GPU process repaint every frame (about 12% CPU and "Very high" power usage).
-The notch window also shrinks in height when collapsed instead of holding the full
+be seen. Glass bends and frosts the live screen behind the pill, so it uses the GPU
+while it is on. Battery saver (**Settings → Appearance → Motion**) and **Settings →
+General → Reduce GPU usage** turn that live backdrop off and leave a plain frosted
+wash. The notch window also shrinks in height when collapsed instead of holding the full
 panel surface open, loop animations (beatwaves, spinning cover, title effects) step
 at a reduced frame rate, and nothing animates where it can't be seen. The Ask window is
 created on first use, not kept alive hidden from startup. If your GPU still complains,
-**Settings → General → Reduce GPU usage** freezes the looping animations and simplifies
-the Glass sheen. Check it yourself in Task Manager: both `paranoia.exe` and the WebView2
-GPU process should sit at or near 0% while idle, and stay low while music plays.
+Reduce GPU usage also freezes the looping animations. Check it yourself in Task Manager:
+both `paranoia.exe` and the WebView2 GPU process should sit at or near 0% while idle,
+and stay low while music plays.
 
 ## Known limitations
 
@@ -259,8 +259,9 @@ Honest list, so there are no surprises:
   Notifications, then toggle it off and on in Paranoia. Classic Bluetooth devices report
   their connection state reliably; some BLE devices only show after they have been
   present for a few seconds.
-- **Glass** doesn't truly blur or refract the desktop behind it. A transparent window
-  can't sample the desktop. It fakes the depth with gradients, highlights and album tint.
+- **Glass** can hide Paranoia from screenshots, recordings and screen sharing on some
+  PCs. Settings shows a notice under Appearance when yours does this. Switch to Notch
+  or Island if you need Paranoia visible there.
 - **Overlays** appear in addition to Windows' own volume/brightness flyout, not instead of it.
 - **Brightness** only works on screens that report it through WMI (laptops/tablets).
 - **Shelf** can't drag files back out to other apps; use Copy and paste.

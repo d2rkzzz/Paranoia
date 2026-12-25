@@ -1,3 +1,4 @@
+import { pruneCache } from "../src/lib/net";
 // Run: npm run test:logic  (pure logic checks, no Tauri needed)
 declare const process: { exit(code: number): never };
 import { evaluate } from "../src/lib/math";
@@ -10,7 +11,7 @@ import { isNewer } from "../src/lib/update";
 import { springAt, springRetarget, springSettleMs } from "../src/lib/motion";
 import { ByteLru } from "../src/lib/lru";
 import { mediaEqual, type MediaLike } from "../src/lib/media-equal";
-import { keyAction } from "../src/lib/keys";
+import { keyAction, askModeDir } from "../src/lib/keys";
 import { awakeLabel, awakeLeftText, sanitizeAwakeMinutes, sanitizeAwakeStatus } from "../src/lib/awake";
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, sanitizeGlass } from "../src/lib/glass";
 import { radioCanToggle, radioStatusText, radioTarget, sanitizeRadioStatus, sanitizeRadioTile } from "../src/lib/radio";
@@ -372,10 +373,6 @@ eq("fc size kb", formatFileSize(1536), "1.5 KB");
 eq("fc size mb", formatFileSize(12 * 1024 * 1024), "12.0 MB");
 eq("fc meta blocked note", fileCardMeta(fc("download", "setup.exe", "exe", true)).includes("Open is off"), true);
 eq("fc meta plain", fileCardMeta(shot), "Pictures / Screenshots \u00b7 1.5 KB");
-console.log(fail ? `${fail} FAILED` : "ALL PASSED");
-process.exit(fail ? 1 : 0);
-
-
 
 // Collapsed pill priority: overlay > focus > media > clock.
 eq("pill idle", pillDisplay({ overlay: false, focusMode: "idle", mediaHas: false }), { display: "clock", wavebeats: false });
@@ -393,3 +390,51 @@ eq("fmt NaN", formatFocusRemaining(NaN), "00:00");
 eq("progress half", focusProgress(500, 1000), 0.5);
 eq("progress clamp", focusProgress(-1, 1000), 1);
 eq("progress no total", focusProgress(500, undefined), 0);
+
+// Cache prune: dated prayer keys must not pile up forever, but the stale
+// offline fallback, the calendar cache and non-cache keys survive.
+{
+  const day = 86400_000;
+  const now = 100 * day;
+  const store = new Map<string, string>([
+    ["c:pr3:01-01-2026:35.7,-5.8:21:0", JSON.stringify({ t: now - 31 * day, v: {} })],
+    ["c:pr3:20-12-2026:35.7,-5.8:21:0", JSON.stringify({ t: now - 8 * day, v: {} })], // past 7d TTL, still fallback
+    ["c:wx:35.70,-5.80:celsius", JSON.stringify({ t: now, v: {} })],
+    ["c:broken", "not json"],
+    ["c:notime", JSON.stringify({ v: 1 })],
+    ["c:future", JSON.stringify({ t: now + day, v: 1 })],
+    ["c:cal", JSON.stringify({ at: now - 90 * day, urls: "x", events: [], errors: [] })],
+    ["last-ocr", "keep me"],
+  ]);
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    get length() { return store.size; },
+    key: (i: number) => [...store.keys()][i] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  pruneCache(now);
+  eq("pruneCache keeps fallback/cal/other", [...store.keys()].sort(), [
+    "c:cal", "c:future", "c:pr3:20-12-2026:35.7,-5.8:21:0", "c:wx:35.70,-5.80:celsius", "last-ocr",
+  ]);
+}
+// Ask Tab: Ctrl+Tab switches, Shift reverses; plain Tab stays navigation.
+const amd = (over: Partial<Parameters<typeof askModeDir>[0]>) =>
+  askModeDir({ key: "Tab", ctrl: true, shift: false, alt: false, meta: false, composing: false, repeat: false, ...over });
+eq("ask ctrl+tab forward", amd({}), 1);
+eq("ask ctrl+shift+tab reverse", amd({ shift: true }), -1);
+eq("ask plain tab is navigation", amd({ ctrl: false }), null);
+eq("ask shift+tab is reverse navigation", amd({ ctrl: false, shift: true }), null);
+eq("ask tab while composing (IME)", amd({ composing: true }), null);
+eq("ask alt+tab left to OS", amd({ alt: true }), null);
+eq("ask meta+tab left to OS", amd({ meta: true }), null);
+eq("ask ctrl+tab repeat held", amd({ repeat: true }), null);
+eq("ask ctrl+other key", amd({ key: "n" }), null);
+// Stored idle "focus" (removed item) migrates out; other items/durations stay.
+const migrated = sanitizeSettings({ idleRotation: { enabled: true, items: ["focus", "weather"], durations: { focus: 9, weather: 7 }, transition: "fade", worldTz: "" } as never });
+eq("sanitize idle focus dropped", migrated.idleRotation.items, ["weather"]);
+eq("sanitize idle weather duration kept", migrated.idleRotation.durations.weather, 7);
+eq("sanitize idle focus duration gone", "focus" in migrated.idleRotation.durations, false);
+eq("sanitize idle only-focus falls back", sanitizeSettings({ idleRotation: { items: ["focus"] } as never }).idleRotation.items, ["time"]);
+console.log(fail ? `${fail} FAILED` : "ALL PASSED");
+process.exit(fail ? 1 : 0);

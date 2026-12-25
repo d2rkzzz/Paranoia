@@ -1233,7 +1233,7 @@ html[data-reduce-gpu="1"] .island.drag-over .drop { animation: none; }
 }
 .island.s-floating > .pill, .island.s-floating > .panel { z-index: 1; }
 
-/* Idle rotation: collapsed pill cycles time/prayer/focus/weather/moon/
+/* Idle rotation: collapsed pill cycles time/prayer/weather/moon/
    world/logo. Transform/opacity only, one short entrance per item. */
 .idle-item {
   position: absolute; inset: 0; display: flex; align-items: center;
@@ -1380,12 +1380,17 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
    animates; the indicator follows the measured geometry. */
 .tabs { position: relative; display: flex; align-items: center; gap: 2px; }
 .tab-ind {
-  position: absolute; left: 0; top: 0; height: 32px; width: 0; opacity: 0;
+  /* Fixed 92px base (mid active-tab width); the JS spring paints
+     translateX + scaleX only, so width never lays out per frame.
+     Radius/border scale ~0.76-1.3x across tabs, same trade as the
+     keep-awake indicator. */
+  position: absolute; left: 0; top: 0; height: 32px; width: 92px; opacity: 0;
   border-radius: 10px; pointer-events: none;
   background: rgba(255, 255, 255, 0.11);
   border: 1px solid var(--line2);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  transition: opacity 0.18s var(--ease); /* transform/width: JS velocity spring (motion.ts) */
+  transform-origin: left center; will-change: transform;
+  transition: opacity 0.18s var(--ease); /* transform: JS velocity spring (motion.ts) */
 }
 .tab { position: relative; z-index: 1; color: #c9c7d6; }
 .tab.on { background: transparent; border-color: transparent; box-shadow: none; color: #fff; }
@@ -1514,13 +1519,18 @@ html[data-reduce-gpu="1"] .fc { animation: none; }
 .track .track-fill { width: 100%; transform-origin: left center; transition: background 0.18s var(--ease); will-change: transform; }
 .track > div::after { display: none; }
 .track:hover .track-fill { background: var(--grad); }
-.track-thumb { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); transform: translate(-50%, -50%) scale(0); transition: transform 0.18s var(--ease-spring); pointer-events: none; }
-.track:hover .track-thumb, .track:active .track-thumb, .track.seeking .track-thumb { transform: translate(-50%, -50%) scale(1); }
+/* Thumb position rides the `translate` property in container units
+   (--thumb-p is 0..100 from Home), so the seek rAF never writes left.
+   Scale stays on `transform` with its spring; position is deliberately
+   untransitioned so scrubbing tracks the cursor 1:1. */
+.track { container-type: inline-size; }
+.track-thumb { position: absolute; left: 0; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); translate: calc(var(--thumb-p, 0) * 1cqw - 5.5px) -50%; transform: scale(0); transition: transform 0.18s var(--ease-spring); pointer-events: none; }
+.track:hover .track-thumb, .track:active .track-thumb, .track.seeking .track-thumb { transform: scale(1); }
 /* Drag scrubbing: fill/thumb follow the cursor 1:1, thumb stays big. */
 .track { touch-action: none; }
 .track.scrubbing { height: 9px; cursor: grabbing; }
 .track.scrubbing .track-fill { background: var(--grad); }
-.track.scrubbing .track-thumb { transform: translate(-50%, -50%) scale(1.25); }
+.track.scrubbing .track-thumb { transform: scale(1.25); }
 /* Volume: registered custom property so the fill gradient glides. */
 @property --vol { syntax: "<percentage>"; inherits: false; initial-value: 50%; }
 .volume-slider { transition: --vol 0.25s var(--ease), opacity 0.18s var(--ease); }
@@ -1626,11 +1636,14 @@ html[data-reduce-gpu="1"] .wgrid, html[data-reduce-gpu="1"] .segmented { transit
 /* Mode switch: one highlight glides + stretches, labels crossfade. */
 .mode { position: relative; }
 .mode-ind {
-  position: absolute; left: 0; top: 2px; height: 24px; border-radius: 8px;
+  /* Fixed 59px base (between Ask/Translate widths); the JS spring
+     paints translateX + scaleX only, never width. */
+  position: absolute; left: 0; top: 2px; height: 24px; width: 59px; border-radius: 8px;
   background: var(--card2); border: 1px solid var(--line2);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
   pointer-events: none;
-  transition: opacity 0.18s var(--ease); /* transform/width: JS velocity spring (motion.ts) */
+  transform-origin: left center; will-change: transform;
+  transition: opacity 0.18s var(--ease); /* transform: JS velocity spring (motion.ts) */
 }
 .mode button { position: relative; z-index: 1; }
 .mode button.on { background: transparent; }
@@ -1916,7 +1929,7 @@ html[data-reduce-gpu="1"] .clip-filters, html[data-reduce-gpu="1"] .clip-chip { 
 /* Lyrics: active line glows/scales, neighbours fade, seek feedback. */
 .ly-synced { animation: ly-shift var(--dur-panel) var(--ease-spring); }
 @keyframes ly-shift { from { transform: translateY(10px); } to { transform: none; } }
-.lyrics .ly { transition: opacity 0.38s var(--ease), transform var(--dur-panel) var(--ease-spring), color var(--dur-med) var(--ease), filter 0.38s var(--ease); }
+.lyrics .ly { transition: opacity 0.38s var(--ease), transform var(--dur-panel) var(--ease-spring), color var(--dur-med) var(--ease); }
 .ly-prev { opacity: 0.35; transform: scale(0.94); animation: ly-fade-prev 0.42s var(--ease); }
 .ly-next { opacity: 0.45; transform: scale(0.96); animation: ly-fade-next 0.42s var(--ease); }
 @keyframes ly-fade-prev { from { opacity: 0.8; transform: scale(1.02); } to { opacity: 0.35; transform: scale(0.94); } }
@@ -2030,13 +2043,13 @@ button.ly { background: none; }
 .alarm.compact .alarm-actions { width: 100%; }
 .alarm.compact .alarm-actions button { height: 52px; font-size: 17px; border-radius: 16px; }
 
-/* Panel content entrance: sections rise, settle from a slight scale and
-   clear from blur in a short stagger, instead of the whole panel fading
+/* Panel content entrance: sections rise and settle from a slight scale
+   in a short stagger, instead of the whole panel fading
    as one block. Starts at the same 300ms mark as the panel reveal, so
    the island is near full size and the fixed layout is never seen
    cropped; the pill still hides instantly and the panel still hides
-   instantly on close (glitch fixes untouched). Transform/filter/opacity
-   only -- no layout shift. Closing resets the sections quickly with no
+   instantly on close (glitch fixes untouched). Transform/opacity
+   only -- no layout shift, no blur repaint. Closing resets the sections quickly with no
    stagger delay, so reversing mid-open retargets cleanly and the next
    open starts from the same place. @starting-style gives tab switches
    the same entrance. */
@@ -2044,15 +2057,13 @@ button.ly { background: none; }
 .panel-page > * > *:not(.undo-toast) {
   opacity: 0;
   transform: translateY(14px) scale(0.97);
-  filter: blur(6px);
-  transition: opacity var(--dur-micro) var(--ease), transform var(--dur-micro) var(--ease), filter var(--dur-micro) var(--ease);
+  transition: opacity var(--dur-micro) var(--ease), transform var(--dur-micro) var(--ease);
 }
 .island.open .panel-head,
 .island.open .panel-page > * > *:not(.undo-toast) {
   opacity: 1;
   transform: none;
-  filter: none;
-  transition: opacity 0.34s var(--ease), transform 0.38s var(--ease-spring), filter 0.34s var(--ease);
+  transition: opacity 0.34s var(--ease), transform 0.38s var(--ease-spring);
 }
 @starting-style {
   .island.open .panel-head,
@@ -2066,13 +2077,13 @@ button.ly { background: none; }
 .panel-page { opacity: 1; transform: none; transition: none; }
 html[data-reduce-gpu="1"] .panel-head,
 html[data-reduce-gpu="1"] .panel-page > * > *:not(.undo-toast) {
-  opacity: 1; transform: none; filter: none; transition: none;
+  opacity: 1; transform: none; transition: none;
 }
 
 
 /* ---- transitions.dev batch (Jakub Antalik, ship-in-product license) ----
    Self-drawing checkbox, dropdown morph, error shake, toast fast exit,
-   song title swap. Transform/opacity/filter only, no layout shift;
+   song title swap. Transform/opacity only, no layout shift;
    reduced-motion global rule + Reduce GPU below cover every piece. */
 
 /* 25 Checkbox check: box fills, then the tick draws itself.
@@ -2134,15 +2145,15 @@ html[data-reduce-gpu="1"] .panel-page > * > *:not(.undo-toast) {
 
 /* 22 Toast: rises in on the spring, leaves faster (190ms) than it came. */
 .undo-toast.is-closing {
-  opacity: 0; transform: translateX(-50%) translateY(6px) scale(0.98); filter: blur(2px);
-  transition: opacity 0.19s cubic-bezier(0.22, 1, 0.36, 1), transform 0.19s cubic-bezier(0.22, 1, 0.36, 1), filter 0.19s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0; transform: translateX(-50%) translateY(6px) scale(0.98);
+  transition: opacity 0.19s cubic-bezier(0.22, 1, 0.36, 1), transform 0.19s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 04 Text swap: new song title enters from below with a cross-blur.
+/* 04 Text swap: new song title enters from below, fading in.
    Keyed by title in Home, so a track change replays it; lyric lines
    already swap via .ly-in in the pill. */
-.title-swap { transition: opacity 0.24s var(--ease), transform 0.28s var(--ease-spring), filter 0.24s var(--ease); }
-@starting-style { .title-swap { opacity: 0; transform: translateY(5px); filter: blur(3px); } }
+.title-swap { transition: opacity 0.24s var(--ease), transform 0.28s var(--ease-spring); }
+@starting-style { .title-swap { opacity: 0; transform: translateY(5px); } }
 
 html[data-reduce-gpu="1"] .todo-tick svg path,
 html[data-reduce-gpu="1"] .drop-menu,
@@ -2237,8 +2248,8 @@ html[data-spotlight="0"] .island .shelf-tile::before, html[data-spotlight="0"] .
   animation: badge-pop 0.5s cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 @keyframes badge-pop {
-  0% { transform: translate(-6px, 8px) scale(0); opacity: 0; filter: blur(2px); }
-  60% { opacity: 1; filter: blur(0); }
+  0% { transform: translate(-6px, 8px) scale(0); opacity: 0; }
+  60% { opacity: 1; }
   100% { transform: translate(0, 0) scale(1); opacity: 1; }
 }
 /* Settings dependent options glide open/closed (grid-rows, no JS
@@ -2275,8 +2286,8 @@ html[data-reduce-gpu="1"] .acc, html[data-reduce-gpu="1"] .acc-inner { transitio
 /* Shelf/Clipboard: icons only, hover/focus expands label (reserved row,
    toggle anchored right so expansion grows left, never covers content) */
 .shelf-clip-toggle button { gap: 0; padding: 6px 9px; overflow: hidden; }
-.shelf-clip-toggle .sc-label { max-width: 0; opacity: 0; margin-left: 0; white-space: nowrap; transform: translateX(-3px); filter: blur(2px); transition: max-width 0.32s var(--ease-spring), opacity 0.22s var(--ease), margin-left 0.32s var(--ease-spring), transform 0.32s var(--ease-spring), filter 0.22s var(--ease); }
-.shelf-clip-toggle:hover .sc-label, .shelf-clip-toggle:focus-within .sc-label { max-width: 90px; opacity: 1; margin-left: 6px; transform: none; filter: none; }
+.shelf-clip-toggle .sc-label { max-width: 0; opacity: 0; margin-left: 0; white-space: nowrap; transform: translateX(-3px); transition: max-width 0.32s var(--ease-spring), opacity 0.22s var(--ease), margin-left 0.32s var(--ease-spring), transform 0.32s var(--ease-spring); }
+.shelf-clip-toggle:hover .sc-label, .shelf-clip-toggle:focus-within .sc-label { max-width: 90px; opacity: 1; margin-left: 6px; transform: none; }
 @media (prefers-reduced-motion: reduce) { .shelf-clip-toggle .sc-label { transition: none; } }
 
 /* Dynamic cover is the island background itself (pre-blurred in Notch.tsx):
@@ -2306,12 +2317,12 @@ html[data-reduce-gpu="1"] .acc, html[data-reduce-gpu="1"] .acc-inner { transitio
 .volume-bar .volume-slider {
   position: static; width: 0; min-width: 0; margin-left: 0; flex: none;
   transform: translateX(-6px) scaleX(0.6); transform-origin: left center;
-  opacity: 0; pointer-events: none; filter: blur(2px);
-  transition: width 0.38s var(--ease-spring), margin-left 0.38s var(--ease-spring), transform 0.38s var(--ease-spring), opacity 0.24s var(--ease), filter 0.24s var(--ease), --vol 0.25s var(--ease);
+  opacity: 0; pointer-events: none;
+  transition: width 0.38s var(--ease-spring), margin-left 0.38s var(--ease-spring), transform 0.38s var(--ease-spring), opacity 0.24s var(--ease), --vol 0.25s var(--ease);
 }
 .volume-bar:hover .volume-slider, .volume-bar:focus-within .volume-slider {
   width: 86px; margin-left: 8px; transform: none;
-  opacity: 1; pointer-events: auto; filter: none;
+  opacity: 1; pointer-events: auto;
 }
 @media (prefers-reduced-motion: reduce) { .volume-bar .volume-slider { transition: none; } }
 /* Animation audit additions: theme switch + generic interactive polish */
@@ -2487,7 +2498,8 @@ html[data-reduce-gpu="1"] *, html[data-reduce-gpu="1"] *::before, html[data-redu
 html[data-motion="balanced"] .eq i, html[data-motion="balanced"] .thinking i, html[data-motion="balanced"] .mini-dot.pulse { animation-duration: 2.4s; }
 .session-dot { transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .lyrics-btn { transition: transform .18s var(--ease), color .18s var(--ease), filter .25s var(--ease); }
-.track { transition: height .18s var(--ease); }
+/* No height transition: scrub thickening (6->9px) snaps while the
+   thumb scale springs; animating height laid out the progress row. */
 .cal-day .dots i { transition: background .18s var(--ease), transform var(--dur-fast) var(--ease-pop); }
 .drop-item { transition: background .12s var(--ease), color .12s var(--ease); }
 .welcome-tips > div { transition: background var(--dur-fast) var(--ease), transform .22s var(--ease-pop); animation: settings-in var(--dur-med) var(--ease); }
@@ -2702,17 +2714,19 @@ html[data-reduce-gpu="1"] .cal-grid { animation: none; }
 .home.minimal-lyrics .music > .controls { grid-row: 4; }
 .home.minimal-lyrics .lyrics .ly {
   transform-origin: left center;
+  /* Lines remount per state (keyed in Home), so font-size never tweened
+     on one node; blur repainted every frame. Opacity/transform only. */
   transition: opacity .42s var(--ease), transform .48s var(--ease-spring),
-    color .35s var(--ease), filter .42s var(--ease), font-size .42s var(--ease);
+    color .35s var(--ease);
 }
-.home.minimal-lyrics .lyrics .ly:not(.cur) { opacity: .5; filter: blur(.6px); transform: translateY(2px) scale(.985); }
+.home.minimal-lyrics .lyrics .ly:not(.cur) { opacity: .5; transform: translateY(2px) scale(.985); }
 .home.minimal-lyrics .lyrics .ly.cur {
-  opacity: 1; filter: none; transform: translateY(0) scale(1.03);
+  opacity: 1; transform: translateY(0) scale(1.03);
   animation: lyric-line-in .48s var(--ease-spring);
 }
 @keyframes lyric-line-in {
-  from { opacity: .25; transform: translateY(16px) scale(.96); filter: blur(1.5px); }
-  to { opacity: 1; transform: translateY(0) scale(1.03); filter: none; }
+  from { opacity: .25; transform: translateY(16px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1.03); }
 }
 @media (prefers-reduced-motion: reduce) {
   .home.minimal-lyrics .lyrics .ly { transition: none; animation: none; }
@@ -2814,7 +2828,7 @@ html[data-reduce-gpu="1"] .panel-sep { animation: none; }
 .home.minimal-lyrics .lyrics .ly-prev { animation: lyric-prev-in .5s var(--ease); }
 .home.minimal-lyrics .lyrics .ly-next { animation: lyric-next-in .5s var(--ease); }
 @keyframes lyric-prev-in { from { opacity: .9; transform: translateY(10px) scale(1.01); } to { opacity: .5; transform: translateY(2px) scale(.985); } }
-@keyframes lyric-next-in { from { opacity: 0; transform: translateY(14px) scale(.96); filter: blur(1px); } to { opacity: .5; transform: translateY(2px) scale(.985); filter: blur(.6px); } }
+@keyframes lyric-next-in { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: .5; transform: translateY(2px) scale(.985); } }
 @media (prefers-reduced-motion: reduce) { .home.minimal-lyrics .lyrics .ly { animation: none; } }
 
 .panel-pages { height: 100%; position: relative; }

@@ -82,13 +82,23 @@ pub(crate) fn file_ext(path: &str) -> String {
     base.rsplit_once('.').map(|(_, e)| e.trim().to_ascii_lowercase()).unwrap_or_default()
 }
 
+/// True only for a network share path. Mixed slashes count: Windows
+/// treats \/server and /\server as UNC too, so normalize before
+/// judging. The verbatim/device prefixes on a local drive or volume
+/// mount (\\?\C:\, \\.\C:\) are not a share; \\?\UNC\... is.
+pub(crate) fn is_unc(path: &str) -> bool {
+    let s = path.replace('/', "\\").to_lowercase();
+    s.starts_with(r"\\?\unc\")
+        || (s.starts_with(r"\\") && !s.starts_with(r"\\?\") && !s.starts_with(r"\\.\"))
+}
+
 /// Executables and scripts never launch from the Shelf: a dropped file is
 /// for opening documents, and a stray double-click must not run code.
 /// Shortcuts (.lnk) still work, they are how apps get shelved on purpose.
 /// UNC paths are refused too: opening one can hang on a dead share and
 /// leak credentials to a server the user did not name.
 pub(crate) fn open_refused(path: &str) -> Option<&'static str> {
-    if path.starts_with("\\\\") || path.starts_with("//") {
+    if is_unc(path) {
         return Some("Network paths cannot be opened from the Shelf. Use Show in Explorer instead.");
     }
     let ext = file_ext(path);
@@ -96,7 +106,7 @@ pub(crate) fn open_refused(path: &str) -> Option<&'static str> {
         ext.as_str(),
         "exe" | "com" | "bat" | "cmd" | "ps1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "wsh"
             | "scr" | "msi" | "msp" | "jar" | "hta" | "cpl" | "inf" | "reg" | "scf" | "pif" | "msc" | "url"
-            | "appref-ms" | "application" | "chm" | "iso" | "img" | "settingcontent-ms" | "search-ms"
+            | "appref-ms" | "application" | "chm" | "iso" | "img" | "vhd" | "vhdx" | "ps1xml" | "sct" | "wsc" | "settingcontent-ms" | "search-ms"
             | "library-ms" | "diagcab" | "jnlp" | "py" | "pyw"
     ) {
         return Some("Programs and scripts do not launch from the Shelf. Shelve a shortcut (.lnk) instead.");
@@ -122,7 +132,7 @@ pub fn reveal_path(window: tauri::WebviewWindow, path: String) -> Result<(), Str
     }
     // Same UNC refusal as open_path: revealing a share can hang and leak
     // credentials to a server the user did not name.
-    if path.starts_with("\\\\") || path.starts_with("//") {
+    if is_unc(&path) {
         return Err("Network paths cannot be shown from the Shelf.".into());
     }
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
@@ -145,7 +155,7 @@ pub fn copy_files(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<Strin
     if window.label() != "notch" {
         return Err("not allowed".into());
     }
-    if paths.len() > 500 || paths.iter().any(|p| p.starts_with("\\\\") || p.starts_with("//")) {
+    if paths.len() > 500 || paths.iter().any(|p| is_unc(p)) {
         return Err("Those files cannot be copied from the Shelf.".into());
     }
     crate::clip::set_clipboard_files(&paths)?;
@@ -238,6 +248,17 @@ mod tests {
             "evil.py",
             r"\\server\share\file.txt",
             "//server/share/file.txt",
+            r"\/server\share\file.txt",
+            r"/\server/share/file.txt",
+            r"\\?\UNC\server\share\file.txt",
+            r"\/?/UNC/server/share/file.txt",
+            r"C:\x\disk.vhd",
+            r"C:\x\disk.VHDX",
+            r"C:\x\evil.ps1xml",
+            r"C:\x\evil.sct",
+            r"C:\x\evil.wsc",
+            r"C:\x\evil.chm",
+            r"C:\x\evil.hta",
             r"C:\x\evil.exe.:$DATA",
             r"C:\x\evil.exe ",
             r"C:\x\evil.exe.",
@@ -255,6 +276,10 @@ mod tests {
             "song.mp3",
             r"C:\x\noextension",
             r"C:\x\file.txt.exe.txt",
+            // Local verbatim/device forms are not network shares.
+            r"\\?\C:\Users\dark\photo.png",
+            "//?/C:/Users/dark/photo.png",
+            r"\\.\C:\Users\dark\photo.png",
         ] {
             assert!(open_refused(p).is_none(), "should allow {p}");
         }

@@ -7,7 +7,9 @@ import { Markdown } from "../ui/Markdown";
 import { ask, translate, type Turn } from "../lib/gemini";
 import { useEvent } from "../lib/hooks";
 import { quick, type QuickResult } from "../lib/math";
+import { askModeDir } from "../lib/keys";
 import { useSettings } from "../lib/store";
+import { springAt, springRetarget, useMotionOK, type Spring } from "../lib/motion";
 import { DropSelect } from "../ui/DropSelect";
 
 export const LANGUAGES = [
@@ -66,7 +68,9 @@ export function Ask() {
   const srcRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const modeRef = useRef<HTMLDivElement>(null);
-  const [ind, setInd] = useState({ x: 0, w: 0, on: false });
+  const modeIndRef = useRef<HTMLSpanElement>(null);
+  const modeSpring = useRef<{ x: Spring; w: Spring; raf: number } | null>(null);
+  const motionOK = useMotionOK();
   const [closing, setClosing] = useState(false);
   const closeTimer = useRef<number>(0);
 
@@ -126,19 +130,51 @@ export function Ask() {
   });
   useEffect(() => void focusInput(), [mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Sliding Ask/Translate indicator: measured geometry, glides + stretches.
+  // Sliding Ask/Translate indicator: velocity spring on x + width,
+  // painted as translateX + scaleX on the fixed 59px base in CSS, so
+  // no width layout per frame. Snap on first paint / motion gate off;
+  // retargeting mid-flight keeps velocity. (This used to set state
+  // with no transition at all, so the pill snapped despite the CSS
+  // comment promising a spring.)
   useLayoutEffect(() => {
     const box = modeRef.current;
-    if (!box) return;
-    const measure = () => {
+    const ind = modeIndRef.current;
+    if (!box || !ind) return;
+    const place = () => {
       const btn = box.querySelector<HTMLButtonElement>("button.on");
-      if (btn) setInd({ x: btn.offsetLeft, w: btn.offsetWidth, on: true });
+      if (!btn) { ind.style.opacity = "0"; return; }
+      ind.style.opacity = "1";
+      const tx = btn.offsetLeft, tw = btn.offsetWidth, now = performance.now();
+      const paint = (x: number, w: number) => {
+        ind.style.transform = `translate3d(${x}px, 0, 0) scaleX(${w / 59})`;
+      };
+      if (!motionOK || !modeSpring.current) {
+        if (modeSpring.current) cancelAnimationFrame(modeSpring.current.raf);
+        modeSpring.current = {
+          x: { x: tx, v: 0, target: tx, t0: now },
+          w: { x: tw, v: 0, target: tw, t0: now },
+          raf: 0,
+        };
+        paint(tx, tw);
+        return;
+      }
+      const st = modeSpring.current;
+      st.x = springRetarget(st.x, now, tx);
+      st.w = springRetarget(st.w, now, tw);
+      if (st.raf) return;
+      const step = (t: number) => {
+        const a = springAt(st.x, t), b = springAt(st.w, t);
+        paint(a.x, b.x);
+        st.raf = a.done && b.done ? 0 : requestAnimationFrame(step);
+      };
+      st.raf = requestAnimationFrame(step);
     };
-    measure();
-    const ro = new ResizeObserver(measure);
+    place();
+    const ro = new ResizeObserver(place);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [mode]);
+  }, [mode, motionOK]);
+  useEffect(() => () => { if (modeSpring.current) cancelAnimationFrame(modeSpring.current.raf); }, []);
 
   // Hide when focus moves to another app.
   useEffect(() => {
@@ -316,9 +352,8 @@ export function Ask() {
       e.preventDefault();
       hide();
     } else if (e.key === "Tab") {
-      // Tab switches Ask/Translate (Dark's restore; Tab also lands here).
-      e.preventDefault();
-      setMode(mode === "ask" ? "translate" : "ask");
+      const dir = askModeDir({ key: e.key, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey, composing: e.nativeEvent.isComposing, repeat: e.repeat });
+      if (dir) { e.preventDefault(); const modes = ["ask", "translate"] as const; setMode(modes[(modes.indexOf(mode) + dir + modes.length) % modes.length]); }
     } else if (mode === "ask" && e.ctrlKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
       newChat();
@@ -390,10 +425,10 @@ export function Ask() {
               </DropSelect>
             </div>
           )}
-          <div className="mode" title="Switch with Tab" ref={modeRef} role="tablist" aria-label="Ask or Translate">
-            <span className="mode-ind" style={{ transform: `translateX(${ind.x}px)`, width: ind.w, opacity: ind.on ? 1 : 0 }} />
-            <button role="tab" aria-selected={mode === "ask"} className={mode === "ask" ? "on" : ""} onClick={() => setMode("ask")}>Ask</button>
-            <button role="tab" aria-selected={mode === "translate"} className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>Translate</button>
+          <div className="mode" title="Switch with Ctrl+Tab" ref={modeRef} role="tablist" aria-label="Ask or Translate">
+            <span className="mode-ind" ref={modeIndRef} aria-hidden="true" style={{ opacity: 0 }} />
+            <button role="tab" aria-keyshortcuts="Control+Tab" aria-selected={mode === "ask"} className={mode === "ask" ? "on" : ""} onClick={() => setMode("ask")}>Ask</button>
+            <button role="tab" aria-keyshortcuts="Control+Tab" aria-selected={mode === "translate"} className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>Translate</button>
           </div>
         </div>
 
@@ -504,7 +539,7 @@ export function Ask() {
             <>
               {chip("Enter", qr && qrFor === input.trim() ? "copy result" : "send", send)}
               {chip("Shift+Enter", "new line", insertNewline)}
-              {chip("Tab", "translate", () => setMode("translate"))}
+              {chip("Ctrl+Tab", "translate", () => setMode("translate"))}
               <span className="grow" />
               {lastAnswer && (
                 <button className="btn sm ghost" onClick={() => copy(lastAnswer, "answer")}>
@@ -521,7 +556,7 @@ export function Ask() {
             <>
               {chip("Enter", "translate", runTranslate)}
               {chip("Ctrl+Z", "undo", () => undo(false))}{chip("Ctrl+Shift+Z", "redo", () => undo(true))}
-              {chip("Tab", "ask", () => setMode("ask"))}
+              {chip("Ctrl+Tab", "ask", () => setMode("ask"))}
               <span className="grow" />
               {out && (
                 <button className="btn sm ghost" onClick={() => copy(out, "tr")}>

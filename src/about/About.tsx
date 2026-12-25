@@ -57,12 +57,17 @@ export function About() {
         <Row label={`What's new in ${CURRENT_VERSION}`} value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
-            Calendar now takes your own items: pick a day, hit + Add, set
-            a time and reminder, then edit, delete or clear them later.
-            Prayer times show the right hour in Morocco again, Clipboard
-            thumbnails are back, and a pile of small fixes landed for Ask,
-            currency copy, the song bar, seek keys, Shelf drops and
-            Reduce GPU.
+            Num Lock and Scroll Lock overlays joined Caps Lock, and the
+            Settings toggle is now called Lock keys. In the open panel, 1
+            to 9 switch tabs and Space plays or pauses, while typing in a
+            field still works as normal. Fullscreen in the same window
+            hides and shows Paranoia right away. Paranoia now waits for
+            Windows events instead of checking 50 times a second. With
+            Energy Saver on, the display off, or the session locked,
+            animations pause and hover checks slow down. Media at 1.5x or
+            2x speed keeps the progress bar and lyrics in sync, a playing
+            app with no track title shows as Playing in that app, and
+            live streams lock the seek bar.
           </div>
         )}
         <Row label="Website" value="github.com/d2rkzzz/Paranoia" onClick={() => open("https://github.com/d2rkzzz/Paranoia")} />

@@ -215,9 +215,9 @@ export type WidgetId =
 
 export type Place = { name: string; lat: number; lon: number; country: string; tz?: string };
 
-export type IdleItemId = "time" | "prayer" | "focus" | "weather" | "moon" | "world" | "logo";
+export type IdleItemId = "time" | "prayer" | "weather" | "moon" | "world" | "logo";
 export type IdleTransition = "fade" | "slide-lr" | "slide-rl" | "slide-du" | "slide-ud" | "zoom";
-export const IDLE_ITEMS: IdleItemId[] = ["time", "prayer", "focus", "weather", "moon", "world", "logo"];
+export const IDLE_ITEMS: IdleItemId[] = ["time", "prayer", "weather", "moon", "world", "logo"];
 
 export type SectionId = "home" | "calendar" | "tasks" | "tools" | "shelf";
 export const SECTION_IDS: SectionId[] = ["home", "calendar", "tasks", "tools", "shelf"];
@@ -374,7 +374,7 @@ export const DEFAULT_SETTINGS: Settings = {
   idleRotation: {
     enabled: true,
     items: ["time", "logo"],
-    durations: { time: 5, prayer: 5, focus: 5, weather: 5, moon: 5, world: 5, logo: 4 },
+    durations: { time: 5, prayer: 5, weather: 5, moon: 5, world: 5, logo: 4 },
     transition: "fade",
     worldTz: "",
   },
@@ -694,8 +694,17 @@ export function updateTodos(fn: (list: Todo[]) => Todo[]): Promise<Todo[]> {
   return run;
 }
 
-export async function pushNote(title: string, body: string, kind = "info", ts?: number, winId?: number) {
-  const list = await kvGet<Note[]>("notifications", []);
-  const next = [{ id: uid(), title, body, ts: ts ?? Date.now(), kind, ...(winId !== undefined ? { winId } : {}) }, ...list].slice(0, 200);
-  await kvSet("notifications", next);
+/** Serialized like updateTodos: concurrent notes (Windows mirror +
+ *  reminder/focus) must not read the same list and overwrite each other.
+ *  A failed note rejects its own caller only; the queue keeps going. */
+let noteQueue: Promise<unknown> = Promise.resolve();
+export function pushNote(title: string, body: string, kind = "info", ts?: number, winId?: number): Promise<void> {
+  const run = noteQueue.catch(() => {}).then(async () => {
+    const list = await kvGet<Note[]>("notifications", []);
+    const safe = Array.isArray(list) ? list : [];
+    const next = [{ id: uid(), title, body, ts: ts ?? Date.now(), kind, ...(winId !== undefined ? { winId } : {}) }, ...safe].slice(0, 200);
+    await kvSet("notifications", next);
+  });
+  noteQueue = run;
+  return run;
 }

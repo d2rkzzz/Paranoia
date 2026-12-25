@@ -25,3 +25,19 @@ export function keyAction(e: {
   }
   return null;
 }
+
+// Ask/Translate mode switch. Plain Tab and Shift+Tab stay standard focus
+// navigation, so only Ctrl+Tab switches (Shift reverses). IME composition
+// owns Tab while composing, and Alt/Meta+Tab belong to the OS.
+export function askModeDir(e: {
+  key: string;
+  ctrl: boolean;
+  shift: boolean;
+  alt: boolean;
+  meta: boolean;
+  composing: boolean;
+  repeat: boolean;
+}): 1 | -1 | null {
+  if (e.key !== "Tab" || !e.ctrl || e.alt || e.meta || e.composing || e.repeat) return null;
+  return e.shift ? -1 : 1;
+}

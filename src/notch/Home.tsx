@@ -403,7 +403,7 @@ export const Home = memo(function Home({ media, cover, position }: { media: Medi
                   }}
                 >
                   <div className="track-fill" style={{ transform: `scaleX(${Math.min(100, Math.max(0, displayPct)) / 100})` }} />
-                  <span className="track-thumb" style={{ left: `${Math.min(100, Math.max(0, displayPct))}%` }} />
+                  <span className="track-thumb" style={{ "--thumb-p": Math.min(100, Math.max(0, displayPct)) } as React.CSSProperties} />
                 </div>
                 <span>-{fmtDur(Math.max(0, media.duration - (scrubPct != null ? (scrubPct / 100) * media.duration : position)))}</span>
               </div>

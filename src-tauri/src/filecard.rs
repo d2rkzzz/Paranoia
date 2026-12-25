@@ -21,6 +21,7 @@ use std::{
     },
     time::{SystemTime, UNIX_EPOCH},
 };
+use crate::sys::is_unc;
 use tauri::{AppHandle, Emitter, Manager};
 use windows::{
     core::PCWSTR,
@@ -233,7 +234,7 @@ pub(crate) fn open_blocked(path: &str) -> bool {
     // Watcher paths are canonical (\\?\C:\...); the verbatim/device
     // prefix on a local drive or volume mount is not a UNC share,
     // so only a true share or a blocked extension refuses.
-    if is_true_unc(path) {
+    if is_unc(path) {
         return true;
     }
     let plain = plain_path(Path::new(path));
@@ -647,12 +648,12 @@ fn validate_card_path(window: &tauri::WebviewWindow, path: &str) -> Result<PathB
     // refused; every local form (plain drive, \\?\C:\ verbatim,
     // \\.\C:\ device, \\?\Volume{...}\ mount, forward slashes) is
     // judged by where it canonicalizes, never by its string prefix.
-    if is_true_unc(path) {
+    if is_unc(path) {
         return Err("That file cannot be used from a file card.".into());
     }
     let canonical = fs::canonicalize(path.replace('/', "\\"))
         .map_err(|_| "That file is no longer there.".to_string())?;
-    if is_true_unc(&canonical.to_string_lossy()) {
+    if is_unc(&canonical.to_string_lossy()) {
         return Err("That file cannot be used from a file card.".into());
     }
     for kind in [Kind::Screenshot, Kind::Download] {
@@ -670,14 +671,6 @@ fn validate_card_path(window: &tauri::WebviewWindow, path: &str) -> Result<PathB
         }
     }
     Err("That file is not in Screenshots or Downloads.".into())
-}
-
-/// True only for a network share path. The verbatim/device prefixes
-/// on a local drive or volume mount are not a share.
-fn is_true_unc(path: &str) -> bool {
-    let s = path.replace('/', "\\").to_lowercase();
-    s.starts_with(r"\\?\unc\")
-        || (s.starts_with(r"\\") && !s.starts_with(r"\\?\") && !s.starts_with(r"\\.\"))
 }
 
 /// Canonical paths carry the \\?\ verbatim prefix; Explorer, the
@@ -751,7 +744,10 @@ fn copy_png_image(path: &Path) -> Result<(), String> {
     let file = fs::File::open(path).map_err(|e| e.to_string())?;
     let dec = png::Decoder::new(std::io::BufReader::new(file));
     let mut reader = dec.read_info().map_err(|e| e.to_string())?;
-    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let size = crate::clip::checked_png_output_size(reader.info().width, reader.info().height, || {
+        reader.output_buffer_size()
+    })?;
+    let mut buf = vec![0u8; size];
     let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
     buf.truncate(info.buffer_size());
     let (w, h) = (info.width as usize, info.height as usize);
@@ -821,6 +817,9 @@ mod tests {
             r"\\?\C:\Users\dark\Downloads\setup.exe",
             r"\\?\UNC\server\share\archive.zip",
             r"\\server\share\archive.zip",
+            r"\/server\share\archive.zip",
+            r"/\server/share/archive.zip",
+            r"C:\Users\dark\Downloads\disk.vhdx",
         ] {
             assert!(open_blocked(p), "should block {p}");
         }
@@ -966,7 +965,7 @@ mod tests {
             r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\Users\youss\Pictures\Screenshots\Screenshot 2026-12-25 005209.png",
         ] {
             assert!(!open_blocked(p), "should allow {p}");
-            assert!(!is_true_unc(p), "not a share {p}");
+            assert!(!is_unc(p), "not a share {p}");
         }
         for p in [
             r"\\server\share\paranoia-windows (16).zip",
@@ -978,8 +977,8 @@ mod tests {
         ] {
             assert!(open_blocked(p), "should block {p}");
         }
-        assert!(is_true_unc(r"\\server\share\a.zip"));
-        assert!(is_true_unc(r"\\?\UNC\server\share\a.zip"));
+        assert!(is_unc(r"\\server\share\a.zip"));
+        assert!(is_unc(r"\\?\UNC\server\share\a.zip"));
     }
 
     #[test]

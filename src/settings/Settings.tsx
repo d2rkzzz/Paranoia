@@ -194,7 +194,7 @@ function Welcome({ go }: { go: (s: string) => void }) {
       </div>
       <h2>Try it</h2>
       <div className="welcome-tips">
-        <div><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> opens Ask. Press <kbd>Tab</kbd> there and it translates instead.</div>
+        <div><kbd>{keys.ask || "Tray > Ask Paranoia"}</kbd> opens Ask. Press <kbd>Ctrl+Tab</kbd> there and it translates instead.</div>
         <div>End a sum with <b>=</b> in Ask, like <b>240*1.11=</b> or <b>100usd to idr =</b>. No key needed for those.</div>
         <div><kbd>{keys.ocr || "Tray > Smart OCR"}</kbd> copies text from anything on screen. It reads offline.</div>
         <div><kbd>{keys.clipboard || "Tray > Clipboard"}</kbd> is your clipboard history. Drag files onto the notch to keep them on the Shelf.</div>
@@ -399,7 +399,6 @@ function Widgets() {
             [
               ["time", "Time", "Your clock"],
               ["prayer", "Next prayer", "Time left, needs a city in Location & prayer"],
-              ["focus", "Focus", "Only while a focus or break session runs"],
               ["weather", "Weather", "Needs a city in Location & prayer"],
               ["moon", "Moon", "Phase and how lit it is"],
               ["world", "World clock", "One of your world clock cities"],
@@ -1536,7 +1535,7 @@ function Shortcuts() {
 
   const peekName = s.peekKey === "off" ? "Off (General)" : `Hold ${s.peekKey[0].toUpperCase() + s.peekKey.slice(1)} over the notch`;
   const rows: [string, string][] = [
-    ["Tab (in Ask)", "Switch between Ask and Translate"],
+    ["Ctrl + Tab / Ctrl + Shift + Tab (in Ask)", "Switch between Ask and Translate"],
     ["Enter / Shift + Enter", "Send or translate / new line"],
     ["Ctrl + N (in Ask)", "New chat"],
     ["Ctrl + Z / Ctrl + Shift + Z", "Undo / redo in Translate"],
@@ -1619,7 +1618,7 @@ export function Settings() {
   // Skip when typing so Esc still clears/blurs fields first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       void getCurrentWindow().close();

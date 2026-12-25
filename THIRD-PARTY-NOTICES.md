@@ -1,8 +1,8 @@
 # Third-party notices
 
-## rustyfiles / rf-glass (HyperGlass)
+## rustyfiles / rf-glass
 
-The HyperGlass backdrop (Settings > Appearance > Shape > HyperGlass) is
+The Glass backdrop (Settings > Appearance > Shape > Glass) is
 drawn by the `rf-glass` crate from rustyfiles
 (https://github.com/gelenmedya/rustyfiles), used exactly as published
 through a pinned git dependency. Its optical model and presets follow

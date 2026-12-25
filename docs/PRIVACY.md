@@ -16,6 +16,12 @@ Everything below stays on your PC, under
 | API keys you paste in Settings (e.g. Gemini) | local store, never logged |
 | Crash log (`crash.log`, rotating, 1 MB cap) | app-data folder; never contains clipboard text, keys, or note/task text |
 
+The last Smart OCR result is not stored: Paranoia keeps it in memory only
+for the current session (so it stays visible in Tools until you clear it),
+never writes it to disk, and it is gone when Paranoia restarts. The text is
+still copied to the Windows clipboard, like any copy, and is never recorded
+in Paranoia's clipboard history.
+
 ## Read from Windows
 
 - Now Playing (title, artist, cover, position) from Windows media controls.

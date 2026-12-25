@@ -283,12 +283,8 @@ pub fn paste_target(app: &AppHandle) -> isize {
 /// the user switched apps on purpose we must not steal it back.
 pub fn collapse_and_restore(app: &AppHandle) {
     let Some(win) = app.get_webview_window("notch") else { return };
-    let target = {
-        let state = app.state::<NotchState>();
-        let Ok(mut st) = state.0.lock() else { return };
-        set_expanded(app, &win, &mut st, false);
-        st.paste_target
-    };
+    let mut target = 0;
+    set_expanded(app, &win, false, |st| { target = st.paste_target; true });
     if target != 0 {
         if let Some(h) = hwnd_of(&win) {
             let fg = unsafe { GetForegroundWindow() };
@@ -516,42 +512,33 @@ fn shrink_later(app: &AppHandle) {
     });
 }
 
-fn set_expanded(app: &AppHandle, win: &WebviewWindow, st: &mut Inner, value: bool) {
-    // Never collapse under a file drag (e.g. the focus-loss notch_collapse
-    // when Explorer keeps focus during the drag).
-    if !value && st.dragging {
-        return;
-    }
-    if st.expanded == value {
-        return;
-    }
+#[derive(Debug, PartialEq)]
+enum ExpandedPlan { Expand { scale: f64, pill_bottom: f64 }, Collapse { hold_pill: bool } }
+fn plan_expanded(st: &mut Inner, value: bool) -> Option<ExpandedPlan> {
+    if (!value && st.dragging) || st.expanded == value { return None; }
     st.expanded = value;
-    if !value {
-        st.forced = false;
-        st.pinned = false;
-        st.text_entry = false;
-        set_no_activate(win, true);
-    }
-    if value {
-        set_height(win, true, st.scale(), st.pill_bottom());
-        let _ = win.set_ignore_cursor_events(false);
-    } else if !st.hold_pill && !st.dragging && !left_button_down() {
-        // Collapsing must not make the pill click-through while it is
-        // meant to stay clickable (snooze/update hold, file drag, or a
-        // drag approaching with the button held): the poller tracks the
-        // state it last applied, so a toggle it did not make is never
-        // undone until the wanted state flips again. The poller turns
-        // click-through back on once the hold/drag/button ends.
-        let _ = win.set_ignore_cursor_events(true);
+    if value { Some(ExpandedPlan::Expand { scale: st.scale(), pill_bottom: st.pill_bottom() }) }
+    else { st.forced = false; st.pinned = false; st.text_entry = false; Some(ExpandedPlan::Collapse { hold_pill: st.hold_pill }) }
+}
+fn apply_expanded(app: &AppHandle, win: &WebviewWindow, plan: Option<ExpandedPlan>) {
+    let Some(plan) = plan else { return };
+    let value = matches!(plan, ExpandedPlan::Expand { .. });
+    match plan {
+        ExpandedPlan::Expand { scale, pill_bottom } => { set_height(win, true, scale, pill_bottom); let _ = win.set_ignore_cursor_events(false); }
+        ExpandedPlan::Collapse { hold_pill } => { set_no_activate(win, true); if !hold_pill && !left_button_down() { let _ = win.set_ignore_cursor_events(true); } }
     }
     let _ = app.emit_to("notch", "notch-expanded", value);
     notify_glass();
-    if !value {
-        shrink_later(app);
-    }
+    if !value { shrink_later(app); }
+}
+static EXPANDED_APPLY: Mutex<()> = Mutex::new(());
+fn set_expanded(app: &AppHandle, win: &WebviewWindow, value: bool, prepare: impl FnOnce(&mut Inner) -> bool) {
+    let _apply = EXPANDED_APPLY.lock().unwrap_or_else(|e| e.into_inner());
+    let plan = { let state = app.state::<NotchState>(); let Ok(mut st) = state.0.lock() else { return }; if !prepare(&mut st) { return; } plan_expanded(&mut st, value) };
+    apply_expanded(app, win, plan);
 }
 
-/// Pure fullscreen decision, unit-tested below. `covers` = window rect
+/// Pure fullscreen/// Pure fullscreen decision, unit-tested below. `covers` = window rect
 /// covers its monitor; `same_monitor` = that is the notch's monitor.
 struct FsInput<'a> {
     class: &'a str,
@@ -1047,33 +1034,16 @@ pub fn notch_set_dragging(app: AppHandle, window: tauri::WebviewWindow, dragging
 /// Shared by the JS command and the Rust shelf drop handler.
 pub fn set_dragging(app: &AppHandle, dragging: bool) {
     let Some(win) = app.get_webview_window("notch") else { return };
-    let state = app.state::<NotchState>();
-    let Ok(mut st) = state.0.lock() else { return };
     if dragging {
-        st.dragging = true;
-        st.forced = true;
-        if st.hidden_for_fullscreen || st.user_hidden {
-            st.hidden_for_fullscreen = false;
-            st.user_hidden = false;
-            show_no_activate(&win);
-            let _ = app.emit("notch-hidden", false);
-        }
-        if st.peeking {
-            st.peeking = false;
-            let _ = app.emit_to("notch", "notch-peek", false);
-        }
-        if st.expanded {
-            // Already open: do not resize or re-toggle click-through under
-            // the drag; just make sure the frontend knows it is open.
-            let _ = app.emit_to("notch", "notch-expanded", true);
-        } else {
-            set_expanded(app, &win, &mut st, true);
-            st.forced = true;
-        }
+        set_expanded(app, &win, true, |st| {
+            st.dragging = true; st.forced = true;
+            if st.hidden_for_fullscreen || st.user_hidden { st.hidden_for_fullscreen = false; st.user_hidden = false; show_no_activate(&win); let _ = app.emit("notch-hidden", false); }
+            if st.peeking { st.peeking = false; let _ = app.emit_to("notch", "notch-peek", false); }
+            if st.expanded { let _ = app.emit_to("notch", "notch-expanded", true); false } else { true }
+        });
     } else {
-        st.dragging = false;
-        st.forced = false;
-        st.pinned = false;
+        let state = app.state::<NotchState>();
+        if let Ok(mut st) = state.0.lock() { st.dragging = false; st.forced = false; st.pinned = false; }
     }
 }
 
@@ -1086,23 +1056,18 @@ pub fn notch_set_hide_fullscreen(window: tauri::WebviewWindow, state: State<'_, 
 }
 
 #[tauri::command]
-pub fn notch_collapse(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>) {
+pub fn notch_collapse(app: AppHandle, window: tauri::WebviewWindow) {
     if window.label() != "notch" { return; }
-    if let (Some(win), Ok(mut st)) = (app.get_webview_window("notch"), state.0.lock()) {
-        set_expanded(&app, &win, &mut st, false);
-    }
+    if let Some(win) = app.get_webview_window("notch") { set_expanded(&app, &win, false, |_| true); }
 }
 
 /// One click on the collapsed pill opens at once (no 90ms hover dwell).
 /// Snooze/update hold keeps its buttons; peek/hidden stay untouched.
 #[tauri::command]
-pub fn notch_expand(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, NotchState>) {
+pub fn notch_expand(app: AppHandle, window: tauri::WebviewWindow) {
     if window.label() != "notch" { return; }
-    if let (Some(win), Ok(mut st)) = (app.get_webview_window("notch"), state.0.lock()) {
-        if st.hold_pill || st.peeking || st.user_hidden || st.hidden_for_fullscreen {
-            return;
-        }
-        set_expanded(&app, &win, &mut st, true);
+    if let Some(win) = app.get_webview_window("notch") {
+        set_expanded(&app, &win, true, |st| !(st.hold_pill || st.peeking || st.user_hidden || st.hidden_for_fullscreen));
     }
 }
 
@@ -1124,20 +1089,11 @@ pub fn open_panel(app: &AppHandle, tab: &str) {
         }
         set_no_activate(&win, true);
     }
-    if let Ok(mut st) = state.0.lock() {
-        if st.hidden_for_fullscreen || st.user_hidden {
-            st.hidden_for_fullscreen = false;
-            st.user_hidden = false;
-            show_no_activate(&win);
-            let _ = app.emit("notch-hidden", false);
-        }
-        if st.peeking {
-            st.peeking = false;
-            let _ = app.emit_to("notch", "notch-peek", false);
-        }
-        set_expanded(app, &win, &mut st, true);
-        st.forced = true;
-    }
+    set_expanded(app, &win, true, |st| {
+        if st.hidden_for_fullscreen || st.user_hidden { st.hidden_for_fullscreen = false; st.user_hidden = false; show_no_activate(&win); let _ = app.emit("notch-hidden", false); }
+        if st.peeking { st.peeking = false; let _ = app.emit_to("notch", "notch-peek", false); }
+        st.forced = true; true
+    });
     let _ = app.emit_to("notch", "notch-open", tab.to_string());
     if tab != "clipboard" {
         // Explicit hotkey/tray open of a working section may activate
@@ -1212,6 +1168,10 @@ struct GlassCtl {
     /// Bumped on every shape-affecting change so the glass thread can
     /// sleep until woken instead of polling 20x/s forever.
     gen: u64,
+    /// Bumped on every notch_set_glass call. The glass thread keys its
+    /// failed-attach wait on it, so a retry happens only on an explicit
+    /// re-send (style/motion toggle), never in a spin loop.
+    epoch: u64,
     /// Island corner radius in visual logical px (frontend sends it with
     /// the style: pill 20, open panel 26, mini circle 18, pre-scaled).
     radius: f64,
@@ -1225,6 +1185,7 @@ struct GlassCtl {
     tint: f64,
     opacity: f64,
     look_dirty: bool,
+    instant: bool,
 }
 
 impl GlassCtl {
@@ -1262,8 +1223,8 @@ fn glass_opacity(peeking: bool, user: f64) -> f32 {
 }
 
 static GLASS: Mutex<GlassCtl> = Mutex::new(GlassCtl {
-    enabled: false, gen: 0, radius: 20.0, running: false,
-    frost: 10.0, tint: 50.0, opacity: 100.0, look_dirty: false,
+    enabled: false, gen: 0, epoch: 0, radius: 20.0, running: false,
+    frost: 10.0, tint: 50.0, opacity: 100.0, look_dirty: false, instant: false,
 });
 static GLASS_WAKE: Condvar = Condvar::new();
 
@@ -1277,6 +1238,39 @@ fn notify_glass() {
     GLASS_WAKE.notify_all();
 }
 
+/// What the glass thread does next, from the control state alone. The
+/// thread is the ONLY caller of attach/set_options/set_effects/set_look/
+/// detach: the IPC command just stashes state and wakes it, so a rapid
+/// off/on can never detach under a live pass, attach after a disable, or
+/// re-enable into a thread that is already exiting. Whatever the final
+/// toggle state is, the thread serially lands there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum GlassStep { Run, Detach, Wait }
+
+fn glass_step(enabled: bool, attached: bool, failed_epoch: Option<u64>, epoch: u64) -> GlassStep {
+    if !enabled {
+        return if attached { GlassStep::Detach } else { GlassStep::Wait };
+    }
+    // Attach already failed for this exact enable; wait for the next
+    // notch_set_glass (frontend sends disable on the failure event, a
+    // later re-enable retries) instead of spinning on a broken engine.
+    if failed_epoch == Some(epoch) { return GlassStep::Wait; }
+    GlassStep::Run
+}
+
+/// Sleep until notch_set_glass changes the enable state (epoch bump +
+/// notify). Shape-only notifies wake, re-check the predicate, sleep again.
+fn glass_wait(epoch: u64, enabled: bool) {
+    if let Ok(mut g) = GLASS.lock() {
+        while g.epoch == epoch && g.enabled == enabled {
+            match GLASS_WAKE.wait(g) {
+                Ok(guard) => g = guard,
+                Err(_) => return,
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub fn notch_set_glass(
     app: AppHandle,
@@ -1286,6 +1280,7 @@ pub fn notch_set_glass(
     frost: Option<f64>,
     tint: Option<f64>,
     opacity: Option<f64>,
+    instant: bool,
 ) {
     if window.label() != "notch" { return; }
     let spawn = {
@@ -1296,6 +1291,8 @@ pub fn notch_set_glass(
         g.stash_look(frost.unwrap_or(10.0), tint.unwrap_or(50.0), opacity.unwrap_or(100.0));
         g.enabled = enabled;
         g.radius = radius;
+        g.instant = instant;
+        g.epoch = g.epoch.wrapping_add(1);
         if enabled && !g.running {
             g.running = true;
             true
@@ -1307,14 +1304,10 @@ pub fn notch_set_glass(
         let app = app.clone();
         thread::spawn(move || glass_thread(app));
     }
-    if !enabled {
-        if let Some(h) = hwnd_of(&window) {
-            rf_glass::detach(h.0 as isize);
-            // A leftover capture exclusion would keep the plain pill out
-            // of screenshots and screen sharing with no glass to show for it.
-            rf_glass::lift_leftover_exclusion(h.0 as isize);
-        }
-    }
+    // No detach here: the glass thread owns every engine call and lands
+    // the final toggle state itself (see glass_step). Detaching on this
+    // IPC thread raced its set_options/attach and could strand glass
+    // on-while-disabled or off-while-enabled on a rapid toggle.
     notify_glass();
 }
 
@@ -1364,8 +1357,13 @@ fn morph_ease(x: f32) -> f32 {
 }
 
 fn glass_thread(app: AppHandle) {
-    let mut failed = false;
+    // Persistent owner: spawned once, idles on the condvar while glass
+    // is off, and is the only thread that attaches, retargets or
+    // detaches the engine. It exits only if the notch window or the
+    // state lock is gone, clearing `running` so a later enable respawns.
     let mut attached = false;
+    let mut attached_hwnd = 0isize;
+    let mut failed_epoch: Option<u64> = None;
     let mut cur = [0.0f32; 4]; // device px shape now on screen
     let mut cur_r = 0.0f32;
     let mut from = cur;
@@ -1375,12 +1373,29 @@ fn glass_thread(app: AppHandle) {
     let mut anim_start: Option<Instant> = None;
     let mut opacity = 1.0f32;
     loop {
-        let (enabled, radius, gen, user_opacity) = match GLASS.lock() {
-            Ok(g) => (g.enabled, g.radius, g.gen, g.opacity),
-            Err(_) => (false, 20.0, 0, 100.0),
+        let (enabled, radius, gen, epoch, user_opacity, instant) = match GLASS.lock() {
+            Ok(g) => (g.enabled, g.radius, g.gen, g.epoch, g.opacity, g.instant || crate::sysevents::power_gated()),
+            Err(_) => break,
         };
-        if !enabled {
-            break;
+        match glass_step(enabled, attached, failed_epoch, epoch) {
+            GlassStep::Wait => {
+                glass_wait(epoch, enabled);
+                continue;
+            }
+            GlassStep::Detach => {
+                rf_glass::detach(attached_hwnd);
+                // A leftover capture exclusion would keep the plain pill
+                // out of screenshots and screen sharing with no glass to
+                // show for it.
+                rf_glass::lift_leftover_exclusion(attached_hwnd);
+                attached = false;
+                anim_start = None;
+                // Fresh attach defaults to full opacity; forget the peek
+                // fade so a re-enable while peeking re-applies it.
+                opacity = 1.0;
+                continue;
+            }
+            GlassStep::Run => {}
         }
         // Apply a stashed frost/tint only on a natural thaw: visible and
         // not power-gated (Energy Saver / display off / locked). While
@@ -1437,20 +1452,28 @@ fn glass_thread(app: AppHandle) {
             target = want;
             target_r = want_r;
             if !rf_glass::attach_with(hwnd, opts(cur, cur_r)) {
+                // A half-finished attach may still hold the capture
+                // exclusion; detach is a no-op when nothing attached.
+                rf_glass::detach(hwnd);
+                rf_glass::lift_leftover_exclusion(hwnd);
                 let _ = app.emit_to("notch", "notch-glass-failed", ());
-                failed = true;
-                break;
+                failed_epoch = Some(epoch);
+                continue;
             }
             attached = true;
+            attached_hwnd = hwnd;
         }
         if matches!(rf_glass::state(hwnd), rf_glass::GlassState::Failed(_)) {
             // Engine gave up (no D3D11, capture refused): frontend falls
             // back to the frosted CSS wash, nothing breaks.
             rf_glass::detach(hwnd);
             rf_glass::lift_leftover_exclusion(hwnd);
+            attached = false;
+            anim_start = None;
+            opacity = 1.0;
             let _ = app.emit_to("notch", "notch-glass-failed", ());
-            failed = true;
-            break;
+            failed_epoch = Some(epoch);
+            continue;
         }
         if want != target || (want_r - target_r).abs() > 0.5 {
             from = cur;
@@ -1459,6 +1482,10 @@ fn glass_thread(app: AppHandle) {
             target_r = want_r;
             anim_start = Some(Instant::now());
         }
+        if instant && (cur != target || (cur_r - target_r).abs() > 0.5) {
+            cur = target; cur_r = target_r; from = cur; from_r = cur_r; anim_start = None;
+            rf_glass::set_options(hwnd, opts(cur, cur_r));
+        } else if instant { anim_start = None; }
         let mut animating = false;
         if let Some(start) = anim_start {
             let t = (start.elapsed().as_millis() as f32 / 380.0).min(1.0);
@@ -1495,9 +1522,12 @@ fn glass_thread(app: AppHandle) {
             }
         }
     }
+    if attached {
+        rf_glass::detach(attached_hwnd);
+        rf_glass::lift_leftover_exclusion(attached_hwnd);
+    }
     if let Ok(mut g) = GLASS.lock() {
         g.running = false;
-        if failed { g.enabled = false; }
     }
 }
 
@@ -1564,8 +1594,8 @@ mod tests {
         assert_eq!(glass_value(f64::INFINITY, 100.0), 100.0);
         // Equal resend is a no-op; a change stashes and marks dirty.
         let mut g = GlassCtl {
-            enabled: true, gen: 0, radius: 20.0, running: true,
-            frost: 10.0, tint: 50.0, opacity: 100.0, look_dirty: false,
+            enabled: true, gen: 0, epoch: 0, radius: 20.0, running: true,
+            frost: 10.0, tint: 50.0, opacity: 100.0, look_dirty: false, instant: false,
         };
         assert!(!g.stash_look(10.0, 50.0, 100.0));
         assert!(!g.look_dirty);
@@ -1584,6 +1614,29 @@ mod tests {
         assert_eq!(glass_opacity(false, 85.0), 0.85);
         assert_eq!(glass_opacity(true, 85.0), 0.0);
         assert_eq!(glass_opacity(false, f64::NAN), 1.0);
+    }
+
+    #[test]
+    fn glass_step_rapid_toggle() {
+        use GlassStep::*;
+        // On, not yet attached: run (attach). On + attached: keep running.
+        assert_eq!(glass_step(true, false, None, 1), Run);
+        assert_eq!(glass_step(true, true, None, 2), Run);
+        // Off while attached: the owner thread detaches, exactly once;
+        // off + detached: idle wait, no repeated detach.
+        assert_eq!(glass_step(false, true, None, 3), Detach);
+        assert_eq!(glass_step(false, false, None, 3), Wait);
+        // Rapid off->on before the thread saw the off: still attached,
+        // final state on, so it just keeps running -- no detach/reattach
+        // churn and no stuck-off.
+        assert_eq!(glass_step(true, true, None, 5), Run);
+        // Rapid on->off before attach: never attaches.
+        assert_eq!(glass_step(false, false, None, 6), Wait);
+        // Failed attach waits for the next explicit enable (new epoch),
+        // shape notifies alone do not retry; disable still detaches.
+        assert_eq!(glass_step(true, false, Some(7), 7), Wait);
+        assert_eq!(glass_step(true, false, Some(7), 8), Run);
+        assert_eq!(glass_step(false, true, Some(7), 8), Detach);
     }
 
     #[test]

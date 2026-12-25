@@ -8,16 +8,29 @@
 //! four times running, green build first.
 
 use std::time::{SystemTime, UNIX_EPOCH};
+use crate::sys::is_unc;
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone, serde::Serialize)]
 struct ShelfDrag {
     over: bool,
     added: Option<usize>,
+    /// Drop carried no usable path: flash "Nothing to add", not the
+    /// duplicate-drop label added == 0 would otherwise pick.
+    empty: bool,
 }
 
 fn emit_drag(app: &AppHandle, over: bool, added: Option<usize>) {
-    let _ = app.emit_to("notch", "shelf-drag", ShelfDrag { over, added });
+    emit_drag_empty(app, over, added, false);
+}
+
+fn emit_drag_empty(app: &AppHandle, over: bool, added: Option<usize>, empty: bool) {
+    let _ = app.emit_to("notch", "shelf-drag", ShelfDrag { over, added, empty });
+}
+
+/// True when a drop carried no usable path at all.
+fn drop_empty(paths: &[std::path::PathBuf]) -> bool {
+    paths.iter().all(|p| p.to_string_lossy().trim().is_empty())
 }
 
 /// Add paths to the shelf kv (schema: [{path, name, added}], newest first).
@@ -69,8 +82,9 @@ pub fn on_drag_leave(app: &AppHandle) {
 }
 
 pub fn on_drop(app: &AppHandle, paths: Vec<std::path::PathBuf>) {
+    let empty = drop_empty(&paths);
     let added = add_paths(app, &paths);
-    emit_drag(app, false, Some(added));
+    emit_drag_empty(app, false, Some(added), empty);
     crate::notch::set_dragging(app, false);
 }
 
@@ -374,20 +388,6 @@ fn hbitmap_png(hbm: windows::Win32::Graphics::Gdi::HBITMAP, unpremultiply: bool)
     }
 }
 
-/// UNC paths (\\server\share, //server/share, \\?\UNC\...) can hang on a
-/// dead share or leak an SMB auth attempt, so they are never probed.
-/// \\?\C:\... is a local device path, not UNC.
-fn is_unc(path: &str) -> bool {
-    let lower = path.to_lowercase();
-    if lower.starts_with("//") {
-        return true;
-    }
-    if lower.starts_with("\\\\?\\unc\\") {
-        return true;
-    }
-    lower.starts_with("\\\\") && !lower.starts_with("\\\\?\\")
-}
-
 /// The icon Explorer shows for this path, via SHGetFileInfoW (large icon),
 /// converted HICON -> 32bpp BGRA -> PNG. Signatures verified against the
 /// windows 0.62.2 crate source; every failure path returns None so the
@@ -586,7 +586,7 @@ fn icon_data_url(path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        cache_fresh, decode_url_text, expand_env, is_unc, parse_icon_file, parse_icon_index,
+        cache_fresh, decode_url_text, drop_empty, expand_env, is_unc, parse_icon_file, parse_icon_index,
         path_root, thumb_kind, ThumbKind,
     };
     #[test]
@@ -594,8 +594,12 @@ mod tests {
         assert!(is_unc(r"\\attacker\share\icon.ico"));
         assert!(is_unc("//attacker/share/icon.ico"));
         assert!(is_unc(r"\\?\UNC\attacker\share\icon.ico"));
+        assert!(is_unc(r"\/attacker\share\icon.ico"));
+        assert!(is_unc(r"/\attacker/share/icon.ico"));
         assert!(!is_unc(r"C:\Games\icon.ico"));
         assert!(!is_unc(r"\\?\C:\Games\icon.ico"));
+        assert!(!is_unc("//?/C:/Games/icon.ico"));
+        assert!(!is_unc(r"\\.\C:\Games\icon.ico"));
         assert!(!is_unc("relative/icon.ico"));
     }
     #[test]
@@ -637,6 +641,14 @@ mod tests {
         assert!(cache_fresh(10, 100, 10, 100));
         assert!(!cache_fresh(10, 100, 11, 100));
         assert!(!cache_fresh(10, 100, 10, 101));
+    }
+    #[test]
+    fn drop_empty_only_when_no_usable_path() {
+        use std::path::PathBuf;
+        assert!(drop_empty(&[]));
+        assert!(drop_empty(&[PathBuf::from("  ")]));
+        assert!(!drop_empty(&[PathBuf::from(r"C:\a.txt")]));
+        assert!(!drop_empty(&[PathBuf::from(""), PathBuf::from(r"C:\a.txt")]));
     }
     #[test]
     fn path_root_for_stuck_cutoff() {

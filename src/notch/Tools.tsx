@@ -10,6 +10,15 @@ import { DropSelect } from "../ui/DropSelect";
 import { AWAKE_DURATIONS, awakeLabel, awakeLeftText, keepAwakeOff, keepAwakeOn, useAwake } from "../lib/awake";
 import { radioCanToggle, radioStatusText, useRadios, type RadioKind, type RadioTile } from "../lib/radio";
 
+// Last OCR result: memory only for this app session, never written to disk,
+// so it is gone on restart. Module scope (not component state) keeps it
+// visible after switching tabs, since Tools unmounts off-tab. The removeItem
+// purges the copy older builds stored in localStorage; this module is
+// preloaded shortly after the notch mounts, so the purge runs every session
+// until no stored copy remains.
+let lastOcr = "";
+try { lastOcr = ""; } catch { /* ignore */ }
+
 /** One radio tile: whole tile is the switch. Busy shows a spinner in
  *  the switch slot (no layout shift) and the tile stays on the last
  *  state Windows confirmed until the settled event lands. */
@@ -52,7 +61,7 @@ export function Tools() {
   const [s, patch] = useSettings();
   const [f] = useFocus();
   const [water, addWater] = useWater();
-  const [ocr, setOcr] = useState<string>(() => localStorage.getItem("last-ocr") ?? "");
+  const [ocr, setOcr] = useState<string>(() => lastOcr);
   const [copied, setCopied] = useState(false);
   const [copyErr, setCopyErr] = useState(false);
   const [ocrErr, setOcrErr] = useState(false);
@@ -92,27 +101,33 @@ export function Tools() {
     });
   };
   // Sliding indicator: velocity spring on x + width, painted as
-  // translateX + scaleX only (base width 46px, origin left), so unequal
-  // segments never thrash layout. Retargeting mid-flight keeps velocity,
-  // so rapid clicks glide to the latest instead of restarting a fixed
-  // 480ms overshoot tween. Omega 26 settles a full-width jump in ~0.3s
-  // with no overshoot distorting the pill past its segment.
+  // translateX + scaleX only (origin left), so unequal segments never
+  // thrash layout. Target measured from the real button (offsetLeft /
+  // offsetWidth, like the tab indicator), never hardcoded offsets, so
+  // grid, padding, font or Minimalist size changes stay glued.
+  // Retargeting mid-flight keeps velocity, so rapid clicks glide to
+  // the latest instead of restarting a fixed tween. Omega 26 settles
+  // a full-width jump in ~0.3s with no overshoot past its segment.
   const motionOK = useMotionOK();
+  const awakeBoxRef = useRef<HTMLDivElement>(null);
+  const awakeBtnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const awakeIndRef = useRef<HTMLSpanElement>(null);
   const awakeSpring = useRef<{ x: Spring; w: Spring; raf: number } | null>(null);
   const awakeSeg = Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(shownMin));
-  // First-paint position only; after that the spring owns the transform
-  // imperatively, so this style prop must never change or React would
-  // snap the pill straight to the target on click.
-  const awakeSeg0 = useRef(awakeSeg).current;
-  useLayoutEffect(() => {
+  const placeAwakeInd = () => {
     const ind = awakeIndRef.current;
+    const btn = awakeBtnRefs.current[awakeSeg];
     if (!ind) return;
-    const tx = [0, 48, 88, 128][awakeSeg];
-    const tw = [46, 38, 38, 72][awakeSeg];
+    if (!btn) { ind.style.opacity = "0"; return; }
+    ind.style.opacity = "1";
+    // Transform is relative to the indicator's own laid-out spot, so
+    // subtract its offsetLeft; scaleX is relative to its laid-out width.
+    const tx = btn.offsetLeft - ind.offsetLeft;
+    const tw = btn.offsetWidth;
+    const base = ind.offsetWidth || tw;
     const now = performance.now();
     const paint = (x: number, w: number) => {
-      ind.style.transform = `translate3d(${x}px, 0, 0) scaleX(${w / 46})`;
+      ind.style.transform = `translate3d(${x}px, 0, 0) scaleX(${w / base})`;
     };
     if (!motionOK || !awakeSpring.current) {
       if (awakeSpring.current) cancelAnimationFrame(awakeSpring.current.raf);
@@ -135,6 +150,20 @@ export function Tools() {
       st.raf = a.done && b.done ? 0 : requestAnimationFrame(step);
     };
     st.raf = requestAnimationFrame(step);
+  };
+  // Layout effect paints before first frame, so no flash at segment 0
+  // when the saved duration is another segment; first paint snaps
+  // (no spring yet), later segment changes glide. Reduced motion /
+  // reduce-GPU (motionOK off) always snaps.
+  useLayoutEffect(placeAwakeInd, [awakeSeg, motionOK]);
+  useEffect(() => {
+    const box = awakeBoxRef.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(placeAwakeInd);
+    ro.observe(box);
+    awakeBtnRefs.current.forEach((b) => { if (b) ro.observe(b); });
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awakeSeg, motionOK]);
   useEffect(() => () => {
     if (awakeSpring.current) cancelAnimationFrame(awakeSpring.current.raf);
@@ -143,8 +172,8 @@ export function Tools() {
   useEvent<{ text: string; copied: boolean }>("ocr-result", ({ text }) => {
     setOcrErr(false);
     if (!text.trim()) return; // an empty capture must not erase the last result
+    lastOcr = text;
     setOcr(text);
-    localStorage.setItem("last-ocr", text);
   });
 
   const total = f.mode !== "idle" && f.total ? f.total : (f.mode === "break" ? s.breakMinutes : s.focusMinutes) * 60_000;
@@ -233,7 +262,7 @@ export function Tools() {
             <div key={ocr} className="clip-text ocr-result" style={{ WebkitLineClamp: 3, padding: 8, borderRadius: 8, userSelect: "text" }}>{ocr}</div>
             <div className="row ocr-actions">
               <button className="btn sm" onClick={async () => { try { await invoke("copy_text", { text: ocr, record: false }); setCopied(true); setCopyErr(false); } catch { setCopyErr(true); } setTimeout(() => setCopied(false), 1200); }}><Icon name={copied ? "check" : "copy"} size={12} /> <span key={String(copied) + String(copyErr)} className="w-val">{copied ? "Copied" : copyErr ? "Copy failed" : "Copy again"}</span></button>
-              <button className="btn sm ghost ocr-clear" aria-label="Clear OCR result" onClick={() => { setOcr(""); setCopied(false); setCopyErr(false); localStorage.removeItem("last-ocr"); }}><Icon name="trash" size={12} /> Clear</button>
+              <button className="btn sm ghost ocr-clear" aria-label="Clear OCR result" onClick={() => { setOcr(""); setCopied(false); setCopyErr(false); lastOcr = ""; }}><Icon name="trash" size={12} /> Clear</button>
             </div>
           </>
         )}
@@ -260,11 +289,14 @@ export function Tools() {
                   : "Stops sleep and screen-off for a while"}
           </div>
         </div>
-        <div className="awake-durs" role="group" aria-label="Keep awake duration">
-          <span ref={awakeIndRef} className="awake-dur-ind" aria-hidden="true" style={{ transform: `translate3d(${[0, 48, 88, 128][awakeSeg0]}px, 0, 0) scaleX(${[46, 38, 38, 72][awakeSeg0] / 46})` }} />
-          {AWAKE_DURATIONS.map((m) => (
+        <div ref={awakeBoxRef} className="awake-durs" role="group" aria-label="Keep awake duration">
+          {/* Hidden until the layout effect measures the active button;
+              the spring then owns transform/opacity imperatively. */}
+          <span ref={awakeIndRef} className="awake-dur-ind" aria-hidden="true" style={{ opacity: 0 }} />
+          {AWAKE_DURATIONS.map((m, i) => (
             <button
               key={m}
+              ref={(el) => { awakeBtnRefs.current[i] = el; }}
               className={shownMin === m ? "on" : ""}
               aria-pressed={shownMin === m}
               title={awake.active ? `Restart for ${awakeLabel(m).toLowerCase()}` : `Keep awake ${awakeLabel(m).toLowerCase()}`}
