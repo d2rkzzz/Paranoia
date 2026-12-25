@@ -140,7 +140,12 @@ pub fn reveal_path(window: tauri::WebviewWindow, path: String) -> Result<(), Str
 
 #[tauri::command]
 pub fn open_url(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
-    if !matches!(window.label(), "ask" | "settings" | "about") {
+    // The notch may only open strict meeting links (Meeting Radar Join);
+    // other windows keep the general https rule below.
+    if window.label() == "notch" && !is_meeting_url(&url) {
+        return Err("not allowed".into());
+    }
+    if !matches!(window.label(), "ask" | "settings" | "about" | "notch") {
         return Err("not allowed".into());
     }
     if !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -284,4 +289,14 @@ mod tests {
             assert!(open_refused(p).is_none(), "should allow {p}");
         }
     }
+}
+
+/// Strict meeting-host check mirroring src/lib/meeting.ts: https only,
+/// exact host or subdomain of a known meeting service.
+fn is_meeting_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#', ':']).next().unwrap_or("").to_ascii_lowercase();
+    ["meet.google.com", "teams.microsoft.com", "teams.live.com", "discord.com", "zoom.us", "webex.com"]
+        .iter()
+        .any(|base| host == *base || host.ends_with(&format!(".{base}")))
 }

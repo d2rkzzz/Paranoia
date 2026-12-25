@@ -11,7 +11,7 @@ import { prayerToday, resolvePlace } from "../lib/world";
 
 export const OV_EVENT = "paranoia-overlay";
 
-export type Ov = { kind: string; value: number; on: boolean; label: string; icon?: string; at: number; snoozeTodoId?: string; updateVersion?: string };
+export type Ov = { kind: string; value: number; on: boolean; label: string; icon?: string; at: number; snoozeTodoId?: string; updateVersion?: string; meetingUrl?: string; meetingId?: string };
 
 export function flash(label: string, icon = "bell", snoozeTodoId?: string) {
   window.dispatchEvent(new CustomEvent(OV_EVENT, { detail: { kind: "note", value: 0, on: true, label, icon, snoozeTodoId } }));
@@ -123,9 +123,13 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
     return () => clearTimeout(id);
   }, [focus.endsAt, focus.mode, s.focusMinutes, s.breakMinutes, s.focusAlarm, s.alarmPauseMusic, s.alarmFullscreen]);
 
-  // Calendar: alert 10 minutes before timed events.
+  // Calendar: alert 10 minutes before timed events. Joinable meetings
+  // get a second, actionable card inside 2 minutes (Join / Snooze 5m /
+  // Dismiss), keyed by occurrence so recurring series dismiss per date.
+  const meetingAlerted = useRef(new Set<string>());
   useEffect(() => {
-    const check = () => {
+    let alive = true;
+    const check = async () => {
       const now = Date.now();
       for (const e of events) {
         if (e.allDay) continue;
@@ -134,11 +138,24 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
           alerted.current.add(e.id);
           void notify(e.title, `Starts at ${fmtTime(e.start, s.use24h)}${e.location ? " · " + e.location : ""}`, "calendar", "today");
         }
+        if (e.joinUrl && dt <= 2 * 60_000 && dt >= -5 * 60_000 && !meetingAlerted.current.has(e.id)) {
+          const [dismissed, snoozedUntil] = await Promise.all([
+            kvGet<boolean>(`meetingDismiss:${e.id}`, false),
+            kvGet<number>(`meetingSnooze:${e.id}`, 0),
+          ]).catch(() => [false, 0] as const);
+          if (!alive || dismissed || snoozedUntil > now) continue;
+          meetingAlerted.current.add(e.id);
+          const mins = Math.max(0, Math.ceil(dt / 60_000));
+          window.dispatchEvent(new CustomEvent(OV_EVENT, {
+            detail: { kind: "note", value: 0, on: true, icon: "today", meetingUrl: e.joinUrl, meetingId: e.id,
+              label: dt > 0 ? `${e.title} in ${mins}m` : `${e.title} started` },
+          }));
+        }
       }
     };
-    check();
-    const id = setInterval(check, 30_000);
-    return () => clearInterval(id);
+    void check();
+    const id = setInterval(() => void check(), 15_000);
+    return () => { alive = false; clearInterval(id); };
   }, [events, s.use24h]);
 
   // Prayer time: Windows toast + notch flash when a prayer arrives.

@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtTime, mediaControl, mediaSelect, mediaSetFollow, mediaSetSpotifyOnly, useEvent, useMedia, useMinuteClock, PanelOpen, type Media } from "../lib/hooks";
-import { focusRemaining, useFocus } from "../lib/data";
+import { focusRemaining, useCalendar, useFocus } from "../lib/data";
 import { kvSet, useKv, useSettings, type IdleItemId, type Note, type Settings } from "../lib/store";
 import { moon, nextPrayer, resolvePlace, weather, weatherKind, weatherText, type Weather } from "../lib/world";
 import { fmtClock, MoonGlyph } from "../widgets/Widgets";
@@ -194,6 +194,17 @@ function OverlayView({ ov, onDismiss, onHold, closing }: { ov: Ov; onDismiss: ()
             {upd ?? "Download & restart"}
           </button>
           <button className="ov-snooze" onClick={() => { void kvSet("updateLaterVersion", o.updateVersion); onDismiss(); }}>Later</button>
+        </>
+      );
+    }
+    if (o.meetingUrl) {
+      return (
+        <>
+          <span className="ov-ico" key="today"><Icon name="today" size={16} className="grad-icon" /></span>
+          <span className="ov-text ov-swap ellipsis" key={o.label}>{o.label}</span>
+          <button className="ov-update" onClick={() => { void invoke("open_url", { url: o.meetingUrl }).catch(() => {}); onDismiss(); }}>Join</button>
+          <button className="ov-snooze" onClick={() => { void kvSet(`meetingSnooze:${o.meetingId}`, Date.now() + 5 * 60_000); onDismiss(); }}>Snooze 5m</button>
+          <button className="ov-snooze" onClick={() => { void kvSet(`meetingDismiss:${o.meetingId}`, true); onDismiss(); }}>Dismiss</button>
         </>
       );
     }
@@ -606,7 +617,7 @@ export function Notch() {
   const ovRef = useRef<Ov | null>(null);
   const ovQueue = useRef<{ o: Omit<Ov, "at">; ms: number }[]>([]);
   const ovHeld = useRef(false);
-  const actionable = (o: { snoozeTodoId?: string; updateVersion?: string }) => !!(o.snoozeTodoId || o.updateVersion);
+  const actionable = (o: { snoozeTodoId?: string; updateVersion?: string; meetingUrl?: string }) => !!(o.snoozeTodoId || o.updateVersion || o.meetingUrl);
   const showOvNow = (o: Omit<Ov, "at">, ms: number) => {
     const cur = ovRef.current;
     const next = { ...o, at: cur && cur.kind === o.kind && !actionable(o) ? cur.at : Date.now() };
@@ -663,7 +674,7 @@ export function Notch() {
   }, [fileCardShowing, fcPaused, fileCard?.path, fileCard?.at]);
   // Snooze/update/file-card buttons live in the pill: hold it
   // clickable (no hover-expand, no click-through) while they show.
-  useEffect(() => { void invoke("notch_set_hold", { hold: !!(ov?.snoozeTodoId || ov?.updateVersion) || fileCardShowing }).catch(() => {}); }, [ov?.snoozeTodoId, ov?.updateVersion, fileCardShowing]);
+  useEffect(() => { void invoke("notch_set_hold", { hold: !!(ov?.snoozeTodoId || ov?.updateVersion || ov?.meetingUrl) || fileCardShowing }).catch(() => {}); }, [ov?.snoozeTodoId, ov?.updateVersion, ov?.meetingUrl, fileCardShowing]);
   const holdOv = () => { ovHeld.current = true; window.clearTimeout(ovTimer.current); };
 
   useEvent<Omit<Ov, "at">>("overlay", (o) => {
@@ -752,7 +763,7 @@ export function Notch() {
     showOv({ kind: "ocr", value: 0, on: true, icon: "scan", label: !text.trim() ? "No text found in that area" : copied ? `Copied ${text.trim().length} characters of text` : "Text found, but copying failed. It is in Tools." }, 2600),
   );
   useEffect(() => {
-    const f = (e: Event) => { const d = (e as CustomEvent<Omit<Ov, "at">>).detail; showOv(d, d.updateVersion ? 30_000 : d.snoozeTodoId ? 9000 : 4000); };
+    const f = (e: Event) => { const d = (e as CustomEvent<Omit<Ov, "at">>).detail; showOv(d, d.updateVersion || d.meetingUrl ? 30_000 : d.snoozeTodoId ? 9000 : 4000); };
     window.addEventListener(OV_EVENT, f);
     return () => window.removeEventListener(OV_EVENT, f);
   }, []);
@@ -940,16 +951,20 @@ export function Notch() {
   const focusOn = focus.mode !== "idle";
   const focusPaused = focusOn && focus.left !== null;
   const pill = pillDisplay({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has });
-  const live = liveActivities({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has, meetingInMin: null });
+  const { events: calEvents } = useCalendar(s.icalUrls);
+  const nextMeeting = calEvents.find((e) => e.joinUrl && !e.allDay && e.start.getTime() - now.getTime() <= 10 * 60_000 && e.start.getTime() - now.getTime() > -5 * 60_000);
+  const meetingInMin = nextMeeting ? (nextMeeting.start.getTime() - now.getTime()) / 60_000 : null;
+  const live = liveActivities({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has, meetingInMin });
   const splitMedia = live.primary === "focus" && live.secondary === "media" && !open;
+  const splitMeeting = live.secondary === "meeting" && !open && !!nextMeeting;
   const mini = s.minimized && !open && !shownOv && !shownFc && !focusOn;
   let pw = 186,
     ph = 32;
   if (shownFc) (pw = s.minimal ? 500 : 560), (ph = s.minimal ? 96 : 112);
   else if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (shownOv?.kind === "bluetooth") (pw = 340), (ph = 56);
-  else if (shownOv) (pw = shownOv.updateVersion ? 500 : shownOv.snoozeTodoId ? 400 : 330), (ph = shownOv.updateVersion ? 44 : 38);
-  else if (focusOn) (pw = (s.minimal ? 168 : 220) + (splitMedia ? 42 : 0)), (ph = 34);
+  else if (shownOv) (pw = shownOv.updateVersion || shownOv.meetingUrl ? 500 : shownOv.snoozeTodoId ? 400 : 330), (ph = shownOv.updateVersion || shownOv.meetingUrl ? 44 : 38);
+  else if (focusOn) (pw = (s.minimal ? 168 : 220) + (splitMedia || splitMeeting ? 42 : 0)), (ph = 34);
   else if (s.minimal && !focusOn && showLyricPill) {
     // Minimal lyric pill: album cover left, current line centre,
     // beatwaves right, no clock. 470x40 like the normal lyric pill.
@@ -962,7 +977,7 @@ export function Notch() {
     ph = 32;
   }
   else if (showLyricPill) (pw = 470), (ph = 40);
-  else if (media.has) (pw = s.coverStyle === "off" ? 136 : 172), (ph = 34);
+  else if (media.has) (pw = (s.coverStyle === "off" ? 136 : 172) + (splitMeeting ? 42 : 0)), (ph = 34);
   else if (rotating) (pw = 232), (ph = 34);
   // Minimal Home island hugs closer: 552 wide (was 600) so the centred
   // 460/540 inner layout loses the empty sides; element sizes unchanged.
@@ -1076,6 +1091,12 @@ export function Notch() {
                   )}
                 </button>
               )}
+              {splitMeeting && !shownOv && nextMeeting && (
+                <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                  onMouseDown={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
+                  <Icon name="today" size={15} className="grad-icon" />
+                </button>
+              )}
               {shownOv && (
                 <OverlayView ov={shownOv} onDismiss={dismissOv} onHold={holdOv} closing={ovPresence.closing} />
               )}
@@ -1130,6 +1151,12 @@ export function Notch() {
                 <i style={{ height: 7 }} />
                 <i style={{ height: 12 }} />
               </div>
+              )}
+              {splitMeeting && nextMeeting && (
+                <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                  onMouseDown={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
+                  <Icon name="today" size={15} className="grad-icon" />
+                </button>
               )}
             </>
           ) : rotating && idleItem ? (

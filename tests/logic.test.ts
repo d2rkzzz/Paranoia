@@ -6,6 +6,7 @@ import { parseLrc, lineAt, cleanTitle, lyricsKey, lyricsFresh, LYRICS_MISS_TTL }
 import { sanitizeSettings, DEFAULT_SETTINGS, readableAccent } from "../src/lib/store";
 import { sanitizeFocus, sanitizeWater } from "../src/lib/data";
 import { parseIcs } from "../src/lib/ical";
+import { extractJoinUrl, isMeetingUrl, meetingPhase } from "../src/lib/meeting";
 import { moon, methodFor, prayerInstant, prayerOffset, pickNextPrayer } from "../src/lib/world";
 import { isNewer } from "../src/lib/update";
 import { springAt, springRetarget, springSettleMs } from "../src/lib/motion";
@@ -444,3 +445,13 @@ eq("live overlay wins", liveActivities({ overlay: true, focusMode: "focus", medi
 eq("live meeting urgent", liveActivities({ overlay: false, focusMode: "focus", mediaHas: true, meetingInMin: 2 }), { primary: "meeting", secondary: "focus" });
 eq("live meeting bubble over media", liveActivities({ overlay: false, focusMode: "idle", mediaHas: true, meetingInMin: 9 }), { primary: "media", secondary: "meeting" });
 eq("live clock", liveActivities({ overlay: false, focusMode: "idle", mediaHas: false, meetingInMin: null }), { primary: "clock", secondary: null });
+
+eq("meeting meet link", extractJoinUrl(["Join: https://meet.google.com/abc-defg-hij."]), "https://meet.google.com/abc-defg-hij");
+eq("meeting evil host rejected", extractJoinUrl(["https://meet.google.com.evil.com/x"]), undefined);
+eq("meeting javascript rejected", isMeetingUrl("javascript:alert(1)"), false);
+eq("meeting zoom subdomain", isMeetingUrl("https://us02web.zoom.us/j/123"), true);
+eq("meeting phase soon", meetingPhase(9 * 60000, 0), "soon");
+eq("meeting phase urgent", meetingPhase(60000, 0), "urgent");
+eq("meeting phase live", meetingPhase(-60000, 0), "live");
+const meetIcs = ["BEGIN:VCALENDAR","BEGIN:VEVENT","UID:m","SUMMARY:Call","DTSTART:20261210T150000Z","DTEND:20261210T160000Z","DESCRIPTION:Join https://teams.microsoft.com/l/meetup-join/xyz","END:VEVENT","END:VCALENDAR"].join("\r\n");
+eq("ics joinUrl", parseIcs(meetIcs, "Work", new Date("2026-12-01"), new Date("2026-12-31"))[0].joinUrl, "https://teams.microsoft.com/l/meetup-join/xyz");

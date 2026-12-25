@@ -4,8 +4,9 @@
 // INTERVAL, COUNT, UNTIL, BYDAY, BYMONTH, BYMONTHDAY, BYSETPOS, WKST),
 // EXDATE and RECURRENCE-ID overrides.
 import { getText } from "./net";
+import { extractJoinUrl } from "./meeting";
 
-export type CalEvent = { id: string; title: string; start: Date; end: Date; allDay: boolean; location?: string; source: string };
+export type CalEvent = { id: string; title: string; start: Date; end: Date; allDay: boolean; location?: string; joinUrl?: string; source: string };
 
 type Prop = { name: string; params: Record<string, string>; value: string };
 /** Wall-clock fields as written in the file, before any zone conversion. */
@@ -337,6 +338,12 @@ export function parseIcs(text: string, source: string, rangeStart: Date, rangeEn
     };
     const title = unescape(get("SUMMARY")?.value ?? "(No title)");
     const location = get("LOCATION") ? unescape(get("LOCATION")!.value) : undefined;
+    const joinUrl = extractJoinUrl([
+      get("X-GOOGLE-CONFERENCE")?.value,
+      get("URL")?.value,
+      location,
+      get("DESCRIPTION") ? unescape(get("DESCRIPTION")!.value) : undefined,
+    ]);
     const uid = get("UID")?.value ?? title + s.date.getTime();
     const rrule = get("RRULE");
     const isOverride = !!get("RECURRENCE-ID");
@@ -354,7 +361,7 @@ export function parseIcs(text: string, source: string, rangeStart: Date, rangeEn
       starts.push(s.date.getTime());
     }
     for (const st of starts) {
-      events.push({ id: `${uid}@${st}`, title, start: new Date(st), end: new Date(endOf(st)), allDay: s.allDay, location, source });
+      events.push({ id: `${uid}@${st}`, title, start: new Date(st), end: new Date(endOf(st)), allDay: s.allDay, location, joinUrl, source });
     }
   }
   return events.sort((a, b) => a.start.getTime() - b.start.getTime());
