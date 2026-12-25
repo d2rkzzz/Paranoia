@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { CURRENT_VERSION } from "../lib/update";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { kvGet, kvSet } from "../lib/store";
+import { verifyBadgeToken, yearBadge, type Badge } from "../lib/badge";
 import iconUrl from "../../assets/icon.svg";
 import { Icon } from "../ui/Icon";
 
@@ -24,6 +26,27 @@ function Row({ label, value, onClick, badge, expanded }: { label: string; value:
 
 export function About() {
   const [whatsNew, setWhatsNew] = useState(false);
+  const [year, setYear] = useState<string | null>(null);
+  const [badge, setBadge] = useState<Badge | null>(null);
+  const [token, setToken] = useState("");
+  const [badgeMsg, setBadgeMsg] = useState("");
+  useEffect(() => {
+    void kvGet<number>("firstRunUtc", 0).then((v) => {
+      if (v) setYear(yearBadge(v));
+      else void kvSet("firstRunUtc", Date.now()).then(() => setYear(yearBadge(Date.now())));
+    }).catch(() => {});
+    void kvGet<string>("badgeToken", "").then(async (t) => {
+      if (t) setBadge(await verifyBadgeToken(t));
+    }).catch(() => {});
+  }, []);
+  const claimBadge = async () => {
+    const b = await verifyBadgeToken(token);
+    if (!b) { setBadgeMsg("That token did not verify. Check it and try again."); return; }
+    await kvSet("badgeToken", token.trim()).catch(() => {});
+    setBadge(b);
+    setToken("");
+    setBadgeMsg("");
+  };
   return (
     <div className="about-page">
       <div className="about-hero">
@@ -75,6 +98,27 @@ export function About() {
         <Row label="Prayer times" value="Aladhan" onClick={() => open("https://aladhan.com")} />
         <Row label="Made by" value="d2rkzzz" />
       </div>
+
+      <h2>Badges</h2>
+      <div className="list">
+        {year && <Row label={year} value="" badge="Year" />}
+        {badge ? (
+          <Row label={`${badge.tier === "og" ? "OG" : "Supporter"} · Issued to ${badge.holder}`} value={badge.ver ? `since ${badge.ver}` : ""} badge={badge.tier === "og" ? "OG" : "Supporter"} />
+        ) : (
+          <div className="item about-badge-claim">
+            <span className="grow">Have an OG or Supporter token?</span>
+            <input className="field" aria-label="Badge token" placeholder="PRN1.…" value={token}
+              onChange={(e) => setToken(e.target.value)} />
+            <button className="btn sm" disabled={!token.trim()} onClick={() => void claimBadge()}>Claim</button>
+          </div>
+        )}
+      </div>
+      {badgeMsg && <p className="hint" role="alert">{badgeMsg}</p>}
+      <p className="about-privacy">
+        Badges are a cosmetic thank-you, checked on this PC only. They are
+        not DRM and not proof of identity, and the year badge only says
+        when this install first ran.
+      </p>
 
       <h2>Privacy</h2>
       <p className="about-privacy">

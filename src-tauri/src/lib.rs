@@ -958,6 +958,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             portable::portable_mode,
             portable::portable_writable,
+            portable::portable_update_apply,
             kv::kv_get,
             kv::kv_set,
             kv::kv_patch,
@@ -998,6 +999,7 @@ pub fn run() {
             clip::clip_pin,
             clip::clip_clear,
             clip::copy_text,
+            clip::paste_text,
             ocr::ocr_start,
             ocr::ocr_image,
             ocr::ocr_cancel,

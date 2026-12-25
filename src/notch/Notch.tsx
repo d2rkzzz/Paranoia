@@ -13,11 +13,12 @@ import { Home } from "./Home";
 import { keyAction, type KeyTarget } from "../lib/keys";
 import { useLyrics } from "../lib/lyrics";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
-import { installUpdate, isPortableBuild, RELEASES_URL } from "../lib/update";
+import { installAnyUpdate, isPortableBuild } from "../lib/update";
 import { useMotionOK, usePresence, springAt, springRetarget, type Spring } from "../lib/motion";
 import { useAwake } from "../lib/awake";
 import { pillDisplay, formatFocusRemaining, focusProgress, liveActivities } from "../lib/focus-pill";
 import { pickAccent } from "../lib/palette";
+import { meetingElapsed } from "../lib/meeting";
 import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, FILE_CARD_MS, type FileCard } from "../lib/filecard";
 
 // Lazy tabs: only Home loads with the pill; the rest split out and
@@ -187,21 +188,14 @@ function OverlayView({ ov, onDismiss, onHold, closing }: { ov: Ov; onDismiss: ()
             className="ov-update"
             disabled={upd !== null && !updFailed}
             onClick={() => {
-              // Portable zip: no in-app install, open the release page
-              // for the new zip instead of failing into Retry.
-              if (portable) {
-                void invoke("open_url", { url: RELEASES_URL }).catch(() => {});
-                onDismiss();
-                return;
-              }
               onHold(); // keep progress/failure on screen past the 30s auto-dismiss
               setUpdFailed(false);
               setUpd("Downloading…");
-              installUpdate((pct) => setUpd(pct === null ? "Downloading…" : `Downloading ${pct}%`))
+              installAnyUpdate((pct) => setUpd(pct === null ? "Downloading…" : `Downloading ${pct}%`))
                 .catch(() => { setUpdFailed(true); setUpd("Retry"); });
             }}
           >
-            {portable ? "Download portable zip" : upd ?? "Download & restart"}
+            {upd ?? (portable ? "Update portable" : "Download & restart")}
           </button>
           <button className="ov-snooze" onClick={() => { void kvSet("updateLaterVersion", o.updateVersion); onDismiss(); }}>Later</button>
         </>
@@ -962,8 +956,20 @@ export function Notch() {
   const focusPaused = focusOn && focus.left !== null;
   const pill = pillDisplay({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has });
   const { events: calEvents } = useCalendar(s.icalUrls);
-  const nextMeeting = calEvents.find((e) => e.joinUrl && !e.allDay && e.start.getTime() - now.getTime() <= 10 * 60_000 && e.start.getTime() - now.getTime() > -5 * 60_000);
+  // Live meeting: started, not ended (all-day never counts). The
+  // elapsed chip ticks once a second only while one is live.
+  const [liveTick, setLiveTick] = useState(() => Date.now());
+  const liveMeeting = calEvents.find((e) => e.joinUrl && !e.allDay && e.start.getTime() <= liveTick && e.end.getTime() > liveTick);
+  const meetingCandidate = calEvents.some((e) => e.joinUrl && !e.allDay && e.end.getTime() > liveTick && e.start.getTime() <= liveTick + 15 * 60_000);
+  useEffect(() => {
+    if (!meetingCandidate) return;
+    const id = setInterval(() => setLiveTick(Date.now()), liveMeeting ? 1000 : 15_000);
+    return () => clearInterval(id);
+  }, [meetingCandidate, !!liveMeeting]); // eslint-disable-line react-hooks/exhaustive-deps
+  const nextMeeting = liveMeeting ?? calEvents.find((e) => e.joinUrl && !e.allDay && e.start.getTime() - now.getTime() <= 10 * 60_000 && e.start.getTime() - now.getTime() > -5 * 60_000);
   const meetingInMin = nextMeeting ? (nextMeeting.start.getTime() - now.getTime()) / 60_000 : null;
+  const meetingLive = !!liveMeeting && nextMeeting === liveMeeting;
+  const meetingW = meetingLive ? 96 : 42;
   const live = liveActivities({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has, meetingInMin });
   const splitMedia = live.primary === "focus" && live.secondary === "media" && !open;
   // Urgent meeting takes the primary slot in liveActivities; the
@@ -976,22 +982,22 @@ export function Notch() {
   else if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (shownOv?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (shownOv) (pw = shownOv.updateVersion || shownOv.meetingUrl ? 500 : shownOv.snoozeTodoId ? 400 : 330), (ph = shownOv.updateVersion || shownOv.meetingUrl ? 44 : 38);
-  else if (focusOn) (pw = (s.minimal ? 168 : 220) + (splitMedia || splitMeeting ? 42 : 0)), (ph = 34);
+  else if (focusOn) (pw = (s.minimal ? 168 : 220) + (splitMedia ? 42 : splitMeeting ? meetingW : 0)), (ph = 34);
   else if (s.minimal && !focusOn && showLyricPill) {
     // Minimal lyric pill: album cover left, current line centre,
     // beatwaves right, no clock. 470x40 like the normal lyric pill.
-    pw = 470 + (splitMeeting ? 42 : 0);
+    pw = 470 + (splitMeeting ? meetingW : 0);
     ph = 40;
   }
   else if (s.minimal && !focusOn) {
     // Clock centred, beatwaves right, a little wider so nothing crowds.
-    pw = (s.use24h ? 54 : 86) + 78 + (splitMeeting ? 42 : 0);
+    pw = (s.use24h ? 54 : 86) + 78 + (splitMeeting ? meetingW : 0);
     ph = 32;
   }
-  else if (showLyricPill) (pw = 470 + (splitMeeting ? 42 : 0)), (ph = 40);
-  else if (media.has) (pw = (s.coverStyle === "off" ? 136 : 172) + (splitMeeting ? 42 : 0)), (ph = 34);
-  else if (rotating) (pw = 232 + (splitMeeting ? 42 : 0)), (ph = 34);
-  else if (splitMeeting) (pw = 228), (ph = 34);
+  else if (showLyricPill) (pw = 470 + (splitMeeting ? meetingW : 0)), (ph = 40);
+  else if (media.has) (pw = (s.coverStyle === "off" ? 136 : 172) + (splitMeeting ? meetingW : 0)), (ph = 34);
+  else if (rotating) (pw = 232 + (splitMeeting ? meetingW : 0)), (ph = 34);
+  else if (splitMeeting) (pw = meetingLive ? 282 : 228), (ph = 34);
   // Minimal Home island hugs closer: 552 wide (was 600) so the centred
   // 460/540 inner layout loses the empty sides; element sizes unchanged.
   const openW = s.minimal ? (shownTab === "home" ? MINIMAL_HOME_W : MIN_W) : OPEN_W;
@@ -1106,9 +1112,10 @@ export function Notch() {
                 </button>
               )}
               {splitMeeting && !shownOv && nextMeeting && (
-                <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                <button className={`live-bubble meeting${meetingLive ? " live" : ""}`} aria-label={meetingLive ? `Open Calendar, ${nextMeeting.title} ${meetingElapsed(nextMeeting.start.getTime(), liveTick)}` : `Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
                   onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
                   <Icon name="today" size={15} className="grad-icon" />
+                  {meetingLive && <span className="live-bubble-time tnum">{meetingElapsed(nextMeeting.start.getTime(), liveTick)}</span>}
                 </button>
               )}
               {shownOv && (
@@ -1150,9 +1157,10 @@ export function Notch() {
               )}
             </span>
             {splitMeeting && nextMeeting && (
-              <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+              <button className={`live-bubble meeting${meetingLive ? " live" : ""}`} aria-label={meetingLive ? `Open Calendar, ${nextMeeting.title} ${meetingElapsed(nextMeeting.start.getTime(), liveTick)}` : `Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
                 onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
                 <Icon name="today" size={15} className="grad-icon" />
+                {meetingLive && <span className="live-bubble-time tnum">{meetingElapsed(nextMeeting.start.getTime(), liveTick)}</span>}
               </button>
             )}
             </>
@@ -1175,9 +1183,10 @@ export function Notch() {
               </div>
               )}
               {splitMeeting && nextMeeting && (
-                <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                <button className={`live-bubble meeting${meetingLive ? " live" : ""}`} aria-label={meetingLive ? `Open Calendar, ${nextMeeting.title} ${meetingElapsed(nextMeeting.start.getTime(), liveTick)}` : `Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
                   onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
                   <Icon name="today" size={15} className="grad-icon" />
+                  {meetingLive && <span className="live-bubble-time tnum">{meetingElapsed(nextMeeting.start.getTime(), liveTick)}</span>}
                 </button>
               )}
             </>
@@ -1221,9 +1230,10 @@ export function Notch() {
                 <span className="pill-title tnum">{fmtTime(now, s.use24h)}</span>
               )}
               {splitMeeting && nextMeeting && (
-                <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                <button className={`live-bubble meeting${meetingLive ? " live" : ""}`} aria-label={meetingLive ? `Open Calendar, ${nextMeeting.title} ${meetingElapsed(nextMeeting.start.getTime(), liveTick)}` : `Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
                   onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
                   <Icon name="today" size={15} className="grad-icon" />
+                  {meetingLive && <span className="live-bubble-time tnum">{meetingElapsed(nextMeeting.start.getTime(), liveTick)}</span>}
                 </button>
               )}
             </div>
@@ -1239,9 +1249,10 @@ export function Notch() {
               <span className="pill-title pill-centered tnum" style={{ color: "var(--faint)" }}>{fmtTime(now, s.use24h)}</span>
               <span className="pill-dot" />
               {splitMeeting && nextMeeting && (
-                <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                <button className={`live-bubble meeting${meetingLive ? " live" : ""}`} aria-label={meetingLive ? `Open Calendar, ${nextMeeting.title} ${meetingElapsed(nextMeeting.start.getTime(), liveTick)}` : `Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
                   onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
                   <Icon name="today" size={15} className="grad-icon" />
+                  {meetingLive && <span className="live-bubble-time tnum">{meetingElapsed(nextMeeting.start.getTime(), liveTick)}</span>}
                 </button>
               )}
             </>

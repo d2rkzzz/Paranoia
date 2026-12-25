@@ -4,6 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GLASS_DEFAULT, sanitizeGlass } from "./glass";
+import { sanitizeSnippets, type Snippet } from "./snippets";
+export type { Snippet };
 
 const cache = new Map<string, unknown>();
 const persisted = new Map<string, unknown>(); // last value known to be on disk
@@ -294,6 +296,8 @@ export type Settings = {
   waterReminder: boolean;
   waterReminderMinutes: number;
   autoUpdateCheck: boolean;
+  /** Quick Snippets pasted from the Clipboard tab. */
+  snippets: Snippet[];
   notchScale: number;
   openScale: number;
   motion: "fluid" | "balanced" | "battery";
@@ -373,6 +377,7 @@ export const DEFAULT_SETTINGS: Settings = {
   waterReminder: false,
   waterReminderMinutes: 60,
   autoUpdateCheck: true,
+  snippets: [],
   notchScale: 100,
   openScale: 100,
   motion: "fluid",
@@ -554,6 +559,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     waterReminder: bool(s.waterReminder, d.waterReminder),
     waterReminderMinutes: clampNum(s.waterReminderMinutes, 15, 240, d.waterReminderMinutes),
     autoUpdateCheck: bool(s.autoUpdateCheck, d.autoUpdateCheck),
+    snippets: sanitizeSnippets(s.snippets),
     notchScale: clampNum(s.notchScale, 80, 150, 100),
     openScale: clampNum(s.openScale, 70, 130, 100),
     minimal: bool(s.minimal, d.minimal),

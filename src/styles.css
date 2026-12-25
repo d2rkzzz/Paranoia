@@ -3703,3 +3703,17 @@ html[data-reduce-gpu="1"] .live-bubble { animation: none; }
   .island[data-palette="1"] .bars i, .island[data-palette="1"]:not(.open) { transition: none; }
 }
 html[data-reduce-gpu="1"] .island[data-palette="1"]:not(.open) { box-shadow: none; }
+
+/* Meeting elapsed chip: bubble stretches to hold Live · MM:SS. */
+.live-bubble.meeting.live {
+  width: auto; border-radius: 999px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.live-bubble-time { font-size: 11px; font-weight: 600; white-space: nowrap; }
+
+/* Quick Snippets row above clipboard history. */
+.clip-snippets { display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 2px 8px; }
+
+/* Badge claim row in About. */
+.about-badge-claim { display: flex; align-items: center; gap: 8px; }
+.about-badge-claim .field { flex: 1; min-width: 0; }

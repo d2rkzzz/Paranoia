@@ -4,6 +4,7 @@ import { Icon } from "../ui/Icon";
 import { fmtTime, useEvent } from "../lib/hooks";
 import { useSettings } from "../lib/store";
 import { transformsFor } from "../lib/transforms";
+import { expandSnippet } from "../lib/snippets";
 
 type Item = { id: number; kind: "text" | "image" | "files"; text: string; image: string; width: number; height: number; ts: number; pinned: boolean; files?: string[] };
 
@@ -99,6 +100,22 @@ export function Clipboard() {
     window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopied(null), 1200);
   };
+  const [snipDone, setSnipDone] = useState<string | null>(null);
+  const pasteSnippet = async (id: string, text: string) => {
+    let clip = "";
+    if (text.includes("{clipboard}")) {
+      try { clip = await navigator.clipboard.readText(); } catch { clip = ""; }
+    }
+    try {
+      const r = await invoke<string>("paste_text", { text: expandSnippet(text, new Date(), clip, s.use24h) });
+      setSnipDone(id);
+      setErr(r.startsWith("copied:") ? r.slice(7) : "");
+    } catch {
+      setErr("Snippet paste failed. Try again.");
+    }
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setSnipDone(null), 1200);
+  };
   const act = (cmd: string, args?: Record<string, unknown>) =>
     void invoke(cmd, args).catch(() => setErr("That did not work. Try again."));
   // Pulse to confirm: the pin icon pops once the pin state lands.
@@ -124,6 +141,17 @@ export function Clipboard() {
           <button key={id} role="tab" aria-selected={filter === id} className={`clip-chip${filter === id ? " on" : ""}`} onClick={() => { setFilter(id); setLimit(60); }}>{label}</button>
         ))}
       </div>
+      {s.snippets.length > 0 && (
+        <div className="clip-snippets" aria-label="Quick snippets">
+          {s.snippets.map((sn) => (
+            <button key={sn.id} className="clip-transform" title={`Paste snippet: ${sn.label}`}
+              onClick={() => void pasteSnippet(sn.id, sn.text)}>
+              <Icon name="clip" size={11} />
+              {snipDone === sn.id ? "Pasted" : sn.label || "Snippet"}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         className="list scroll clip-list"
         style={{ flex: 1 }}

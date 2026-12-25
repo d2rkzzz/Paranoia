@@ -44,6 +44,12 @@ async function notify(title: string, body: string, kind: string, icon: string, u
 }
 
 export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
+  // First-run stamp for the install-year badge: written once, never moved.
+  useEffect(() => {
+    void kvGet<number>("firstRunUtc", 0).then((v) => {
+      if (!v) void kvSet("firstRunUtc", Date.now());
+    }).catch(() => {});
+  }, []);
   const [s] = useSettings();
   const [focus] = useFocus();
   const { events } = useCalendar(s.icalUrls);

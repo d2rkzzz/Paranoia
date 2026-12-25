@@ -13,7 +13,7 @@ import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, uid,
 import { METHODS, methodFor, myLocation, prayerToday, searchPlaces, type PrayerDay } from "../lib/world";
 import { WIDGETS } from "../widgets/Widgets";
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, type GlassLook } from "../lib/glass";
-import { checkForUpdate, CURRENT_VERSION, installUpdate, isNewer, isPortableBuild, RELEASES_URL, type UpdateResult } from "../lib/update";
+import { checkForUpdate, CURRENT_VERSION, installAnyUpdate, isNewer, isPortableBuild, type UpdateResult } from "../lib/update";
 import iconUrl from "../../assets/icon.svg";
 import { About } from "../about/About";
 import { usePresence } from "../lib/motion";
@@ -30,7 +30,7 @@ const SECTIONS = [
   { id: "ask", name: "Ask & Translate", icon: "translate", kw: "gemini api key model translate language math currency" },
   { id: "calendar", name: "Calendar", icon: "today", kw: "google ical icloud iphone calendar link connect" },
   { id: "prayer", name: "Location & prayer", icon: "location", kw: "location city my location calculation method asr prayer times" },
-  { id: "tools", name: "Clipboard & OCR", icon: "clip", kw: "clipboard history keep clear ocr language smart ocr" },
+  { id: "tools", name: "Clipboard & OCR", icon: "clip", kw: "clipboard history keep clear ocr language smart ocr snippets quick paste token" },
   { id: "shortcuts", name: "Shortcuts", icon: "key", kw: "hotkeys keys rebind ask ocr clipboard panel hide mic mute shelf calendar to-do" },
   { id: "about", name: "About", icon: "info", kw: "version coffee exit quit" },
 ];
@@ -242,7 +242,7 @@ function General() {
   const [updPct, setUpdPct] = useState<number | null | "installing" | "failed">(null);
   const installUpd = async () => {
     setUpdPct("installing");
-    try { await installUpdate((p) => setUpdPct(p ?? "installing")); }
+    try { await installAnyUpdate((p) => setUpdPct(p ?? "installing")); }
     catch { setUpdPct("failed"); }
   };
   const [winNoteDenied, setWinNoteDenied] = useState(false);
@@ -320,19 +320,16 @@ function General() {
           updPct === "installing" ? "Downloading update…" :
           typeof updPct === "number" ? `Downloading update… ${updPct}%` :
           updPct === "failed" ? "In-app update failed. Retry, or download it manually." :
-          upd?.state === "update" ? portable ? `Version ${upd.version} is available. Portable build: download the new zip and replace this folder.` : `Version ${upd.version} is available.` :
+          upd?.state === "update" ? portable ? `Version ${upd.version} is available. Portable update swaps Paranoia.exe in this folder; your data stays.` : `Version ${upd.version} is available.` :
           upd?.state === "current" ? "You are on the latest version." :
           upd?.state === "none" ? "No release published yet." :
           upd?.state === "error" ? "Could not check (offline?)." : "Manual check against GitHub Releases."
         }
       >
-        {upd && upd !== "checking" && upd.state === "update" && updPct === "failed" && !portable && (
+        {upd && upd !== "checking" && upd.state === "update" && updPct === "failed" && (
           <button className="btn" onClick={() => void invoke("open_url", { url: upd.url })}>Download</button>
         )}
-        {upd && upd !== "checking" && upd.state === "update" && portable && (
-          <button className="btn" onClick={() => void invoke("open_url", { url: RELEASES_URL })}>Download portable zip</button>
-        )}
-        {upd && upd !== "checking" && upd.state === "update" && !portable && (
+        {upd && upd !== "checking" && upd.state === "update" && (
           <button className="btn" onClick={() => void installUpd()} disabled={updPct === "installing" || typeof updPct === "number"}>{updPct === "failed" ? "Retry" : "Update now"}</button>
         )}
         <button className="btn" onClick={() => void checkUpd()} disabled={upd === "checking" || updPct === "installing" || typeof updPct === "number"}>Check for updates</button>
@@ -1415,6 +1412,27 @@ function Tools() {
         </button>
         {confirmClear && <button className="btn ghost" onClick={() => setConfirmClear(false)}>Cancel</button>}
       </div>
+      <h2>Quick Snippets</h2>
+      <p className="lead">Saved text you paste from the Clipboard tab in one click, into the app you were using. Tokens: <kbd>{"{date}"}</kbd> <kbd>{"{time}"}</kbd> <kbd>{"{datetime}"}</kbd> <kbd>{"{clipboard}"}</kbd>. Up to 20, kept on this PC only.</p>
+      {s.snippets.map((sn) => (
+        <div key={sn.id} className="row" style={{ alignItems: "flex-start", gap: 8 }}>
+          <input className="field" style={{ width: 140 }} aria-label="Snippet name" placeholder="Name" maxLength={40} value={sn.label}
+            onChange={(e) => patch({ snippets: s.snippets.map((x) => x.id === sn.id ? { ...x, label: e.target.value } : x) })} />
+          <textarea className="field grow" aria-label="Snippet text" placeholder="Text to paste, tokens welcome" rows={2} maxLength={2000} value={sn.text}
+            onChange={(e) => patch({ snippets: s.snippets.map((x) => x.id === sn.id ? { ...x, text: e.target.value } : x) })} />
+          <button className="icon-btn" aria-label={`Delete snippet ${sn.label}`} title="Delete snippet"
+            onClick={() => patch({ snippets: s.snippets.filter((x) => x.id !== sn.id) })}>
+            <Icon name="trash" size={13} />
+          </button>
+        </div>
+      ))}
+      {s.snippets.length < 20 && (
+        <div className="row">
+          <button className="btn" onClick={() => patch({ snippets: [...s.snippets, { id: uid(), label: "", text: "" }] })}>
+            Add snippet
+          </button>
+        </div>
+      )}
       <h2>Smart OCR</h2>
       <p className="lead">Offline text recognition by Windows. Press <kbd>{keys.ocr || "Tray > Smart OCR"}</kbd>, drag a box, and the text is copied.</p>
       <Opt title="OCR language" desc="Add more in Windows Settings > Time & language > Language (install the language pack with OCR).">
@@ -1709,18 +1727,14 @@ export function Settings() {
               className="update-banner-main"
               disabled={bannerState !== null && bannerState !== "failed"}
               onClick={() => {
-                if (portable) {
-                  void invoke("open_url", { url: RELEASES_URL }).catch(() => {});
-                  return;
-                }
                 setBannerState("Downloading…");
-                installUpdate((pct) => setBannerState(pct === null ? "Downloading…" : `Downloading ${pct}%`))
+                installAnyUpdate((pct) => setBannerState(pct === null ? "Downloading…" : `Downloading ${pct}%`))
                   .catch(() => setBannerState("failed"));
               }}
             >
               <strong>A newer update available!</strong>
               <span>Version {bannerPresence.value}</span>
-              <span>{portable ? "Download the portable zip and replace this folder." : bannerState === "failed" ? "Update failed. Click to retry." : bannerState ?? "Click to install and restart."}</span>
+              <span>{bannerState === "failed" ? "Update failed. Click to retry." : bannerState ?? (portable ? "Click to update this portable folder and restart." : "Click to install and restart.")}</span>
             </button>
             <button className="update-banner-x" aria-label="Dismiss update banner" title="Dismiss" onClick={() => setLaterVersion("")}>
               <Icon name="x" size={12} />

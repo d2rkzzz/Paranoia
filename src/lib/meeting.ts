@@ -34,6 +34,14 @@ export function extractJoinUrl(texts: (string | undefined)[]): string | undefine
   return undefined;
 }
 
+/** Elapsed label for a live meeting: "Live · 04:12", hours when needed. */
+export function meetingElapsed(startMs: number, nowMs: number): string {
+  const s = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `Live · ${h}:${pad(m)}:${pad(s % 60)}` : `Live · ${pad(m)}:${pad(s % 60)}`;
+}
+
 export type MeetingPhase = "far" | "soon" | "urgent" | "live" | "over";
 
 /** Where a meeting sits relative to now. Soon = inside 10 minutes,

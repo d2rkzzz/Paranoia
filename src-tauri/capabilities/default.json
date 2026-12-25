@@ -46,6 +46,12 @@
         },
         {
           "url": "https://p*-calendars.icloud.com/*"
+        },
+        {
+          "url": "https://github.com/*"
+        },
+        {
+          "url": "https://objects.githubusercontent.com/*"
         }
       ]
     }

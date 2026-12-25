@@ -1075,6 +1075,42 @@ pub async fn clip_paste(app: AppHandle, window: tauri::WebviewWindow, store: Sta
         .map_err(|e| e.to_string())?
 }
 
+/// Paste plain text (a Quick Snippet) into the app that had focus
+/// before the panel opened, same path as clip_paste. The text is not
+/// recorded in clipboard history.
+#[tauri::command]
+pub async fn paste_text(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    store: State<'_, ClipStore>,
+    text: String,
+) -> Result<String, String> {
+    if window.label() != "notch" {
+        return Err("not allowed".into());
+    }
+    if text.len() > 64 * 1024 {
+        return Err("snippet is too large".into());
+    }
+    let item = ClipItem {
+        id: 0,
+        kind: "text".into(),
+        text,
+        image: String::new(),
+        width: 0,
+        height: 0,
+        hash: 0,
+        ts: 0,
+        pinned: false,
+        files: Vec::new(),
+    };
+    let dir = store.dir.clone();
+    let target = crate::notch::paste_target(&app);
+    let own = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || paste_blocking(app, dir, item, target, own))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn clip_delete(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64) -> Result<(), String> {
     if window.label() != "notch" {

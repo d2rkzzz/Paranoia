@@ -471,3 +471,38 @@ eq("palette gray fallback", pickAccent(new Uint8ClampedArray([128,128,128,255, 2
 eq("palette picks vivid red", pickAccent(new Uint8ClampedArray([230,30,40,255, 230,30,40,255, 120,120,120,255])).startsWith("rgb(2"), true);
 eq("palette sanitize default on", sanitizeSettings({}).albumPalette, true);
 eq("palette sanitize off kept", sanitizeSettings({ albumPalette: false }).albumPalette, false);
+
+import { jwtTransform, redactSecrets } from "../src/lib/transforms";
+const jwtPayload = Buffer.from(JSON.stringify({ sub: "42", name: "dark" })).toString("base64url");
+const jwtHeader = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+const jwt = `${jwtHeader}.${jwtPayload}.signaturepart`;
+eq("jwt chip label warns", jwtTransform(jwt)?.label.includes("not verified"), true);
+eq("jwt payload decoded", jwtTransform(jwt)?.output.includes('"sub": "42"'), true);
+eq("jwt garbage null", jwtTransform("aaa.bbb.ccc"), null);
+eq("redact bearer", redactSecrets("Authorization: Bearer abcdefgh12345678"), "Authorization: Bearer [redacted]");
+eq("redact email and key", redactSecrets("mail me at a@b.co key sk-1234567890abcdefghij"), "mail me at [email redacted] key [secret redacted]");
+eq("redact clean null", redactSecrets("hello world"), null);
+eq("transform jwt first", transformsFor(jwt)[0].id, "jwt");
+
+import { expandSnippet, sanitizeSnippets } from "../src/lib/snippets";
+eq("snippet tokens", expandSnippet("on {date} at {time}: {clipboard}", new Date(2026, 11, 25, 9, 5), "hi", true), "on 2026-12-25 at 09:05: hi");
+eq("snippet sanitize cap", sanitizeSnippets(Array.from({ length: 30 }, (_, i) => ({ id: String(i), label: "x", text: "y" }))).length, 20);
+eq("snippet sanitize junk", sanitizeSnippets([{ nope: 1 }, "x", null]), []);
+
+import { meetingElapsed } from "../src/lib/meeting";
+eq("meeting elapsed mmss", meetingElapsed(0, 252_000), "Live · 04:12");
+eq("meeting elapsed hours", meetingElapsed(0, 3_725_000), "Live · 1:02:05");
+eq("meeting elapsed clamp", meetingElapsed(5000, 0), "Live · 00:00");
+
+import { parseBadgeToken, yearBadge } from "../src/lib/badge";
+const badgePayload = Buffer.from(JSON.stringify({ v: 1, id: "og-1", tier: "og", holder: "alice", iat: 1, ver: "0.5.0" })).toString("base64url");
+const badgeSig = Buffer.alloc(64, 7).toString("base64url");
+eq("badge parse holder", parseBadgeToken(`PRN1.${badgePayload}.${badgeSig}`)?.badge.holder, "alice");
+eq("badge parse junk", parseBadgeToken("PRN1.nope.nope"), null);
+eq("badge parse wrong prefix", parseBadgeToken(`XX.${badgePayload}.${badgeSig}`), null);
+eq("year badge", yearBadge(Date.UTC(2026, 0, 1)), "Local install since 2026");
+eq("year badge none", yearBadge(0), null);
+
+import { hashFromSums } from "../src/lib/update";
+eq("sums hash found", hashFromSums(`${"a".repeat(64)}  Paranoia_0.5.1_x64-portable.zip\n`, "Paranoia_0.5.1_x64-portable.zip"), "a".repeat(64));
+eq("sums hash missing", hashFromSums(`${"a".repeat(64)}  other.zip\n`, "Paranoia_0.5.1_x64-portable.zip"), null);

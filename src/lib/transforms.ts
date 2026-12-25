@@ -44,10 +44,57 @@ function colorTransforms(text: string): Transform[] {
   ];
 }
 
+const b64urlJson = (s: string): unknown => {
+  const b64 = s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=");
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+};
+
+/** JWT inspect: decode only. The signature is never checked here, and
+ *  the chip says so, so nobody trusts a forged payload by accident. */
+export function jwtTransform(text: string): Transform | null {
+  const m = text.trim().match(/^([A-Za-z0-9_-]{8,})\.([A-Za-z0-9_-]{8,})\.([A-Za-z0-9_-]{8,})$/);
+  if (!m) return null;
+  try {
+    const header = b64urlJson(m[1]) as { alg?: unknown };
+    const payload = b64urlJson(m[2]);
+    if (!header || typeof header !== "object" || typeof header.alg !== "string") return null;
+    if (!payload || typeof payload !== "object") return null;
+    return {
+      id: "jwt",
+      label: "JWT payload (signature not verified)",
+      output: JSON.stringify({ header, payload }, null, 2),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const REDACTIONS: [RegExp, string][] = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[private key redacted]"],
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer [redacted]"],
+  [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g, "[secret redacted]"],
+  [/\b(password|passwd|pwd|api[_-]?key|secret|token)\s*[:=]\s*\S+/gi, "$1=[redacted]"],
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email redacted]"],
+  [/\b(?:\d[ -]?){13,19}\b/g, "[number redacted]"],
+];
+
+/** Best-effort secret/PII scrub for pasting logs into chats. It is a
+ *  seatbelt, not a guarantee, and the chip label says best-effort. */
+export function redactSecrets(text: string): string | null {
+  let out = text;
+  for (const [re, rep] of REDACTIONS) out = out.replace(re, rep);
+  return out !== text ? out : null;
+}
+
 export function transformsFor(text: string): Transform[] {
   if (!text || text.length > 256_000) return [];
   const trimmed = text.trim();
   const out: Transform[] = [];
+
+  const jwt = jwtTransform(trimmed);
+  if (jwt) out.push(jwt);
+  const redacted = redactSecrets(text);
+  if (redacted) out.push({ id: "redact", label: "Redact secrets (best-effort)", output: redacted });
 
   const cleaned = cleanUrl(trimmed);
   if (cleaned) out.push({ id: "clean-url", label: "Clean URL", output: cleaned });
