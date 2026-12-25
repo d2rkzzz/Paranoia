@@ -42,9 +42,9 @@ pub fn early_data_dir() -> PathBuf {
 
 /// Point a window's WebView2 profile (localStorage, caches) at the
 /// portable data folder. Installed builds keep the default profile.
-pub fn apply<R: Runtime>(
-    builder: WebviewWindowBuilder<'_, R>,
-) -> WebviewWindowBuilder<'_, R> {
+pub fn apply<R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'_, R, M>,
+) -> WebviewWindowBuilder<'_, R, M> {
     match portable_dir() {
         Some(dir) => builder.data_directory(dir.join("data").join("webview")),
         None => builder,
