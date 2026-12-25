@@ -8,6 +8,7 @@ mod kv;
 mod media;
 mod notch;
 mod ocr;
+mod portable;
 mod radio;
 mod shelf;
 mod sys;
@@ -69,7 +70,7 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
             None => mode2,
         };
         std::thread::spawn(move || {
-            let built = WebviewWindowBuilder::new(&app2, "ask", WebviewUrl::App(format!("index.html#{hash}").into()))
+            let built = portable::apply(WebviewWindowBuilder::new(&app2, "ask", WebviewUrl::App(format!("index.html#{hash}").into()))
                 .title("Ask Paranoia")
                 .decorations(false)
                 .transparent(true)
@@ -78,7 +79,7 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
                 .always_on_top(true)
                 .skip_taskbar(true)
                 .visible(true)
-                .inner_size(760.0, 560.0)
+                .inner_size(760.0, 560.0))
                 .build();
             if let Ok(w) = built {
                 notch::make_tool_window(&w);
@@ -640,8 +641,14 @@ pub fn run() {
         .manage(radio::Radios::default())
         .manage(filecard::FileCards::default())
         .setup(move |app| {
-            if let Ok(dir) = app.path().app_data_dir() {
-                crash::init(dir);
+            crash::init(portable::data_dir(app.handle()));
+            if portable::is_portable() {
+                // Clipboard images live under the portable folder,
+                // outside the static $APPDATA asset scope.
+                let _ = app.asset_protocol_scope().allow_directory(
+                    portable::data_dir(app.handle()).join("clipboard"),
+                    true,
+                );
             }
             let handle = app.handle().clone();
             app.manage(kv::Kv::load(&handle));
@@ -660,7 +667,7 @@ pub fn run() {
             app.manage(clip::ClipStore::load(&handle));
 
             // The notch: transparent, click-through until the pointer reaches the pill.
-            let notch = WebviewWindowBuilder::new(app, "notch", WebviewUrl::App("index.html".into()))
+            let notch = portable::apply(WebviewWindowBuilder::new(app, "notch", WebviewUrl::App("index.html".into()))
                 .title("Paranoia")
                 .decorations(false)
                 .transparent(true)
@@ -675,7 +682,7 @@ pub fn run() {
                 .position(-10000.0, -10000.0)
                 .focused(false)
                 .drag_and_drop(true)
-                .inner_size(notch::NOTCH_W, notch::NOTCH_H)
+                .inner_size(notch::NOTCH_W, notch::NOTCH_H))
                 .build()?;
             notch::make_tool_window(&notch);
             // Browsing clicks never steal foreground; text entry lifts it.
@@ -885,6 +892,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            portable::portable_mode,
             kv::kv_get,
             kv::kv_set,
             kv::kv_patch,

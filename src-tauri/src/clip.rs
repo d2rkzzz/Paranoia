@@ -133,7 +133,7 @@ fn hash_bytes(b: &[u8]) -> u64 {
 
 impl ClipStore {
     pub fn load(app: &AppHandle) -> Self {
-        let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("Paranoia")).join("clipboard");
+        let dir = crate::portable::data_dir(app).join("clipboard");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("history.json");
         let raw = fs::read_to_string(&path);

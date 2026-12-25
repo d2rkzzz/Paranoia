@@ -45,12 +45,10 @@ pub fn init(dir: PathBuf) {
     }));
 }
 
-/// Init before Tauri exists, from %APPDATA% (== app_data_dir on Windows).
+/// Init before Tauri exists. Portable mode logs beside the exe;
+/// otherwise %APPDATA% mirrors app_data_dir on Windows.
 pub fn init_early() {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    init(base.join("com.paranoia.desktop"));
+    init(crate::portable::early_data_dir());
 }
 
 pub fn warn(msg: &str) {

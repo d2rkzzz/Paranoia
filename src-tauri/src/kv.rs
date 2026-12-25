@@ -132,10 +132,7 @@ pub(crate) fn prune_meeting_keys(map: &mut Map<String, Value>) {
 
 impl Kv {
     pub fn load(app: &AppHandle) -> Self {
-        let dir = app
-            .path()
-            .app_data_dir()
-            .unwrap_or_else(|_| std::env::temp_dir().join("Paranoia"));
+        let dir = crate::portable::data_dir(app);
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("data.json");
         let mut blocked = false;

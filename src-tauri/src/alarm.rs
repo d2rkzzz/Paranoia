@@ -165,14 +165,14 @@ pub fn ring(app: &AppHandle, mut info: AlarmInfo, pause_music: bool, fullscreen:
     thread::spawn(move || {
         let win = match app.get_webview_window("alarm") {
             Some(w) => w,
-            None => match WebviewWindowBuilder::new(&app, "alarm", WebviewUrl::App("index.html".into()))
+            None => match crate::portable::apply(WebviewWindowBuilder::new(&app, "alarm", WebviewUrl::App("index.html".into()))
                 .title("Paranoia Alarm")
                 .decorations(false)
                 .resizable(false)
                 .always_on_top(true)
                 .skip_taskbar(true)
                 .visible(false)
-                .shadow(false)
+                .shadow(false))
                 .build()
             {
                 Ok(w) => w,

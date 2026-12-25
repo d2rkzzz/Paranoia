@@ -209,7 +209,7 @@ pub fn open_settings(app: &AppHandle, section: Option<&str>) {
     let app = app.clone();
     // Building a window from a synchronous context can block on Windows, so do it off-thread.
     std::thread::spawn(move || {
-        let _ = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(url.into()))
+        let _ = crate::portable::apply(WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(url.into()))
             .title("Paranoia Settings")
             .inner_size(w, h)
             .min_inner_size(760.0_f64.min(w), 520.0_f64.min(h))
@@ -219,7 +219,7 @@ pub fn open_settings(app: &AppHandle, section: Option<&str>) {
             .minimizable(false)
             .maximizable(false)
             .theme(Some(tauri::Theme::Dark))
-            .center()
+            .center())
             .build();
     });
 }
@@ -247,12 +247,12 @@ pub fn open_about(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let _ = WebviewWindowBuilder::new(&app, "about", WebviewUrl::App("index.html".into()))
+        let _ = crate::portable::apply(WebviewWindowBuilder::new(&app, "about", WebviewUrl::App("index.html".into()))
             .title("About Paranoia")
             .inner_size(430.0, 300.0)
             .resizable(false)
             .theme(Some(tauri::Theme::Light))
-            .center()
+            .center())
             .build();
     });
 }

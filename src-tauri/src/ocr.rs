@@ -135,14 +135,14 @@ pub fn begin(app: &AppHandle) {
         }
         let win = match app.get_webview_window("ocr") {
             Some(w) => w,
-            None => match WebviewWindowBuilder::new(&app, "ocr", WebviewUrl::App("index.html".into()))
+            None => match crate::portable::apply(WebviewWindowBuilder::new(&app, "ocr", WebviewUrl::App("index.html".into()))
                 .title("Paranoia OCR")
                 .decorations(false)
                 .resizable(false)
                 .always_on_top(true)
                 .skip_taskbar(true)
                 .visible(false)
-                .shadow(false)
+                .shadow(false))
                 .build()
             {
                 Ok(w) => w,

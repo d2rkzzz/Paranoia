@@ -58,6 +58,16 @@ export async function checkForUpdate(): Promise<UpdateResult> {
 /** Download + install the pending update, then restart. Throws if the
  *  updater is not configured yet or no update is actually pending. */
 export async function installUpdate(onProgress: (pct: number | null) => void): Promise<void> {
+  // Portable builds update by replacing the folder. Running the
+  // installer from inside the zip would install a second copy.
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    if (await invoke<boolean>("portable_mode")) {
+      throw new Error("portable build: download the new zip and replace this folder");
+    }
+  } catch (e) {
+    if (String(e).includes("portable build")) throw e;
+  }
   const { check } = await import("@tauri-apps/plugin-updater");
   const update = await check();
   if (!update) throw new Error("no pending update");
