@@ -106,6 +106,17 @@ jobs:
           $zip = "src-tauri/target/release/bundle/nsis/Paranoia_${version}_x64-portable.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
           Get-Item $zip | Select-Object Name, Length
+      - name: Sign portable zip
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $zip = "src-tauri/target/release/bundle/nsis/Paranoia_${version}_x64-portable.zip"
+          npx tauri signer sign --private-key $env:TAURI_SIGNING_PRIVATE_KEY --password $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD $zip
+          if (-not (Test-Path "$zip.sig")) { throw "missing portable signature: $zip.sig" }
       # Tauri signs the installer and writes the .sig file, but it does
       # not write latest.json. That file is built here from the .sig so
       # the updater endpoint always has something real to read.
@@ -143,7 +154,7 @@ jobs:
           if (-not $parsed.platforms.'windows-x86_64'.signature) { throw "latest.json has no windows-x86_64 signature" }
           if (-not $parsed.platforms.'windows-x86_64'.url.EndsWith($exe.Name)) { throw "latest.json url does not point at $($exe.Name)" }
           $zips = @(Get-ChildItem $dir -Filter "*-portable.zip" -File | ForEach-Object Name)
-          $names = @($exe.Name, "$($exe.Name).sig", "latest.json") + $zips | Sort-Object
+          $names = @($exe.Name, "$($exe.Name).sig", "latest.json") + $zips + @($zips | ForEach-Object { "$_.sig" }) | Sort-Object
           $lines = $names | ForEach-Object {
             "$((Get-FileHash (Join-Path $dir $_) -Algorithm SHA256).Hash.ToLower())  $_"
           }
@@ -170,6 +181,7 @@ jobs:
             src-tauri/target/release/bundle/nsis/latest.json
             src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
             src-tauri/target/release/bundle/nsis/*-portable.zip
+            src-tauri/target/release/bundle/nsis/*-portable.zip.sig
           if-no-files-found: error
   publish:
     needs: build
@@ -192,6 +204,7 @@ jobs:
           test -f artifacts/latest.json
           test -f artifacts/SHA256SUMS.txt
           test -n "$(ls artifacts/*-portable.zip)"
+          test -n "$(ls artifacts/*-portable.zip.sig)"
       - name: Publish release assets
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
@@ -202,3 +215,4 @@ jobs:
             artifacts/latest.json
             artifacts/SHA256SUMS.txt
             artifacts/*-portable.zip
+            artifacts/*-portable.zip.sig
