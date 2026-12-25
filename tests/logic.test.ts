@@ -473,8 +473,9 @@ eq("palette sanitize default on", sanitizeSettings({}).albumPalette, true);
 eq("palette sanitize off kept", sanitizeSettings({ albumPalette: false }).albumPalette, false);
 
 import { jwtTransform, redactSecrets } from "../src/lib/transforms";
-const jwtPayload = Buffer.from(JSON.stringify({ sub: "42", name: "dark" })).toString("base64url");
-const jwtHeader = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+const b64u = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const jwtPayload = b64u(JSON.stringify({ sub: "42", name: "dark" }));
+const jwtHeader = b64u(JSON.stringify({ alg: "HS256", typ: "JWT" }));
 const jwt = `${jwtHeader}.${jwtPayload}.signaturepart`;
 eq("jwt chip label warns", jwtTransform(jwt)?.label.includes("not verified"), true);
 eq("jwt payload decoded", jwtTransform(jwt)?.output.includes('"sub": "42"'), true);
@@ -495,8 +496,8 @@ eq("meeting elapsed hours", meetingElapsed(0, 3_725_000), "Live · 1:02:05");
 eq("meeting elapsed clamp", meetingElapsed(5000, 0), "Live · 00:00");
 
 import { parseBadgeToken, yearBadge } from "../src/lib/badge";
-const badgePayload = Buffer.from(JSON.stringify({ v: 1, id: "og-1", tier: "og", holder: "alice", iat: 1, ver: "0.5.0" })).toString("base64url");
-const badgeSig = Buffer.alloc(64, 7).toString("base64url");
+const badgePayload = b64u(JSON.stringify({ v: 1, id: "og-1", tier: "og", holder: "alice", iat: 1, ver: "0.5.0" }));
+const badgeSig = b64u("\x07".repeat(64));
 eq("badge parse holder", parseBadgeToken(`PRN1.${badgePayload}.${badgeSig}`)?.badge.holder, "alice");
 eq("badge parse junk", parseBadgeToken("PRN1.nope.nope"), null);
 eq("badge parse wrong prefix", parseBadgeToken(`XX.${badgePayload}.${badgeSig}`), null);
