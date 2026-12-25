@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.4.3-7c3aed" alt="Version 0.4.3" /></a>
+  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.5.0-7c3aed" alt="Version 0.5.0" /></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24c8db" alt="Built with Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" /></a>
   <a href="https://ko-fi.com/d2rkzzz"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=kofi&logoColor=white" alt="Buy me a coffee on Ko-fi" /></a>
@@ -104,28 +104,36 @@ key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End 
 with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers,
 no key needed.
 
-## What's new in 0.4.3
+## What's new in 0.5.0
 
-- Keep awake in Tools: 30m, 1h, 2h or Until off. It starts off every launch,
-  remembers your pick, and shows a green dot and countdown on the collapsed pill.
-- Glass sliders in Settings > Appearance: Frost, Tint and Opacity, with Subtle,
-  Balanced and Heavy presets and a live preview while you drag.
-- Wi-Fi and Bluetooth switches in Tools, with honest Blocked or Unavailable
-  states when Windows says no.
-- Screenshot and download card, off until you turn it on in Settings. A finished
-  screenshot or download pops up with Open, Copy, Reveal and Dismiss. Programs
-  and shortcuts cannot open from the card.
-- Every toggle, dropdown and icon swap animates in and out, overlays glide, and
-  an active Focus timer takes over the collapsed pill until you stop it.
+- Live Activities split pill: a Focus timer or clock with a small bubble
+  beside it for music or a meeting that is about to start. Click the
+  bubble to jump to it.
+- Meeting Radar: a heads-up before calendar calls, with Join, Snooze
+  and Dismiss right in the pill.
+- Clipboard Transforms: clean tracking links, pretty-print or minify
+  JSON, convert colours and timestamps, one tap to copy the result.
+- Album Palette: the pill takes its accent colour from the cover art.
+  Turn it off in Settings > Appearance if you prefer the fixed look.
+- Portable zip: unzip anywhere, run `Paranoia.exe`, and settings,
+  clipboard history and everything else stay in that folder. No
+  installer, no registry startup entry.
+- Developer mode in Settings > General adds Glass screenshot tools,
+  including Export screenshot PNG on Ctrl+Alt+P.
 
 ## Install
 
-1. Download `Paranoia_0.4.3_x64-setup.exe` from the
+1. Download `Paranoia_0.5.0_x64-setup.exe` from the
    [latest release](https://github.com/d2rkzzz/Paranoia/releases/latest) and run it.
    It installs for your user only, no admin rights needed. If WebView2 is missing
    (rare on Windows 10/11), the installer fetches it from Microsoft.
 2. On first start, Settings opens on **Welcome** with three optional setup steps.
 3. That's it. Paranoia lives in the tray and the pill is at the top of your screen.
+
+Prefer no installer? Download `Paranoia_0.5.0_x64-portable.zip`, unzip it
+anywhere and run `Paranoia.exe`. Everything stays in that folder, so you can
+move it or delete it as one piece. To update, download the newer zip and
+replace the folder.
 
 Paranoia checks for updates once a day and asks
 before downloading or installing anything. Turn it off in Settings if you would rather not.
@@ -157,8 +165,8 @@ A winget package (`d2rkzzz.Paranoia`) is in review with Microsoft. Once it lands
 2. In Paranoia: **Settings → Ask & Translate**, paste the key, **Save**, then **Test**.
    (Or just paste it into the Ask bar the first time you open it.)
 
-The key is stored only on your PC, in plain JSON with the rest of your settings, and sent
-only to Google. The default model is `gemini-flash-latest`, Google's alias for its current
+The key is stored only on your PC, sealed with Windows DPAPI for your user
+account, and sent only to Google. The default model is `gemini-flash-latest`, Google's alias for its current
 fast free-tier model; you can pick another in Settings. If you hit a free-tier limit,
 Paranoia says so. Wait a minute and retry.
 
@@ -172,8 +180,8 @@ Paranoia says so. Wait a minute and retry.
   **Settings → Calendar**.
 
 Paranoia only reads the link (every 15 minutes) and never asks you to sign in. The link
-is stored in plain JSON with your settings. Treat it like a password: anyone who has it
-can read that calendar.
+is sealed with Windows DPAPI for your user account. Treat it like a password:
+anyone who has it can read that calendar.
 
 ## Shortcuts
 
@@ -293,7 +301,7 @@ npm run typecheck
 
 `npm run app:build` regenerates the app icons from `assets/icon.svg`, then writes
 `src-tauri/target/release/paranoia.exe` and the installer at
-`src-tauri/target/release/bundle/nsis/Paranoia_0.4.3_x64-setup.exe`. The first build
+`src-tauri/target/release/bundle/nsis/Paranoia_0.5.0_x64-setup.exe`. The first build
 downloads Rust crates and the NSIS tool, so it needs internet and takes a few minutes.
 
 ```
