@@ -47,13 +47,13 @@ pub(crate) fn unprotect(stored: &str) -> Option<String> {
 fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
     use windows::Win32::{
         Foundation::LocalFree,
-        Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTOAPI_BLOB},
+        Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB},
     };
-    let input = CRYPTOAPI_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
-    let mut output = CRYPTOAPI_BLOB::default();
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    let mut output = CRYPT_INTEGER_BLOB::default();
     let ok = unsafe {
         if encrypt {
-            CryptProtectData(&input, None, None, None, None, 0, &mut output)
+            CryptProtectData(&input, windows::core::PCWSTR::null(), None, None, None, 0, &mut output)
         } else {
             CryptUnprotectData(&input, None, None, None, None, 0, &mut output)
         }
