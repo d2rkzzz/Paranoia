@@ -455,3 +455,13 @@ eq("meeting phase urgent", meetingPhase(60000, 0), "urgent");
 eq("meeting phase live", meetingPhase(-60000, 0), "live");
 const meetIcs = ["BEGIN:VCALENDAR","BEGIN:VEVENT","UID:m","SUMMARY:Call","DTSTART:20261210T150000Z","DTEND:20261210T160000Z","DESCRIPTION:Join https://teams.microsoft.com/l/meetup-join/xyz","END:VEVENT","END:VCALENDAR"].join("\r\n");
 eq("ics joinUrl", parseIcs(meetIcs, "Work", new Date("2026-12-01"), new Date("2026-12-31"))[0].joinUrl, "https://teams.microsoft.com/l/meetup-join/xyz");
+
+import { transformsFor, cleanUrl } from "../src/lib/transforms";
+eq("clean url keeps id", cleanUrl("https://x.test/watch?id=42&utm_source=a&si=b"), "https://x.test/watch?id=42");
+eq("clean url no tracking null", cleanUrl("https://x.test/watch?id=42"), null);
+eq("transform json pretty", transformsFor('{"a":1}').map((x) => x.id), ["json-pretty", "json-min"]);
+eq("transform json invalid", transformsFor("{nope").map((x) => x.id), ["json-invalid"]);
+eq("transform color rgb", transformsFor("#7C5CFF")[0].output, "rgb(124, 92, 255)");
+eq("transform timestamp", transformsFor("1735689600")[0].output, "2025-01-01T00:00:00.000Z");
+eq("transform phone no timestamp", transformsFor("0612345678").some((x) => x.id === "timestamp"), false);
+eq("transform cap", transformsFor("x".repeat(300000)), []);

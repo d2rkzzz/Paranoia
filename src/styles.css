@@ -3674,3 +3674,19 @@ html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { a
 @keyframes live-bubble-in { from { opacity: 0; transform: scale(0.6) translateX(-6px); } }
 @media (prefers-reduced-motion: reduce) { .live-bubble { animation: none; transition: none; } }
 html[data-reduce-gpu="1"] .live-bubble { animation: none; }
+
+/* Clipboard Transforms chips under a text row. */
+.clip-item { flex-wrap: wrap; }
+.clip-transforms { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; padding: 0 10px 8px 42px; }
+.clip-transform {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--line2); background: rgba(255,255,255,0.05);
+  color: var(--text); border-radius: 999px; padding: 3px 10px;
+  font-size: 11px; cursor: pointer;
+  transition: transform 0.12s var(--ease), background 0.12s var(--ease), opacity 0.12s var(--ease);
+}
+.clip-transform:hover:not(:disabled) { background: rgba(255,255,255,0.11); transform: translateY(-1px); }
+.clip-transform:active:not(:disabled) { transform: scale(0.97); }
+.clip-transform:disabled { opacity: 0.55; cursor: default; }
+.clip-swatch { width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.35); flex: none; }
+@media (prefers-reduced-motion: reduce) { .clip-transform { transition: none; } }

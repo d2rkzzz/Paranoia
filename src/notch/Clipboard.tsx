@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtTime, useEvent } from "../lib/hooks";
 import { useSettings } from "../lib/store";
+import { transformsFor } from "../lib/transforms";
 
 type Item = { id: number; kind: "text" | "image" | "files"; text: string; image: string; width: number; height: number; ts: number; pinned: boolean; files?: string[] };
 
@@ -66,6 +67,18 @@ export function Clipboard() {
     }
     window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopied(null), 1200);
+  };
+  const [transformed, setTransformed] = useState<string | null>(null);
+  const applyTransform = async (key: string, output: string) => {
+    try {
+      await invoke("copy_text", { text: output, record: false });
+      setTransformed(key);
+      setErr("");
+    } catch {
+      setErr("Copy failed. Try again.");
+    }
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setTransformed(null), 1200);
   };
   // Main click pastes into the app recorded at hotkey-open; the copy
   // icon in the row actions stays plain copy-only.
@@ -150,6 +163,18 @@ export function Clipboard() {
                 <Icon name="trash" size={13} />
               </button>
             </div>
+            {it.kind === "text" && transformsFor(it.text).length > 0 && (
+              <div className="clip-transforms">
+                {transformsFor(it.text).map((tr) => (
+                  <button key={tr.id} className="clip-transform" disabled={tr.id === "json-invalid"}
+                    title={tr.id === "json-invalid" ? "This looks like JSON but does not parse" : `Copy transformed: ${tr.label}`}
+                    onClick={() => void applyTransform(`${it.id}:${tr.id}`, tr.output)}>
+                    {tr.swatch && <span className="clip-swatch" style={{ background: tr.swatch }} aria-hidden="true" />}
+                    {transformed === `${it.id}:${tr.id}` ? "Copied" : tr.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ))}
       </div>
