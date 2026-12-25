@@ -2953,6 +2953,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "webview2-com",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "wmi",
