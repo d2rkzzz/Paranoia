@@ -31,3 +31,26 @@ export function focusProgress(remainingMs: number, totalMs: number | undefined):
   if (!totalMs || !Number.isFinite(totalMs) || totalMs <= 0 || !Number.isFinite(remainingMs)) return 0;
   return Math.min(1, Math.max(0, 1 - remainingMs / totalMs));
 }
+
+export type LiveKind = "overlay" | "meeting" | "focus" | "media" | "clock";
+
+/** Live Activities priority: one primary slot plus at most one secondary
+ *  bubble. Transient peeks win outright; a meeting inside two minutes
+ *  takes the primary slot; Focus keeps the primary over media, which
+ *  drops to the bubble instead of vanishing. Pure and unit-tested. */
+export function liveActivities(o: {
+  overlay: boolean;
+  focusMode: "idle" | "focus" | "break";
+  mediaHas: boolean;
+  meetingInMin: number | null;
+}): { primary: LiveKind; secondary: LiveKind | null } {
+  const focus = o.focusMode !== "idle";
+  const meetingSoon = o.meetingInMin !== null && o.meetingInMin <= 10;
+  if (o.overlay) return { primary: "overlay", secondary: null };
+  if (o.meetingInMin !== null && o.meetingInMin <= 2)
+    return { primary: "meeting", secondary: focus ? "focus" : o.mediaHas ? "media" : null };
+  if (focus) return { primary: "focus", secondary: meetingSoon ? "meeting" : o.mediaHas ? "media" : null };
+  if (o.mediaHas) return { primary: "media", secondary: meetingSoon ? "meeting" : null };
+  if (meetingSoon) return { primary: "meeting", secondary: null };
+  return { primary: "clock", secondary: null };
+}

@@ -3657,3 +3657,20 @@ html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { a
 .island.minimal .tool-water .drop-btn .ellipsis {
   overflow: visible; text-overflow: clip; flex: none;
 }
+
+/* Live Activities split pill: secondary bubble beside the primary slot.
+   Transform/opacity entrance only; the island morph owns the width. */
+.live-bubble {
+  flex: none; width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid var(--line2); background: rgba(255,255,255,0.06);
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+  animation: live-bubble-in 0.28s var(--ease-spring-soft, var(--ease));
+  transition: transform 0.15s var(--ease), background 0.15s var(--ease);
+}
+.live-bubble:hover { transform: scale(1.06); background: rgba(255,255,255,0.12); }
+.live-bubble:active { transform: scale(0.96); }
+.live-bubble-cover { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+.live-bubble-bars { transform: scale(0.8); }
+@keyframes live-bubble-in { from { opacity: 0; transform: scale(0.6) translateX(-6px); } }
+@media (prefers-reduced-motion: reduce) { .live-bubble { animation: none; transition: none; } }
+html[data-reduce-gpu="1"] .live-bubble { animation: none; }

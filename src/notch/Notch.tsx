@@ -16,7 +16,7 @@ import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
 import { installUpdate } from "../lib/update";
 import { useMotionOK, usePresence, springAt, springRetarget, type Spring } from "../lib/motion";
 import { useAwake } from "../lib/awake";
-import { pillDisplay, formatFocusRemaining, focusProgress } from "../lib/focus-pill";
+import { pillDisplay, formatFocusRemaining, focusProgress, liveActivities } from "../lib/focus-pill";
 import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, FILE_CARD_MS, type FileCard } from "../lib/filecard";
 
 // Lazy tabs: only Home loads with the pill; the rest split out and
@@ -940,6 +940,8 @@ export function Notch() {
   const focusOn = focus.mode !== "idle";
   const focusPaused = focusOn && focus.left !== null;
   const pill = pillDisplay({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has });
+  const live = liveActivities({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has, meetingInMin: null });
+  const splitMedia = live.primary === "focus" && live.secondary === "media" && !open;
   const mini = s.minimized && !open && !shownOv && !shownFc && !focusOn;
   let pw = 186,
     ph = 32;
@@ -947,7 +949,7 @@ export function Notch() {
   else if (mini) (pw = s.notchStyle === "classic" ? 44 : 36), (ph = s.notchStyle === "classic" ? 26 : 36);
   else if (shownOv?.kind === "bluetooth") (pw = 340), (ph = 56);
   else if (shownOv) (pw = shownOv.updateVersion ? 500 : shownOv.snoozeTodoId ? 400 : 330), (ph = shownOv.updateVersion ? 44 : 38);
-  else if (focusOn) (pw = s.minimal ? 168 : 220), (ph = 34);
+  else if (focusOn) (pw = (s.minimal ? 168 : 220) + (splitMedia ? 42 : 0)), (ph = 34);
   else if (s.minimal && !focusOn && showLyricPill) {
     // Minimal lyric pill: album cover left, current line centre,
     // beatwaves right, no clock. 470x40 like the normal lyric pill.
@@ -1058,6 +1060,22 @@ export function Notch() {
                   <i style={{ transform: `scaleX(${focusProgress(focusRemaining(focus, now.getTime()), focus.total)})` }} />
                 </span>
               </span>
+              {splitMedia && !shownOv && (
+                <button
+                  className="live-bubble"
+                  aria-label={`Open Home, playing ${media.title || "media"}`}
+                  title={media.title || "Now playing"}
+                  onMouseDown={(e) => { e.stopPropagation(); setTab("home"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}
+                >
+                  {cover && s.coverStyle !== "off" ? (
+                    <img className={`live-bubble-cover ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" />
+                  ) : (
+                    <span className={`bars live-bubble-bars ${media.playing ? "" : "paused"}`} aria-hidden="true">
+                      <i style={{ height: 6 }} /><i style={{ height: 10 }} /><i style={{ height: 7 }} /><i style={{ height: 12 }} />
+                    </span>
+                  )}
+                </button>
+              )}
               {shownOv && (
                 <OverlayView ov={shownOv} onDismiss={dismissOv} onHold={holdOv} closing={ovPresence.closing} />
               )}

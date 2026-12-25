@@ -15,7 +15,7 @@ import { keyAction, askModeDir } from "../src/lib/keys";
 import { awakeLabel, awakeLeftText, sanitizeAwakeMinutes, sanitizeAwakeStatus } from "../src/lib/awake";
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, sanitizeGlass } from "../src/lib/glass";
 import { radioCanToggle, radioStatusText, radioTarget, sanitizeRadioStatus, sanitizeRadioTile } from "../src/lib/radio";
-import { pillDisplay, formatFocusRemaining, focusProgress } from "../src/lib/focus-pill";
+import { pillDisplay, formatFocusRemaining, focusProgress, liveActivities } from "../src/lib/focus-pill";
 import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, formatFileSize, type FileCard } from "../src/lib/filecard";
 
 let fail = 0;
@@ -438,3 +438,9 @@ eq("sanitize idle focus duration gone", "focus" in migrated.idleRotation.duratio
 eq("sanitize idle only-focus falls back", sanitizeSettings({ idleRotation: { items: ["focus"] } as never }).idleRotation.items, ["time"]);
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);
+
+eq("live focus+media split", liveActivities({ overlay: false, focusMode: "focus", mediaHas: true, meetingInMin: null }), { primary: "focus", secondary: "media" });
+eq("live overlay wins", liveActivities({ overlay: true, focusMode: "focus", mediaHas: true, meetingInMin: 1 }), { primary: "overlay", secondary: null });
+eq("live meeting urgent", liveActivities({ overlay: false, focusMode: "focus", mediaHas: true, meetingInMin: 2 }), { primary: "meeting", secondary: "focus" });
+eq("live meeting bubble over media", liveActivities({ overlay: false, focusMode: "idle", mediaHas: true, meetingInMin: 9 }), { primary: "media", secondary: "meeting" });
+eq("live clock", liveActivities({ overlay: false, focusMode: "idle", mediaHas: false, meetingInMin: null }), { primary: "clock", secondary: null });
