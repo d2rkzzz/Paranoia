@@ -3,6 +3,7 @@ mod awake;
 mod clip;
 mod filecard;
 mod crash;
+mod export;
 mod kv;
 mod media;
 mod notch;
@@ -509,6 +510,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let ask = MenuItem::with_id(app, "ask", "Ask Paranoia", true, key_for(app, "ask").as_deref())?;
     let translate = MenuItem::with_id(app, "translate", "Translate", true, None::<&str>)?;
     let ocr = MenuItem::with_id(app, "ocr", "Smart OCR", true, key_for(app, "ocr").as_deref())?;
+    let shot = MenuItem::with_id(app, "shot", "Export screenshot PNG", true, None::<&str>)?;
     let minimized_on = app
         .try_state::<kv::Kv>()
         .and_then(|kv| kv.get("settings"))
@@ -523,7 +525,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&ask, &translate, &ocr, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?;
+    let menu = Menu::with_items(app, &[&ask, &translate, &ocr, &shot, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?;
     let autostart_item = autostart.clone();
     let hide_item = hide.clone();
     // Keep the check mark in step when the hotkey or the panel shows/hides the notch.
@@ -552,6 +554,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "ask" => toggle_ask(app, "ask"),
             "translate" => toggle_ask(app, "translate"),
             "ocr" => ocr::begin(app),
+            "shot" => export::export_peek(app),
             "minimize" => {
                 // Frontend owns settings.minimized; ask it to flip and it
                 // emits minimized-changed back to sync the check mark.
@@ -895,6 +898,7 @@ pub fn run() {
             notch::notch_set_glass,
             notch::notch_set_glass_look,
             notch::notch_glass_capture_mode,
+            export::notch_export_png,
             notch::notch_set_pinned,
             notch::notch_set_dragging,
             notch::notch_set_hold,
