@@ -969,15 +969,18 @@ export function Notch() {
   // the island, bent and frosted. Rust tracks the pill/panel rects above
   // and eases the glass shape with the island morph. Battery motion or a
   // failed engine keeps the frosted CSS wash (glass-fallback class).
-  const glassOn = s.notchStyle === "glass" && s.motion !== "battery" && !glassFailed;
+  // Screenshot mode does the same on purpose: detaching the engine lifts
+  // its capture exclusion, so the frosted pill shows in screenshots,
+  // recordings and screen sharing. Toggle off reattaches live glass.
+  const glassOn = s.notchStyle === "glass" && s.motion !== "battery" && !glassFailed && !s.glassScreenshot;
   // Latest stored look, read by the effect below without re-sending it on
   // every release: Settings already previews drags/presets straight to
   // Rust, so this only carries the look on enable/radius/ready changes.
   const glassLookRef = useRef({ frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity });
   glassLookRef.current = { frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity };
   useEffect(() => {
-    if (s.notchStyle !== "glass") setGlassFailed(false);
-  }, [s.notchStyle]);
+    if (s.notchStyle !== "glass" || s.glassScreenshot) setGlassFailed(false);
+  }, [s.notchStyle, s.glassScreenshot]);
   useEffect(() => {
     const radius = open ? 26 * openScale : mini ? 18 * scale : 20 * scale;
     void invoke("notch_set_glass", { enabled: glassOn, radius, ...glassLookRef.current, instant: !motionOK }).catch(() => setGlassFailed(true));

@@ -25,7 +25,7 @@ const SECTIONS = [
   { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock num lock scroll lock keyboard language bluetooth screenshot download file card" },
   { id: "widgets", name: "Notch & widgets", icon: "home", kw: "style classic floating glass hyperglass frosted notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
-  { id: "appearance", name: "Appearance", icon: "sliders", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font glass frost tint opacity blur" },
+  { id: "appearance", name: "Appearance", icon: "sliders", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font glass frost tint opacity blur screenshot recording capture share" },
   { id: "sections", name: "Sections", icon: "tasks", kw: "show hide visible hidden reorder order move tabs panel home calendar to-do tools shelf clipboard sections" },
   { id: "ask", name: "Ask & Translate", icon: "translate", kw: "gemini api key model translate language math currency" },
   { id: "calendar", name: "Calendar", icon: "today", kw: "google ical icloud iphone calendar link connect" },
@@ -860,11 +860,14 @@ function Appearance() {
       </Opt>
       {glassAffinity && (
         <p className="faint" style={{ fontSize: 12, lineHeight: 1.5, margin: "8px 2px" }}>
-          On this PC, Glass hides Paranoia from screenshots, recordings and screen sharing. Switch to Notch or Island if you need it visible there.
+          On this PC, Glass hides Paranoia from screenshots, recordings and screen sharing. Turn on Show in screenshots below when you need it visible there.
         </p>
       )}
       <Reveal open={s.notchStyle === "glass"}>
         <GlassControls s={s} patch={patch} />
+        <Opt title="Show in screenshots" desc="Pauses the live glass backdrop and uses the frosted look, so Paranoia appears in screenshots, recordings and screen sharing. Turn it off to bring live glass back.">
+          <Toggle on={s.glassScreenshot} onChange={(v) => patch({ glassScreenshot: v })} />
+        </Opt>
       </Reveal>
       <Slider title="Size" desc="The pill, its card and text scale together." value={s.notchScale} min={80} max={150} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
       <Slider title="Open size" desc="How big Paranoia grows when it opens. The resting pill stays the size above." value={s.openScale} min={70} max={130} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ openScale: v })} />
