@@ -279,6 +279,8 @@ export type Settings = {
   sectionOrder: SectionId[];
   theme: { mode: "preset" | "solid" | "gradient"; preset: string; solid: string; gradA: string; gradB: string };
   dynamicBg: boolean;
+  /** Album-art living palette: pill accents follow the track cover. */
+  albumPalette: boolean;
   font: string;
   customFonts: { id: string; name: string; dataUrl: string }[];
   widgetGradients: boolean;
@@ -356,6 +358,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sectionOrder: [...SECTION_IDS],
   theme: { mode: "preset", preset: "sunset", solid: "#ff7aa8", gradA: "#ffb06b", gradB: "#8a7dff" },
   dynamicBg: true,
+  albumPalette: true,
   font: "segoe",
   customFonts: [],
   widgetGradients: false,
@@ -532,6 +535,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     sectionOrder,
     theme,
     dynamicBg: bool(s.dynamicBg, d.dynamicBg),
+    albumPalette: bool(s.albumPalette, d.albumPalette),
     font: str(s.font) || d.font,
     customFonts: (Array.isArray(s.customFonts) ? s.customFonts : [])
       .filter((f) => f && typeof f.id === "string" && typeof f.name === "string" &&

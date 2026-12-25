@@ -465,3 +465,9 @@ eq("transform color rgb", transformsFor("#7C5CFF")[0].output, "rgb(124, 92, 255)
 eq("transform timestamp", transformsFor("1735689600")[0].output, "2025-01-01T00:00:00.000Z");
 eq("transform phone no timestamp", transformsFor("0612345678").some((x) => x.id === "timestamp"), false);
 eq("transform cap", transformsFor("x".repeat(300000)), []);
+
+import { pickAccent, PALETTE_FALLBACK } from "../src/lib/palette";
+eq("palette gray fallback", pickAccent(new Uint8ClampedArray([128,128,128,255, 20,20,20,255])), PALETTE_FALLBACK);
+eq("palette picks vivid red", pickAccent(new Uint8ClampedArray([230,30,40,255, 230,30,40,255, 120,120,120,255])).startsWith("rgb(2"), true);
+eq("palette sanitize default on", sanitizeSettings({}).albumPalette, true);
+eq("palette sanitize off kept", sanitizeSettings({ albumPalette: false }).albumPalette, false);

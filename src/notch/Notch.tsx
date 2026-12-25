@@ -17,6 +17,7 @@ import { installUpdate } from "../lib/update";
 import { useMotionOK, usePresence, springAt, springRetarget, type Spring } from "../lib/motion";
 import { useAwake } from "../lib/awake";
 import { pillDisplay, formatFocusRemaining, focusProgress, liveActivities } from "../lib/focus-pill";
+import { pickAccent } from "../lib/palette";
 import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, FILE_CARD_MS, type FileCard } from "../lib/filecard";
 
 // Lazy tabs: only Home loads with the pill; the rest split out and
@@ -300,9 +301,9 @@ function FileCardView({ card, onDismiss, onPause, closing }: { card: FileCard; o
   );
 }
 
-/** Average saturated color of the album art, used to tint the Glass style.
- *  Returns undefined (accent fallback in CSS) when there is no cover or the
- *  image cannot be sampled. */
+/** Vibrant accent sampled from the album art once per cover change,
+ *  used for the Glass tint and the living palette. Undefined (accent
+ *  fallback in CSS) when there is no cover or it cannot be sampled. */
 function useCoverTint(cover: string | null): string | undefined {
   const [tint, setTint] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -315,21 +316,11 @@ function useCoverTint(cover: string | null): string | undefined {
     img.onload = () => {
       try {
         const c = document.createElement("canvas");
-        c.width = c.height = 16;
+        c.width = c.height = 24;
         const ctx = c.getContext("2d", { willReadFrequently: true });
         if (!ctx) return;
-        ctx.drawImage(img, 0, 0, 16, 16);
-        const d = ctx.getImageData(0, 0, 16, 16).data;
-        let r = 0, g = 0, b = 0, wsum = 0;
-        for (let i = 0; i < d.length; i += 4) {
-          const [pr, pg, pb] = [d[i], d[i + 1], d[i + 2]];
-          const mx = Math.max(pr, pg, pb), mn = Math.min(pr, pg, pb);
-          // Weight vivid, mid-bright pixels so gray/black art does not
-          // wash the tint out to mud.
-          const w = 0.15 + ((mx - mn) / 255) * (mx / 255);
-          r += pr * w; g += pg * w; b += pb * w; wsum += w;
-        }
-        if (alive && wsum > 0) setTint(`rgb(${Math.round(r / wsum)}, ${Math.round(g / wsum)}, ${Math.round(b / wsum)})`);
+        ctx.drawImage(img, 0, 0, 24, 24);
+        if (alive) setTint(pickAccent(ctx.getImageData(0, 0, 24, 24).data));
       } catch {
         if (alive) setTint(undefined);
       }
@@ -1049,8 +1040,9 @@ export function Notch() {
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
+        data-palette={s.albumPalette && media.has && coverTint ? "1" : "0"}
         className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${s.minimal && shownTab === "tools" ? "minimal-tools" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${s.notchStyle === "glass" && !glassOn ? "glass-fallback" : ""} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
-        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
+        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint, ...(s.albumPalette && media.has ? { "--track-accent": coverTint } : {}) } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
         onMouseDown={(e) => { if (!open && e.button === 0 && !fileCardShowing && !(ov?.snoozeTodoId || ov?.updateVersion) && !(e.target as HTMLElement).closest("button")) { setOpen(true); void invoke("notch_expand").catch(() => {}); } }}
       >

@@ -884,6 +884,9 @@ function Appearance() {
       <Opt title="Dynamic background" desc="While media plays, the panel background uses its cover art. Off, or Reduce GPU, removes it completely.">
         <Toggle on={s.dynamicBg} onChange={(v) => patch({ dynamicBg: v })} />
       </Opt>
+      <Opt title="Album palette" desc="The pill glow, bars and progress take a colour from the current track cover. Changes crossfade per track.">
+        <Toggle on={s.albumPalette} onChange={(v) => patch({ albumPalette: v })} />
+      </Opt>
       <h2>Theme</h2>
       <div className="segmented">
         {modes.map(([id, name]) => (

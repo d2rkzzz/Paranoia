@@ -3690,3 +3690,16 @@ html[data-reduce-gpu="1"] .live-bubble { animation: none; }
 .clip-transform:disabled { opacity: 0.55; cursor: default; }
 .clip-swatch { width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.35); flex: none; }
 @media (prefers-reduced-motion: reduce) { .clip-transform { transition: none; } }
+
+/* Album-art living palette: one track accent drives bars, progress and
+   glow. Colour changes crossfade; Reduce GPU / reduced motion snap. */
+.island[data-palette="1"] .bars i { background: var(--track-accent); transition: background 0.4s var(--ease); }
+.island[data-palette="1"] .pill-focus-track i { background: var(--track-accent); }
+.island[data-palette="1"] .ov-bar > div { background: var(--track-accent); }
+.island[data-palette="1"] .track .track-fill { background: var(--track-accent); }
+.island[data-palette="1"] .live-bubble { border-color: color-mix(in srgb, var(--track-accent) 65%, transparent); }
+.island[data-palette="1"]:not(.open) { box-shadow: 0 0 18px color-mix(in srgb, var(--track-accent) 35%, transparent); transition: width var(--dur-morph) var(--ease), height var(--dur-morph) var(--ease), border-radius var(--dur-morph) var(--ease), top var(--dur-morph) var(--ease), box-shadow var(--dur-morph) var(--ease), opacity var(--dur-morph) var(--ease), transform var(--dur-morph) var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  .island[data-palette="1"] .bars i, .island[data-palette="1"]:not(.open) { transition: none; }
+}
+html[data-reduce-gpu="1"] .island[data-palette="1"]:not(.open) { box-shadow: none; }
