@@ -1042,11 +1042,21 @@ html[data-reduce-gpu="1"] .island.s-glass::after { display: none; }
 .output-chip:active { transform: scale(0.96); }
 .output-chip.open { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .output-chip.open .drop-chev { transform: rotate(-90deg); }
-.output-name { max-width: 92px; }
+.output-name { max-width: 92px; min-width: 0; }
 .home.minimal .output-name { display: none; }
 .output-menu {
-  left: auto; right: 0; width: 236px; max-height: 188px; transform-origin: top right;
+  left: auto; right: 0; width: 272px; max-width: calc(100vw - 28px);
+  max-height: 188px; transform-origin: top right;
 }
+/* Device names wrap instead of clipping: the ellipsis span is a flex item,
+   so without min-width:0 it refused to shrink and ran past the menu edge,
+   pushing the check out with it. Full name stays readable (title tooltip
+   on the row and chip still carries it too). */
+.output-menu .drop-item .ellipsis {
+  flex: 1 1 auto; min-width: 0; white-space: normal;
+  overflow-wrap: break-word; line-height: 1.35; text-align: left;
+}
+.output-menu .drop-item svg { flex: none; }
 .home.minimal .output-menu { max-height: 150px; }
 .output-head { padding: 5px 8px 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
 .output-note { padding: 5px 8px 6px; font-size: 11px; color: var(--dim); line-height: 1.45; }
