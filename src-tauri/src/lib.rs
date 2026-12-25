@@ -17,7 +17,7 @@ mod sysmon;
 mod winnotify;
 
 use tauri::{
-    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Listener, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
 };
@@ -534,15 +534,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    // Menu items have no visibility toggle: rebuild the menu with or
-    // without the export entry when Developer mode flips.
-    let tray_items = |dev: bool, ask: &MenuItem, translate: &MenuItem, ocr: &MenuItem, shot: &MenuItem, minimize: &CheckMenuItem, hide: &CheckMenuItem, sep1: &PredefinedMenuItem, settings: &MenuItem, autostart: &CheckMenuItem, about: &MenuItem, sep2: &PredefinedMenuItem, quit: &MenuItem| {
-        let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![ask, translate, ocr];
-        if dev { items.push(shot); }
-        items.extend([minimize as &dyn IsMenuItem<tauri::Wry>, hide, sep1, settings, autostart, about, sep2, quit]);
-        items
+    // Menu items have no visibility toggle: build the menu with or
+    // without the export entry, and rebuild it when Developer mode flips.
+    let menu = if export::developer_mode(app) {
+        Menu::with_items(app, &[&ask, &translate, &ocr, &shot, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?
+    } else {
+        Menu::with_items(app, &[&ask, &translate, &ocr, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?
     };
-    let menu = Menu::with_items(app, &tray_items(export::developer_mode(app), &ask, &translate, &ocr, &shot, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit))?;
     let autostart_item = autostart.clone();
     let hide_item = hide.clone();
     // Keep the check mark in step when the hotkey or the panel shows/hides the notch.
@@ -564,10 +562,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(e.payload()) {
             if v.get("key").and_then(|k| k.as_str()) == Some("settings") {
                 let on = v.get("value").and_then(|s| s.get("developerMode")).and_then(|d| d.as_bool()).unwrap_or(false);
-                if let (Some(tray), Ok(menu)) = (
-                    menu_app.tray_by_id("main"),
-                    Menu::with_items(&menu_app, &tray_items(on, &m_ask, &m_translate, &m_ocr, &m_shot, &m_min, &m_hide, &m_sep1, &m_settings, &m_auto, &m_about, &m_sep2, &m_quit)),
-                ) {
+                let menu = if on {
+                    Menu::with_items(&menu_app, &[&m_ask, &m_translate, &m_ocr, &m_shot, &m_min, &m_hide, &m_sep1, &m_settings, &m_auto, &m_about, &m_sep2, &m_quit])
+                } else {
+                    Menu::with_items(&menu_app, &[&m_ask, &m_translate, &m_ocr, &m_min, &m_hide, &m_sep1, &m_settings, &m_auto, &m_about, &m_sep2, &m_quit])
+                };
+                if let (Some(tray), Ok(menu)) = (menu_app.tray_by_id("main"), menu) {
                     let _ = tray.set_menu(Some(menu));
                 }
             }
