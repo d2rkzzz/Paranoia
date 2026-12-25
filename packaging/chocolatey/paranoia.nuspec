@@ -2,19 +2,19 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>paranoia</id>
-    <version>0.5.0</version>
+    <version>0.5.1</version>
     <title>Paranoia</title>
     <authors>d2rkzzz</authors>
     <owners>d2rkzzz</owners>
     <projectUrl>https://github.com/d2rkzzz/Paranoia</projectUrl>
     <packageSourceUrl>https://github.com/d2rkzzz/Paranoia/tree/main/packaging/chocolatey</packageSourceUrl>
-    <iconUrl>https://cdn.jsdelivr.net/gh/d2rkzzz/Paranoia@v0.5.0/assets/icon.svg</iconUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/d2rkzzz/Paranoia@v0.5.1/assets/icon.svg</iconUrl>
     <licenseUrl>https://github.com/d2rkzzz/Paranoia/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <tags>paranoia dynamic-island notch windows music lyrics calendar clipboard tauri</tags>
     <summary>A living notch for Windows.</summary>
     <description>Paranoia is a small pill at the top of your screen. Hover it and it opens into your music with synced lyrics, calendar and to-dos, clipboard history, a file shelf, OCR capture and an Ask bar. Free and open source, built with Tauri and Rust. Windows 10 (1809+) and 11, 64-bit.</description>
-    <releaseNotes>https://github.com/d2rkzzz/Paranoia/releases/tag/v0.5.0</releaseNotes>
+    <releaseNotes>https://github.com/d2rkzzz/Paranoia/releases/tag/v0.5.1</releaseNotes>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.5.0-7c3aed" alt="Version 0.5.0" /></a>
+  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.5.1-7c3aed" alt="Version 0.5.1" /></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24c8db" alt="Built with Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" /></a>
   <a href="https://ko-fi.com/d2rkzzz"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=kofi&logoColor=white" alt="Buy me a coffee on Ko-fi" /></a>
@@ -104,36 +104,40 @@ key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End 
 with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers,
 no key needed.
 
-## What's new in 0.5.0
+## What's new in 0.5.1
 
-- Live Activities split pill: a Focus timer or clock with a small bubble
-  beside it for music or a meeting that is about to start. Click the
-  bubble to jump to it.
-- Meeting Radar: a heads-up before calendar calls, with Join, Snooze
-  and Dismiss right in the pill.
-- Clipboard Transforms: clean tracking links, pretty-print or minify
-  JSON, convert colours and timestamps, one tap to copy the result.
-- Album Palette: the pill takes its accent colour from the cover art.
-  Turn it off in Settings > Appearance if you prefer the fixed look.
-- Portable zip: unzip anywhere, run `Paranoia.exe`, and settings,
-  clipboard history and everything else stay in that folder. No
-  installer, no registry startup entry.
-- Developer mode in Settings > General adds Glass screenshot tools,
-  including Export screenshot PNG on Ctrl+Alt+P.
+- Audio output switcher. The Home tab shows your current output device
+  under the mic and output toggles. Click it to switch between
+  headphones, speakers and other outputs without opening Windows
+  Settings.
+- Portable updates in place. The portable zip build now downloads the
+  signed newer zip, checks the signature, and swaps the exe. Your data
+  folder stays where it is.
+- Quick Snippets. Save up to 20 text snippets in Settings > Clipboard
+  & OCR and paste them from the Clipboard tab. `{date}`, `{time}`,
+  `{datetime}` and `{clipboard}` fill in when you paste.
+- Clipboard Transforms learned two tricks: inspect a JWT header and
+  payload locally (the signature is not verified, and the chip says
+  so), and redact tokens, keys, emails and card numbers before you
+  share a clip.
+- Meeting timer. While a joinable meeting is live, the pill bubble
+  shows how long it has been running.
+- Year badge in Settings > About. It records the year Paranoia first
+  ran on this PC and keeps it through updates.
 
 ## Install
 
-1. Download `Paranoia_0.5.0_x64-setup.exe` from the
+1. Download `Paranoia_0.5.1_x64-setup.exe` from the
    [latest release](https://github.com/d2rkzzz/Paranoia/releases/latest) and run it.
    It installs for your user only, no admin rights needed. If WebView2 is missing
    (rare on Windows 10/11), the installer fetches it from Microsoft.
 2. On first start, Settings opens on **Welcome** with three optional setup steps.
 3. That's it. Paranoia lives in the tray and the pill is at the top of your screen.
 
-Prefer no installer? Download `Paranoia_0.5.0_x64-portable.zip`, unzip it
+Prefer no installer? Download `Paranoia_0.5.1_x64-portable.zip`, unzip it
 anywhere and run `Paranoia.exe`. Everything stays in that folder, so you can
-move it or delete it as one piece. To update, download the newer zip and
-replace the folder.
+move it or delete it as one piece. It updates in place from the app,
+with the download checked against the release signature first.
 
 Paranoia checks for updates once a day and asks
 before downloading or installing anything. Turn it off in Settings if you would rather not.
@@ -301,7 +305,7 @@ npm run typecheck
 
 `npm run app:build` regenerates the app icons from `assets/icon.svg`, then writes
 `src-tauri/target/release/paranoia.exe` and the installer at
-`src-tauri/target/release/bundle/nsis/Paranoia_0.5.0_x64-setup.exe`. The first build
+`src-tauri/target/release/bundle/nsis/Paranoia_0.5.1_x64-setup.exe`. The first build
 downloads Rust crates and the NSIS tool, so it needs internet and takes a few minutes.
 
 ```
