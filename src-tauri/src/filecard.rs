@@ -230,7 +230,10 @@ fn known_dir(kind: Kind) -> Option<PathBuf> {
 /// Reveal stays available for everything. (The Shelf allows .lnk on
 /// purpose; a download card does not.)
 pub(crate) fn open_blocked(path: &str) -> bool {
-    crate::sys::open_refused(path).is_some() || crate::sys::file_ext(path) == "lnk"
+    // Watcher paths are canonical (\\?\C:\...); the verbatim prefix is
+    // not a UNC share, so judge the plain drive path.
+    let plain = plain_path(Path::new(path));
+    crate::sys::open_refused(&plain).is_some() || crate::sys::file_ext(&plain) == "lnk"
 }
 
 /// Names that are never a finished file: browser partials, temp files,
@@ -352,7 +355,10 @@ fn emit_card(app: &AppHandle, generation: u64, kind: Kind, dir: &Path, name: &st
     if !md.is_file() || hidden_or_system(&md) {
         return;
     }
-    let path_str = path.to_string_lossy().into_owned();
+    // dir is canonicalized by the watcher, so path carries the \\?\
+    // verbatim prefix; the card payload (and every button command
+    // echoing it back) must carry the plain drive path instead.
+    let path_str = plain_path(&path);
     let thumb = if crate::shelf::thumb_kind(&path_str).is_some() {
         crate::shelf::thumbnail_data_url(&path_str, &md)
     } else {
@@ -629,13 +635,16 @@ fn validate_card_path(window: &tauri::WebviewWindow, path: &str) -> Result<PathB
     if window.label() != "notch" {
         return Err("not allowed".into());
     }
-    if path.starts_with("\\\\") || path.starts_with("//") {
+    // Accept the canonical \\?\C:\ form older cards may still echo;
+    // a real UNC share (\\server or \\?\UNC\server) stays refused.
+    let plain = plain_path(Path::new(path));
+    if plain.starts_with("\\\\") || plain.starts_with("//") {
         return Err("That file cannot be used from a file card.".into());
     }
     for kind in [Kind::Screenshot, Kind::Download] {
         if let Some(dir) = known_dir(kind) {
-            if crate::clip::inside_dir(&dir, path) {
-                let canonical = fs::canonicalize(path)
+            if crate::clip::inside_dir(&dir, &plain) {
+                let canonical = fs::canonicalize(&plain)
                     .map_err(|_| "That file is no longer there.".to_string())?;
                 let md = fs::metadata(&canonical)
                     .map_err(|_| "That file is no longer there.".to_string())?;
@@ -780,6 +789,9 @@ mod tests {
             r"C:\Users\dark\Downloads\site.url",
             r"C:\Users\dark\Downloads\evil.exe.:$DATA",
             r"C:\Users\dark\Downloads\evil.lnk ",
+            r"\\?\C:\Users\dark\Downloads\setup.exe",
+            r"\\?\UNC\server\share\archive.zip",
+            r"\\server\share\archive.zip",
         ] {
             assert!(open_blocked(p), "should block {p}");
         }
@@ -788,6 +800,9 @@ mod tests {
             r"C:\Users\dark\Downloads\report.pdf",
             r"C:\Users\dark\Downloads\archive.zip",
             r"C:\Users\dark\Downloads\song.mp3",
+            // Canonical watcher form of a plain drive path.
+            r"\\?\C:\Users\dark\Downloads\archive.zip",
+            r"\\?\C:\Users\dark\Pictures\Screenshots\Screenshot 1.png",
         ] {
             assert!(!open_blocked(p), "should allow {p}");
         }

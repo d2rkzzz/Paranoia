@@ -263,7 +263,7 @@ function FileCardView({ card, onDismiss, onPause, closing }: { card: FileCard; o
       <span className="fc-text">
         <span className="fc-title">{fileCardTitle(card)}</span>
         <span className="fc-name ellipsis" title={card.name}>{card.name}</span>
-        <span key={error || "ok"} className={`fc-meta ellipsis${error ? " m-shake" : ""}`}>{error || fileCardMeta(card)}</span>
+        <span key={error || "ok"} className={`fc-meta ellipsis${error ? " fc-error m-shake" : ""}`} role={error ? "alert" : undefined}>{error || fileCardMeta(card)}</span>
         <span className="fc-actions">
         <button
           className="ov-update fc-open"
