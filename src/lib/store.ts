@@ -231,6 +231,8 @@ export type Settings = {
   /** Screenshot mode: pause the live glass backdrop so Paranoia shows
    * in screenshots, recordings and screen sharing (frosted wash look). */
   glassScreenshot: boolean;
+  /** Developer mode: reveals screenshot/export tools. Off for regular users. */
+  developerMode: boolean;
   /** Monitor id the notch lives on (see notch_list_monitors). "" = primary. */
   monitor: string;
   hideFullscreen: boolean;
@@ -314,6 +316,7 @@ export const DEFAULT_SETTINGS: Settings = {
   glassTint: GLASS_DEFAULT.tint,
   glassOpacity: GLASS_DEFAULT.opacity,
   glassScreenshot: false,
+  developerMode: false,
   monitor: "",
   hideFullscreen: true,
   widgets: ["weather", "prayer"],
@@ -483,7 +486,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     glassFrost: glass.frost,
     glassTint: glass.tint,
     glassOpacity: glass.opacity,
-    glassScreenshot: bool(s.glassScreenshot, d.glassScreenshot),
+    glassScreenshot: bool(s.developerMode, d.developerMode) && bool(s.glassScreenshot, d.glassScreenshot),
+    developerMode: bool(s.developerMode, d.developerMode),
     monitor: str(s.monitor),
     hideFullscreen: bool(s.hideFullscreen, d.hideFullscreen),
     widgets,

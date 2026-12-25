@@ -269,8 +269,19 @@ pub fn export(app: &AppHandle) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Developer mode gate: screenshot tools stay off for regular users.
+pub fn developer_mode(app: &AppHandle) -> bool {
+    app.try_state::<crate::kv::Kv>()
+        .and_then(|kv| kv.get("settings"))
+        .and_then(|s| s.get("developerMode").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
+}
+
 /// Tray entry: export and peek the result in the pill, saved or failed.
 pub fn export_peek(app: &AppHandle) {
+    if !developer_mode(app) {
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let (label, icon) = match export(&app) {
@@ -290,7 +301,7 @@ pub async fn notch_export_png(app: AppHandle, window: tauri::WebviewWindow) -> R
     // Desktop capture is powerful: only the windows with an export
     // button (Settings, and the notch itself) may trigger it. The
     // tray entry calls export() directly in Rust, not this command.
-    if !matches!(window.label(), "settings" | "notch") {
+    if !matches!(window.label(), "settings" | "notch") || !developer_mode(&app) {
         return Err("not allowed".into());
     }
     tauri::async_runtime::spawn_blocking(move || export(&app))

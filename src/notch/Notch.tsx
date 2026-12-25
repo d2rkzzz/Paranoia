@@ -1007,15 +1007,15 @@ export function Notch() {
   // Screenshot mode does the same on purpose: detaching the engine lifts
   // its capture exclusion, so the frosted pill shows in screenshots,
   // recordings and screen sharing. Toggle off reattaches live glass.
-  const glassOn = s.notchStyle === "glass" && s.motion !== "battery" && !glassFailed && !s.glassScreenshot;
+  const glassOn = s.notchStyle === "glass" && s.motion !== "battery" && !glassFailed && !(s.developerMode && s.glassScreenshot);
   // Latest stored look, read by the effect below without re-sending it on
   // every release: Settings already previews drags/presets straight to
   // Rust, so this only carries the look on enable/radius/ready changes.
   const glassLookRef = useRef({ frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity });
   glassLookRef.current = { frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity };
   useEffect(() => {
-    if (s.notchStyle !== "glass" || s.glassScreenshot) setGlassFailed(false);
-  }, [s.notchStyle, s.glassScreenshot]);
+    if (s.notchStyle !== "glass" || (s.developerMode && s.glassScreenshot)) setGlassFailed(false);
+  }, [s.notchStyle, s.glassScreenshot, s.developerMode]);
   useEffect(() => {
     const radius = open ? 26 * openScale : mini ? 18 * scale : 20 * scale;
     void invoke("notch_set_glass", { enabled: glassOn, radius, ...glassLookRef.current, instant: !motionOK }).catch(() => setGlassFailed(true));

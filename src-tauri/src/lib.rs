@@ -520,6 +520,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let translate = MenuItem::with_id(app, "translate", "Translate", true, None::<&str>)?;
     let ocr = MenuItem::with_id(app, "ocr", "Smart OCR", true, key_for(app, "ocr").as_deref())?;
     let shot = MenuItem::with_id(app, "shot", "Export screenshot PNG", true, key_for(app, "export").as_deref())?;
+    let _ = shot.set_visible(export::developer_mode(app));
     let minimized_on = app
         .try_state::<kv::Kv>()
         .and_then(|kv| kv.get("settings"))
@@ -549,6 +550,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     });
     // And for Start with Windows when toggled from Settings (the tray's own
     // toggle emits this too; setting the same state again is harmless).
+    let shot_sync = shot.clone();
+    app.listen_any("kv-changed", move |e| {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(e.payload()) {
+            if v.get("key").and_then(|k| k.as_str()) == Some("settings") {
+                let on = v.get("value").and_then(|s| s.get("developerMode")).and_then(|d| d.as_bool()).unwrap_or(false);
+                let _ = shot_sync.set_visible(on);
+            }
+        }
+    });
     let autostart_sync = autostart.clone();
     app.listen_any("autostart-changed", move |e| {
         let _ = autostart_sync.set_checked(e.payload() == "true");

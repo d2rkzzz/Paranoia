@@ -22,7 +22,7 @@ import { usePresence } from "../lib/motion";
 // selected icon takes the accent colour.
 const SECTIONS = [
   { id: "welcome", name: "Welcome", icon: "spark", kw: "setup gemini key city calendar start" },
-  { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates overlay volume brightness caps lock num lock scroll lock keyboard language bluetooth screenshot download file card" },
+  { id: "general", name: "General", icon: "gear", kw: "start with windows autostart hide full screen fullscreen peek minimize gpu notifications 24-hour clock updates developer mode overlay volume brightness caps lock num lock scroll lock keyboard language bluetooth screenshot download file card" },
   { id: "widgets", name: "Notch & widgets", icon: "home", kw: "style classic floating glass hyperglass frosted notch size scale monitor idle rotation widgets weather units world clock countdown focus water alarm fullscreen synced lyrics" },
   { id: "media", name: "Media Player", icon: "music", kw: "cover style title effect artist album source app pill time glow follow playing synced lyrics keep lyrics in the pill" },
   { id: "appearance", name: "Appearance", icon: "sliders", kw: "theme preset solid gradient accent colour color surprise widget gradients spotlight border glow hover font custom font glass frost tint opacity blur screenshot recording capture share export png" },
@@ -320,6 +320,9 @@ function General() {
           <button className="btn" onClick={() => void installUpd()} disabled={updPct === "installing" || typeof updPct === "number"}>{updPct === "failed" ? "Retry" : "Update now"}</button>
         )}
         <button className="btn" onClick={() => void checkUpd()} disabled={upd === "checking" || updPct === "installing" || typeof updPct === "number"}>Check for updates</button>
+      </Opt>
+      <Opt title="Developer mode" desc="Shows screenshot tools for Glass: Show in screenshots and Export screenshot PNG, including its hotkey and tray entry. Off, those stay hidden and disabled.">
+        <Toggle on={s.developerMode} onChange={(v) => patch(v ? { developerMode: true } : { developerMode: false, glassScreenshot: false })} />
       </Opt>
       <h2>Overlays in the notch</h2>
       <Opt title="Volume"><Toggle on={s.overlays.volume} onChange={(v) => ov("volume", v)} /></Opt>
@@ -859,13 +862,14 @@ function Appearance() {
           ))}
         </div>
       </Opt>
-      {glassAffinity && (
+      {glassAffinity && s.developerMode && (
         <p className="faint" style={{ fontSize: 12, lineHeight: 1.5, margin: "8px 2px" }}>
           On this PC, Glass hides Paranoia from screenshots, recordings and screen sharing. Turn on Show in screenshots below when you need it visible there.
         </p>
       )}
       <Reveal open={s.notchStyle === "glass"}>
         <GlassControls s={s} patch={patch} />
+        {s.developerMode && <>
         <Opt title="Show in screenshots" desc="Pauses the live glass backdrop and uses the frosted look, so Paranoia appears in screenshots, recordings and screen sharing. Turn it off to bring live glass back.">
           <Toggle on={s.glassScreenshot} onChange={(v) => patch({ glassScreenshot: v })} />
         </Opt>
@@ -873,6 +877,7 @@ function Appearance() {
           <button className="btn" onClick={() => { setShotState("Saving..."); void invoke<string>("notch_export_png").then((p) => setShotState(`Saved: ${p}`)).catch(() => setShotState("Export failed. Try again with the pill visible.")); }}>Export PNG</button>
         </Opt>
         {shotState && <p className="faint" style={{ fontSize: 12, lineHeight: 1.5, margin: "8px 2px" }}>{shotState}</p>}
+        </>}
       </Reveal>
       <Slider title="Size" desc="The pill, its card and text scale together." value={s.notchScale} min={80} max={150} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ notchScale: v })} />
       <Slider title="Open size" desc="How big Paranoia grows when it opens. The resting pill stays the size above." value={s.openScale} min={70} max={130} step={5} format={(v) => `${v}%`} onChange={(v) => patch({ openScale: v })} />
@@ -1575,7 +1580,7 @@ function Shortcuts() {
         <div key={group}>
           <h2>{group}</h2>
           <div className="list">
-            {rows.map(([action, label]) => (
+            {rows.filter(([action]) => s.developerMode || action !== "export").map(([action, label]) => (
               <div key={action} className="item">
                 <span className="grow">{label}</span>
                 <kbd>{capturing === action ? "Press keys…" : s.shortcuts[action] ?? SHORTCUT_DEFAULTS[action]}</kbd>
