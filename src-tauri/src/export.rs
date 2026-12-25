@@ -286,7 +286,13 @@ pub fn export_peek(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub async fn notch_export_png(app: AppHandle) -> Result<String, String> {
+pub async fn notch_export_png(app: AppHandle, window: tauri::WebviewWindow) -> Result<String, String> {
+    // Desktop capture is powerful: only the windows with an export
+    // button (Settings, and the notch itself) may trigger it. The
+    // tray entry calls export() directly in Rust, not this command.
+    if !matches!(window.label(), "settings" | "notch") {
+        return Err("not allowed".into());
+    }
     tauri::async_runtime::spawn_blocking(move || export(&app))
         .await
         .map_err(|e| e.to_string())?

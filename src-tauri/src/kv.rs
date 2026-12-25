@@ -25,6 +25,111 @@ pub fn backup_corrupt(path: &std::path::Path) -> bool {
     fs::copy(path, bak).is_ok()
 }
 
+/// DPAPI (per-user) protection for secrets at rest. Stored form is
+/// "dpapi:v1:<base64>"; anything else is legacy plaintext and is
+/// upgraded on the next persist. If protection itself fails the
+/// plaintext is kept rather than losing the user's setting.
+pub(crate) fn protect(plain: &str) -> String {
+    use base64::Engine;
+    match dpapi(plain.as_bytes(), true) {
+        Some(bytes) => format!("dpapi:v1:{}", base64::engine::general_purpose::STANDARD.encode(bytes)),
+        None => plain.to_string(),
+    }
+}
+
+pub(crate) fn unprotect(stored: &str) -> Option<String> {
+    use base64::Engine;
+    let b64 = stored.strip_prefix("dpapi:v1:")?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    String::from_utf8(dpapi(&bytes, false)?).ok()
+}
+
+fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
+    use windows::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTOAPI_BLOB},
+    };
+    let input = CRYPTOAPI_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    let mut output = CRYPTOAPI_BLOB::default();
+    let ok = unsafe {
+        if encrypt {
+            CryptProtectData(&input, None, None, None, None, 0, &mut output)
+        } else {
+            CryptUnprotectData(&input, None, None, None, None, 0, &mut output)
+        }
+    };
+    if ok.is_err() || output.pbData.is_null() {
+        return None;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    unsafe {
+        let _ = LocalFree(Some(windows::Win32::Foundation::HLOCAL(output.pbData as *mut core::ffi::c_void)));
+    }
+    Some(bytes)
+}
+
+/// Settings copy safe to write to disk: the Gemini key and calendar
+/// links (secret URLs) are DPAPI-encrypted; memory keeps plaintext.
+fn for_disk(map: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = map.clone();
+    if let Some(settings) = out.get_mut("settings").and_then(|v| v.as_object_mut()) {
+        if let Some(key) = settings.get("geminiKey").and_then(|v| v.as_str()) {
+            if !key.is_empty() && !key.starts_with("dpapi:v1:") {
+                let sealed = protect(key);
+                settings.insert("geminiKey".into(), Value::String(sealed));
+            }
+        }
+        if let Some(urls) = settings.get("icalUrls") {
+            if urls.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+                let sealed = protect(&urls.to_string());
+                settings.insert("icalUrls".into(), Value::String(sealed));
+            }
+        }
+    }
+    out
+}
+
+/// Inverse of for_disk, applied once at load. A value that cannot be
+/// unsealed (different Windows user, corrupt) is blanked rather than
+/// handed to the UI as ciphertext.
+fn from_disk(map: &mut Map<String, Value>) {
+    if let Some(settings) = map.get_mut("settings").and_then(|v| v.as_object_mut()) {
+        if let Some(key) = settings.get("geminiKey").and_then(|v| v.as_str()).map(str::to_string) {
+            if key.starts_with("dpapi:v1:") {
+                settings.insert("geminiKey".into(), Value::String(unprotect(&key).unwrap_or_default()));
+            }
+        }
+        if let Some(urls) = settings.get("icalUrls").and_then(|v| v.as_str()).map(str::to_string) {
+            let parsed = unprotect(&urls)
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .filter(|v| v.is_array())
+                .unwrap_or_else(|| Value::Array(Vec::new()));
+            settings.insert("icalUrls".into(), parsed);
+        }
+    }
+}
+
+/// Meeting dismiss/snooze keys are per occurrence and would grow
+/// forever: drop ones whose occurrence (id is "uid@startMs") is more
+/// than a week past, and snoozes that already expired.
+pub(crate) fn prune_meeting_keys(map: &mut Map<String, Value>) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    map.retain(|key, value| {
+        let Some(rest) = key.strip_prefix("meetingDismiss:").or_else(|| key.strip_prefix("meetingSnooze:")) else {
+            return true;
+        };
+        if key.starts_with("meetingSnooze:") {
+            if value.as_i64().map(|until| until <= now).unwrap_or(true) {
+                return false;
+            }
+        }
+        match rest.rsplit_once('@').and_then(|(_, ms)| ms.parse::<i64>().ok()) {
+            Some(start) => start > now - 7 * 24 * 3600 * 1000,
+            None => false,
+        }
+    });
+}
+
 impl Kv {
     pub fn load(app: &AppHandle) -> Self {
         let dir = app
@@ -34,7 +139,7 @@ impl Kv {
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("data.json");
         let mut blocked = false;
-        let data = match fs::read_to_string(&path) {
+        let mut data = match fs::read_to_string(&path) {
             Ok(s) => match serde_json::from_str::<Map<String, Value>>(s.trim_start_matches('\u{feff}')) {
                 Ok(map) => map,
                 Err(_) => {
@@ -49,6 +154,8 @@ impl Kv {
                 Map::new()
             }
         };
+        from_disk(&mut data);
+        prune_meeting_keys(&mut data);
         Kv { path, data: Mutex::new(data), blocked }
     }
 
@@ -82,7 +189,7 @@ impl Kv {
 
     fn persist(&self, map: &Map<String, Value>) -> Result<(), String> {
         if self.blocked { return Err("data file could not be backed up; writes paused to protect it".into()); }
-        let s = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
+        let s = serde_json::to_string_pretty(&for_disk(map)).map_err(|e| e.to_string())?;
         let tmp = self.path.with_extension("json.tmp");
         fs::write(&tmp, s).map_err(|e| format!("could not save data: {e}"))?;
         fs::rename(&tmp, &self.path).map_err(|e| format!("could not save data: {e}"))
@@ -186,6 +293,9 @@ pub fn kv_set(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: Str
     } else {
         map.insert(key.clone(), value.clone())
     };
+    if key.starts_with("meetingDismiss:") || key.starts_with("meetingSnooze:") {
+        prune_meeting_keys(&mut map);
+    }
     if let Err(e) = kv.persist(&map) {
         restore(&mut map, &key, prev);
         return Err(e);

@@ -126,7 +126,10 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
   // Calendar: alert 10 minutes before timed events. Joinable meetings
   // get a second, actionable card inside 2 minutes (Join / Snooze 5m /
   // Dismiss), keyed by occurrence so recurring series dismiss per date.
-  const meetingAlerted = useRef(new Set<string>());
+  // id -> snooze-until value the card was last shown for. Snoozing
+  // writes a new until, so the card can fire again once it passes
+  // instead of the first showing swallowing the re-alert forever.
+  const meetingAlerted = useRef(new Map<string, number>());
   useEffect(() => {
     let alive = true;
     const check = async () => {
@@ -138,13 +141,14 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
           alerted.current.add(e.id);
           void notify(e.title, `Starts at ${fmtTime(e.start, s.use24h)}${e.location ? " · " + e.location : ""}`, "calendar", "today");
         }
-        if (e.joinUrl && dt <= 2 * 60_000 && dt >= -5 * 60_000 && !meetingAlerted.current.has(e.id)) {
+        if (e.joinUrl && dt <= 2 * 60_000 && dt >= -5 * 60_000) {
           const [dismissed, snoozedUntil] = await Promise.all([
             kvGet<boolean>(`meetingDismiss:${e.id}`, false),
             kvGet<number>(`meetingSnooze:${e.id}`, 0),
           ]).catch(() => [false, 0] as const);
           if (!alive || dismissed || snoozedUntil > now) continue;
-          meetingAlerted.current.add(e.id);
+          if (meetingAlerted.current.get(e.id) === snoozedUntil) continue;
+          meetingAlerted.current.set(e.id, snoozedUntil);
           const mins = Math.max(0, Math.ceil(dt / 60_000));
           window.dispatchEvent(new CustomEvent(OV_EVENT, {
             detail: { kind: "note", value: 0, on: true, icon: "today", meetingUrl: e.joinUrl, meetingId: e.id,

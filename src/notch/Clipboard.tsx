@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtTime, useEvent } from "../lib/hooks";
 import { useSettings } from "../lib/store";
@@ -23,6 +23,12 @@ export function Clipboard() {
   const [filter, setFilter] = useState<"all" | "text" | "image" | "files" | "link" | "pinned">("all");
   const [confirmClear, setConfirmClear] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
+  // Transforms parse JSON etc: compute once per item, not twice per
+  // render per row.
+  const transforms = useMemo(
+    () => new Map(items.filter((it) => it.kind === "text").map((it) => [it.id, transformsFor(it.text)])),
+    [items],
+  );
   const [total, setTotal] = useState(0);
   const [limit, setLimit] = useState(60);
   const [copied, setCopied] = useState<number | null>(null);
@@ -163,9 +169,9 @@ export function Clipboard() {
                 <Icon name="trash" size={13} />
               </button>
             </div>
-            {it.kind === "text" && transformsFor(it.text).length > 0 && (
+            {it.kind === "text" && (transforms.get(it.id)?.length ?? 0) > 0 && (
               <div className="clip-transforms">
-                {transformsFor(it.text).map((tr) => (
+                {(transforms.get(it.id) ?? []).map((tr) => (
                   <button key={tr.id} className="clip-transform" disabled={tr.id === "json-invalid"}
                     title={tr.id === "json-invalid" ? "This looks like JSON but does not parse" : `Copy transformed: ${tr.label}`}
                     onClick={() => void applyTransform(`${it.id}:${tr.id}`, tr.output)}>

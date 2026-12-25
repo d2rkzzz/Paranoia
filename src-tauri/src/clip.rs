@@ -136,15 +136,21 @@ impl ClipStore {
         let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("Paranoia")).join("clipboard");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("history.json");
-        let mut items: Vec<ClipItem> = match fs::read_to_string(&path) {
-            Ok(s) => match serde_json::from_str(&s) {
-                Ok(v) => v,
-                Err(_) => {
-                    // Back the corrupt file up before any save overwrites it.
-                    crate::kv::backup_corrupt(&path);
-                    Vec::new()
+        let raw = fs::read_to_string(&path);
+        let mut items: Vec<ClipItem> = match raw {
+            Ok(s) => {
+                // History is DPAPI-sealed at rest; legacy plaintext
+                // JSON still loads and upgrades on the next save.
+                let plain = crate::kv::unprotect(s.trim()).unwrap_or(s);
+                match serde_json::from_str(&plain) {
+                    Ok(v) => v,
+                    Err(_) => {
+                        // Back the corrupt file up before any save overwrites it.
+                        crate::kv::backup_corrupt(&path);
+                        Vec::new()
+                    }
                 }
-            },
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(_) => {
                 crate::kv::backup_corrupt(&path);
@@ -184,7 +190,7 @@ impl ClipStore {
     }
 
     fn save(&self, items: &[ClipItem]) -> Result<(), String> {
-        let s = serde_json::to_string(items).map_err(|e| e.to_string())?;
+        let s = crate::kv::protect(&serde_json::to_string(items).map_err(|e| e.to_string())?);
         let tmp = self.dir.join("history.json.tmp");
         fs::write(&tmp, s).map_err(|e| format!("could not save clipboard history: {e}"))?;
         fs::rename(tmp, self.dir.join("history.json"))

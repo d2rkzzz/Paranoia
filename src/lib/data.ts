@@ -13,8 +13,37 @@ function revive(s: Stored): CalEvent[] {
 }
 
 /** Events from the iCal links, from 7 days ago to ~6 weeks ahead. Refreshed every 15 minutes. */
+/** Non-reversible fingerprint of the calendar links for the cache:
+ *  the links themselves are secret URLs and must not sit in
+ *  localStorage in plaintext. */
+function urlsFingerprint(urls: string[]): string {
+  const s = urls.join("\n");
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `h:${(h2 >>> 0).toString(16)}${(h1 >>> 0).toString(16)}`;
+}
+
+/** One in-flight calendar fetch per link set: Notch and Services both
+ *  call useCalendar, and a cache check alone cannot stop the race. */
+const calInflight = new Map<string, Promise<{ events: CalEvent[]; errors: string[] }>>();
+function loadCalendarsOnce(urls: string[], from: Date, to: Date) {
+  const k = urlsFingerprint(urls);
+  let pending = calInflight.get(k);
+  if (!pending) {
+    pending = loadCalendars(urls, from, to).finally(() => calInflight.delete(k));
+    calInflight.set(k, pending);
+  }
+  return pending;
+}
+
 export function useCalendar(urls: string[]) {
-  const key = urls.join("\n");
+  const key = urlsFingerprint(urls);
   const [state, setState] = useState<{ events: CalEvent[]; errors: string[]; loading: boolean }>(() => {
     try {
       const raw = localStorage.getItem("c:cal");
@@ -52,7 +81,7 @@ export function useCalendar(urls: string[]) {
       from.setHours(0, 0, 0, 0);
       const to = new Date();
       to.setDate(to.getDate() + 45);
-      const { events, errors } = await loadCalendars(urls, from, to);
+      const { events, errors } = await loadCalendarsOnce(urls, from, to);
       if (!alive) return;
       const stored: Stored = { at: Date.now(), urls: key, errors, events: events.map((e) => ({ ...e, start: e.start.toISOString(), end: e.end.toISOString() })) };
       try {

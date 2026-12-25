@@ -232,7 +232,9 @@ function expand(start: Parsed, rrule: string, rangeStart: number, rangeEnd: numb
     } else k = Math.max(0, Math.floor((fromDayNum(rangeDay).y - sw.y) / interval) - 1);
   }
 
-  for (let guard = 0; guard < 250000 && !done; guard++, k++) {
+  // 20000 periods covers a daily series counted from 1970; the old
+  // 250000 cap let a hostile/broken RRULE freeze the UI for seconds.
+  for (let guard = 0; guard < 20000 && !done; guard++, k++) {
     let days: number[] = [];
     let periodStart = Infinity;
     if (freq === "DAILY") {

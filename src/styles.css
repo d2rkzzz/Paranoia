@@ -471,7 +471,7 @@ button:active { transform: scale(0.96); }
 .title-glow { text-shadow: 0 1px 2px rgba(0,0,0,0.6), 0 0 7px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 16px color-mix(in srgb, var(--accent2) 32%, transparent); }
 /* Thin elegant neon: white core, small layered accent halo, no filled block. */
 .title-neon { color: #fff; font-weight: 500; letter-spacing: 0.01em; text-shadow: 0 0 3px color-mix(in srgb, var(--accent) 80%, transparent), 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 18px color-mix(in srgb, var(--accent2) 40%, transparent); }
-.title-gradient { background-image: var(--grad); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: title-flow var(--gradient-seconds, 4s) linear infinite; }
+.title-gradient { background-image: var(--grad); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
 @keyframes title-flow { to { background-position: 220% 0; } }
 .title-flicker { animation: title-flicker 3.2s linear infinite; }
 @keyframes title-flicker { 0%,6%,8%,100% { opacity: 1; } 7% { opacity: 0.35; } 42%,44% { opacity: 1; } 43% { opacity: 0.55; } 71% { opacity: 0.8; } }
@@ -485,7 +485,7 @@ button:active { transform: scale(0.96); }
 
 /* Lyrics: glow behind the words, lines rise and settle */
 .lyrics { gap: 6px; }
-.ly { opacity: 0.55; filter: blur(0.4px); transition: opacity 0.35s var(--ease), filter 0.35s var(--ease), transform 0.35s var(--ease); }
+.ly { opacity: 0.55; transition: opacity 0.35s var(--ease), transform 0.35s var(--ease); }
 .ly.cur {
   opacity: 1; color: var(--text);
   text-wrap: balance;
@@ -1964,9 +1964,9 @@ html[data-reduce-gpu="1"] .content .wopt .num { animation: none; }
 /* Lyrics skeleton: bars shaped like prev/current/next lines, same slots = no jump. */
 .ly-skel-row { height: calc(13px * 1.35); display: flex; align-items: center; justify-content: center; }
 .ly-skel-row.cur { height: calc(16px * 1.35); }
-.ly-skel-row span { display: block; height: 10px; border-radius: 6px; background: linear-gradient(90deg, rgba(255,255,255,0.07) 25%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.07) 75%); background-size: 200% 100%; animation: ly-shimmer 1.4s linear infinite; }
+.ly-skel-row span { display: block; height: 10px; border-radius: 6px; background: linear-gradient(90deg, rgba(255,255,255,0.07) 25%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.07) 75%); background-size: 200% 100%; animation: ly-shimmer 1.4s ease-in-out infinite; }
 .ly-skel-row.cur span { height: 13px; border-radius: 8px; background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent) 25%, color-mix(in srgb, var(--accent) 48%, transparent) 50%, color-mix(in srgb, var(--accent) 22%, transparent) 75%); }
-@keyframes ly-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes ly-shimmer { 0%,100% { opacity: 0.55; } 50% { opacity: 1; } }
 html[data-reduce-gpu="1"] .ly-skel-row span { animation: none; }
 
 /* Bluetooth audio connect peek: two lines like a phone's island. */
@@ -3661,7 +3661,7 @@ html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { a
 /* Live Activities split pill: secondary bubble beside the primary slot.
    Transform/opacity entrance only; the island morph owns the width. */
 .live-bubble {
-  flex: none; width: 34px; height: 34px; border-radius: 50%;
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
   border: 1px solid var(--line2); background: rgba(255,255,255,0.06);
   display: grid; place-items: center; cursor: pointer; padding: 0;
   animation: live-bubble-in 0.28s var(--ease-spring-soft, var(--ease));
@@ -3669,7 +3669,7 @@ html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { a
 }
 .live-bubble:hover { transform: scale(1.06); background: rgba(255,255,255,0.12); }
 .live-bubble:active { transform: scale(0.96); }
-.live-bubble-cover { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+.live-bubble-cover { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
 .live-bubble-bars { transform: scale(0.8); }
 @keyframes live-bubble-in { from { opacity: 0; transform: scale(0.6) translateX(-6px); } }
 @media (prefers-reduced-motion: reduce) { .live-bubble { animation: none; transition: none; } }
@@ -3698,7 +3698,7 @@ html[data-reduce-gpu="1"] .live-bubble { animation: none; }
 .island[data-palette="1"] .ov-bar > div { background: var(--track-accent); }
 .island[data-palette="1"] .track .track-fill { background: var(--track-accent); }
 .island[data-palette="1"] .live-bubble { border-color: color-mix(in srgb, var(--track-accent) 65%, transparent); }
-.island[data-palette="1"]:not(.open) { box-shadow: 0 0 18px color-mix(in srgb, var(--track-accent) 35%, transparent); transition: width var(--dur-morph) var(--ease), height var(--dur-morph) var(--ease), border-radius var(--dur-morph) var(--ease), top var(--dur-morph) var(--ease), box-shadow var(--dur-morph) var(--ease), opacity var(--dur-morph) var(--ease), transform var(--dur-morph) var(--ease); }
+.island[data-palette="1"]:not(.open) { box-shadow: 0 0 18px color-mix(in srgb, var(--track-accent) 35%, transparent); transition: width var(--dur-morph) var(--ease), height var(--dur-morph) var(--ease), border-radius var(--dur-morph) var(--ease), top var(--dur-morph) var(--ease), opacity var(--dur-morph) var(--ease), transform var(--dur-morph) var(--ease); }
 @media (prefers-reduced-motion: reduce) {
   .island[data-palette="1"] .bars i, .island[data-palette="1"]:not(.open) { transition: none; }
 }

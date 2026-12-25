@@ -89,6 +89,8 @@ pub(crate) fn file_ext(path: &str) -> String {
 pub(crate) fn is_unc(path: &str) -> bool {
     let s = path.replace('/', "\\").to_lowercase();
     s.starts_with(r"\\?\unc\")
+        || s.starts_with(r"\\.\unc\")
+        || s.starts_with(r"\\?\globalroot\device\mup\")
         || (s.starts_with(r"\\") && !s.starts_with(r"\\?\") && !s.starts_with(r"\\.\"))
 }
 
@@ -122,6 +124,14 @@ pub fn open_path(window: tauri::WebviewWindow, path: String) -> Result<(), Strin
     if let Some(why) = open_refused(&path) {
         return Err(why.into());
     }
+    // A symlink/junction named like a document must not smuggle a
+    // program or a network share past the checks above.
+    if let Ok(real) = std::fs::canonicalize(&path) {
+        let real = real.to_string_lossy();
+        if is_unc(&real) || (file_ext(&path) != "lnk" && open_refused(&real).is_some()) {
+            return Err("That file cannot be opened from the Shelf.".into());
+        }
+    }
     tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -132,7 +142,9 @@ pub fn reveal_path(window: tauri::WebviewWindow, path: String) -> Result<(), Str
     }
     // Same UNC refusal as open_path: revealing a share can hang and leak
     // credentials to a server the user did not name.
-    if is_unc(&path) {
+    if is_unc(&path)
+        || std::fs::canonicalize(&path).map(|r| is_unc(&r.to_string_lossy())).unwrap_or(false)
+    {
         return Err("Network paths cannot be shown from the Shelf.".into());
     }
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
@@ -184,13 +196,23 @@ pub fn open_settings(app: &AppHandle, section: Option<&str>) {
         Some(s) => format!("index.html#{s}"),
         None => "index.html".into(),
     };
+    // Clamp to the monitor work area in logical pixels: at 125/150%
+    // DPI a 900x640 window (760x520 minimum) can overflow a small
+    // display and push its own close button off-screen.
+    let (mut w, mut h) = (900.0_f64, 640.0_f64);
+    if let Ok(Some(mon)) = app.primary_monitor() {
+        let scale = mon.scale_factor().max(1.0);
+        let size = mon.size();
+        w = w.min((size.width as f64 / scale - 32.0).max(480.0));
+        h = h.min((size.height as f64 / scale - 64.0).max(420.0));
+    }
     let app = app.clone();
     // Building a window from a synchronous context can block on Windows, so do it off-thread.
     std::thread::spawn(move || {
         let _ = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(url.into()))
             .title("Paranoia Settings")
-            .inner_size(900.0, 640.0)
-            .min_inner_size(760.0, 520.0)
+            .inner_size(w, h)
+            .min_inner_size(760.0_f64.min(w), 520.0_f64.min(h))
             // Integrated titlebar in the Settings UI (drag region + close
             // only); no native bar, no minimize/maximize buttons.
             .decorations(false)
@@ -237,7 +259,7 @@ pub fn open_about(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::open_refused;
+    use super::{is_meeting_url, open_refused};
 
     #[test]
     fn open_refused_table() {
@@ -256,6 +278,8 @@ mod tests {
             r"\/server\share\file.txt",
             r"/\server/share/file.txt",
             r"\\?\UNC\server\share\file.txt",
+            r"\\.\UNC\server\share\file.txt",
+            r"\\?\GLOBALROOT\Device\Mup\server\share\file.txt",
             r"\/?/UNC/server/share/file.txt",
             r"C:\x\disk.vhd",
             r"C:\x\disk.VHDX",
@@ -289,13 +313,54 @@ mod tests {
             assert!(open_refused(p).is_none(), "should allow {p}");
         }
     }
+    #[test]
+    fn meeting_url_table() {
+        for u in [
+            "https://meet.google.com/abc-defg-hij",
+            "https://us02web.zoom.us/j/123",
+            "https://teams.microsoft.com/l/meetup-join/x",
+            "https://meet.google.com:443/abc",
+        ] {
+            assert!(is_meeting_url(u), "should allow {u}");
+        }
+        for u in [
+            "https://meet.google.com:443@evil.com/",
+            "https://meet.google.com@evil.com/",
+            "https://evilmeet.google.com/",
+            "https://meet.google.com.evil.com/",
+            "http://meet.google.com/abc",
+            "https://meet.google.com:abc/abc",
+            "https://meet.google.com\\@evil.com/",
+        ] {
+            assert!(!is_meeting_url(u), "should refuse {u}");
+        }
+    }
 }
 
 /// Strict meeting-host check mirroring src/lib/meeting.ts: https only,
 /// exact host or subdomain of a known meeting service.
 fn is_meeting_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else { return false };
-    let host = rest.split(['/', '?', '#', ':']).next().unwrap_or("").to_ascii_lowercase();
+    // Authority ends at the first path/query/fragment mark. Userinfo
+    // ("meet.google.com:443@evil.com") would make a browser open
+    // evil.com while a naive host split sees meet.google.com: refuse
+    // any "@", backslash or whitespace in the authority, and require
+    // a numeric port when one is present.
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty()
+        || authority.contains(['@', '\\'])
+        || authority.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (authority, None),
+    };
+    if port.map(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())).unwrap_or(false) {
+        return false;
+    }
+    let host = host.to_ascii_lowercase();
     ["meet.google.com", "teams.microsoft.com", "teams.live.com", "discord.com", "zoom.us", "webex.com"]
         .iter()
         .any(|base| host == *base || host.ends_with(&format!(".{base}")))

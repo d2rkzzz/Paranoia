@@ -636,6 +636,16 @@ export function Notch() {
       if (ovQueue.current.length > 5) ovQueue.current.splice(0, ovQueue.current.length - 5);
       return;
     }
+    // An actionable card (Join / update / snooze) must not wait
+    // behind a plain note flash: show it now, queue the note after.
+    if (cur && cur.kind === "note" && !actionable(cur) && actionable(o)) {
+      const { at: _at, ...rest } = cur;
+      if (!ovQueue.current.some((q) => q.o.kind === rest.kind && q.o.label === rest.label)) {
+        ovQueue.current.unshift({ o: rest, ms: 4000 });
+      }
+      showOvNow(o, ms);
+      return;
+    }
     // A note already on screen keeps its full time; the next note
     // queues behind it instead of replacing it mid-read.
     if (cur && cur.kind === "note" && o.kind === "note" && cur.label !== o.label) {
@@ -947,7 +957,9 @@ export function Notch() {
   const meetingInMin = nextMeeting ? (nextMeeting.start.getTime() - now.getTime()) / 60_000 : null;
   const live = liveActivities({ overlay: !!(shownOv || shownFc), focusMode: focus.mode, mediaHas: media.has, meetingInMin });
   const splitMedia = live.primary === "focus" && live.secondary === "media" && !open;
-  const splitMeeting = live.secondary === "meeting" && !open && !!nextMeeting;
+  // Urgent meeting takes the primary slot in liveActivities; the
+  // bubble must still render beside Focus/media/clock then, not vanish.
+  const splitMeeting = (live.secondary === "meeting" || live.primary === "meeting") && !open && !!nextMeeting;
   const mini = s.minimized && !open && !shownOv && !shownFc && !focusOn;
   let pw = 186,
     ph = 32;
@@ -959,17 +971,18 @@ export function Notch() {
   else if (s.minimal && !focusOn && showLyricPill) {
     // Minimal lyric pill: album cover left, current line centre,
     // beatwaves right, no clock. 470x40 like the normal lyric pill.
-    pw = 470;
+    pw = 470 + (splitMeeting ? 42 : 0);
     ph = 40;
   }
   else if (s.minimal && !focusOn) {
     // Clock centred, beatwaves right, a little wider so nothing crowds.
-    pw = (s.use24h ? 54 : 86) + 78;
+    pw = (s.use24h ? 54 : 86) + 78 + (splitMeeting ? 42 : 0);
     ph = 32;
   }
   else if (showLyricPill) (pw = 470), (ph = 40);
   else if (media.has) (pw = (s.coverStyle === "off" ? 136 : 172) + (splitMeeting ? 42 : 0)), (ph = 34);
-  else if (rotating) (pw = 232), (ph = 34);
+  else if (rotating) (pw = 232 + (splitMeeting ? 42 : 0)), (ph = 34);
+  else if (splitMeeting) (pw = 228), (ph = 34);
   // Minimal Home island hugs closer: 552 wide (was 600) so the centred
   // 460/540 inner layout loses the empty sides; element sizes unchanged.
   const openW = s.minimal ? (shownTab === "home" ? MINIMAL_HOME_W : MIN_W) : OPEN_W;
@@ -1072,7 +1085,7 @@ export function Notch() {
                   className="live-bubble"
                   aria-label={`Open Home, playing ${media.title || "media"}`}
                   title={media.title || "Now playing"}
-                  onMouseDown={(e) => { e.stopPropagation(); setTab("home"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}
+                  onClick={(e) => { e.stopPropagation(); setTab("home"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}
                 >
                   {cover && s.coverStyle !== "off" ? (
                     <img className={`live-bubble-cover ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" />
@@ -1085,7 +1098,7 @@ export function Notch() {
               )}
               {splitMeeting && !shownOv && nextMeeting && (
                 <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
-                  onMouseDown={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
+                  onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
                   <Icon name="today" size={15} className="grad-icon" />
                 </button>
               )}
@@ -1111,6 +1124,7 @@ export function Notch() {
           ) : shownOv ? (
             <OverlayView ov={shownOv} onDismiss={dismissOv} onHold={holdOv} closing={ovPresence.closing} />
           ) : s.minimal && !focusOn ? (
+            <>
             <span className={`pill-minimal tnum ${showLyricPill ? "lyric" : "clock"}`}>
               {showLyricPill ? (
                 cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <span className="pill-cover" />
@@ -1126,6 +1140,13 @@ export function Notch() {
                 </span>
               )}
             </span>
+            {splitMeeting && nextMeeting && (
+              <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
+                <Icon name="today" size={15} className="grad-icon" />
+              </button>
+            )}
+            </>
           ) : media.has ? (
             <>
               {s.coverStyle !== "off" && (cover ? <img className={`pill-cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" /> : <div className="pill-cover" />)}
@@ -1146,7 +1167,7 @@ export function Notch() {
               )}
               {splitMeeting && nextMeeting && (
                 <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
-                  onMouseDown={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
+                  onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
                   <Icon name="today" size={15} className="grad-icon" />
                 </button>
               )}
@@ -1190,6 +1211,12 @@ export function Notch() {
               ) : (
                 <span className="pill-title tnum">{fmtTime(now, s.use24h)}</span>
               )}
+              {splitMeeting && nextMeeting && (
+                <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                  onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
+                  <Icon name="today" size={15} className="grad-icon" />
+                </button>
+              )}
             </div>
           ) : focusOn ? (
             <>
@@ -1202,6 +1229,12 @@ export function Notch() {
               <span className="pill-dot" style={{ opacity: 0 }} />
               <span className="pill-title pill-centered tnum" style={{ color: "var(--faint)" }}>{fmtTime(now, s.use24h)}</span>
               <span className="pill-dot" />
+              {splitMeeting && nextMeeting && (
+                <button className="live-bubble meeting" aria-label={`Open Calendar, ${nextMeeting.title} soon`} title={nextMeeting.title}
+                  onClick={(e) => { e.stopPropagation(); setTab("calendar"); setOpen(true); void invoke("notch_expand").catch(() => {}); }}>
+                  <Icon name="today" size={15} className="grad-icon" />
+                </button>
+              )}
             </>
           )}
           </div>
