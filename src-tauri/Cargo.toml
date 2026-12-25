@@ -26,22 +26,22 @@ tauri-plugin-updater = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-base64 = "0.22"
+base64 = "0.23"
 flate2 = "1"
 minisign-verify = "0.3"
 webview2-com = "0.39"
-png = "0.17"
+png = "0.18"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 clipboard-win = "5"
 # Required by the #[implement] macro for the audio callbacks (Batch 7).
-windows-core = "0.62"
-wmi = "0.14"
+windows-core = "0.101"
+wmi = "0.18"
 # HyperGlass engine, copied exactly as its own crate from rustyfiles (MIT,
 # see THIRD-PARTY-NOTICES.md). Pinned: upstream is young and moves fast.
 rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "1dd021a86960405c53578cd615d0ecae6dfa6ec9", package = "rf-glass" }
 
 [dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
   "Foundation",
   "Foundation_Collections",
