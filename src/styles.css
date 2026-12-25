@@ -3524,3 +3524,41 @@ html[data-reduce-gpu="1"] .ov-layer-in, html[data-reduce-gpu="1"] .ov-layer-out,
 html[data-reduce-gpu="1"] .ov-ico, html[data-reduce-gpu="1"] .ov-swap { animation: none; }
 html[data-reduce-gpu="1"] .ov-bar > div, html[data-reduce-gpu="1"] .ov-bt-ring-fill,
 html[data-reduce-gpu="1"] .pill-focus { transition: none; }
+
+/* Tools layout budget (build #287 screenshot): panel-inner is 680x402
+   centered in the 760 window. Head 40 + body padding 20 leaves 342:
+   cards 222 + gap 8 + radio 48 + gap 8 + keep-awake 56 = 342 exact.
+   Fixed row heights stop Water's last row sliding under the card edge;
+   every card shares padding, label line and bottom-button baseline. */
+.tools-wrap { gap: 8px; height: 100%; min-height: 0; }
+.tools-wrap .tools-grid { flex: none; height: 222px; gap: 8px !important; }
+.tools-grid .tool-card {
+  box-sizing: border-box; height: 222px; min-height: 0; min-width: 0;
+  padding: 12px; gap: 6px; overflow: hidden;
+}
+.tools-grid .tool-card .label { flex: none; line-height: 16px; }
+.tool-focus { padding: 12px; gap: 0; }
+.tool-focus .focus-ring, .tool-focus .focus-ring svg { width: 100px; height: 100px; }
+.tool-focus .focus-time { font-size: 21px; }
+.focus-footer .btn, .tool-water .row:last-child .btn,
+.tool-ocr .tool-secondary, .tool-ocr .ocr-actions .btn {
+  height: 28px; padding: 0 12px; white-space: nowrap;
+}
+.tool-water .glasses { flex: none; min-height: 22px; gap: 4px; flex-wrap: nowrap; }
+.tool-water .glass { width: 15px; height: 22px; flex: none; }
+.tool-water .water-remind-row { margin-top: auto; }
+.tool-water .water-remind-row .btn, .tool-water .water-remind-select { height: 28px; }
+.tool-ocr .tool-secondary { margin-top: auto; align-self: flex-start; }
+.tool-ocr .ocr-result { max-height: 54px; overflow: hidden; }
+.radio-strip { flex: none; height: 48px; gap: 8px; }
+.radio-tile { box-sizing: border-box; height: 48px; padding: 8px 12px; }
+.radio-ico { width: 32px; height: 32px; }
+.radio-tile.unknown .radio-switch { opacity: .45; }
+.tool-awake { box-sizing: border-box; flex: none; height: 56px; padding: 10px 12px; }
+.awake-ico { width: 36px; height: 36px; }
+.tool-awake > .btn { height: 32px; }
+@media (prefers-reduced-motion: reduce) {
+  .tools-grid .tool-card, .radio-tile, .tool-awake { animation: none; }
+}
+html[data-reduce-gpu="1"] .tools-grid .tool-card,
+html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { animation: none; }
