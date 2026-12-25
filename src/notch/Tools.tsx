@@ -151,7 +151,7 @@ export function Tools() {
   const left = f.mode === "idle" ? total : focusRemaining(f);
   const frac = f.mode === "idle" ? 0 : 1 - left / total;
   const running = f.endsAt !== null;
-  const R = 52;
+  const R = 50;
   const C = 2 * Math.PI * R;
   const act = (a: Parameters<typeof focusAction>[0]) => focusAction(a, s.focusMinutes, s.breakMinutes);
 
@@ -161,8 +161,8 @@ export function Tools() {
       <div className="card col tool-card tool-focus">
         <div key={f.mode} className="label w-val focus-header">{f.mode === "break" ? "Break" : "Focus"}</div>
         <div className="focus-ring-slot"><div className="focus-ring">
-          <svg width="112" height="112" viewBox="0 0 112 112">
-            <circle cx="56" cy="56" r={R} stroke="rgba(255,255,255,.1)" strokeWidth="6" fill="none" />
+          <svg width="108" height="108" viewBox="0 0 108 108">
+            <circle cx="54" cy="54" r={R} stroke="rgba(255,255,255,.1)" strokeWidth="6" fill="none" />
             <defs>
               <linearGradient id="fg" x1="0" x2="1">
                 <stop offset="0" stopColor="#ffb06b" />
@@ -170,7 +170,7 @@ export function Tools() {
                 <stop offset="1" stopColor="#8a7dff" />
               </linearGradient>
             </defs>
-            <circle cx="56" cy="56" r={R} stroke="url(#fg)" strokeWidth="6" fill="none" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: "stroke-dashoffset .5s" }} />
+            <circle cx="54" cy="54" r={R} stroke="url(#fg)" strokeWidth="6" fill="none" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: "stroke-dashoffset .5s" }} />
           </svg>
           <div className="focus-stack">
             <div className="focus-time tnum">{fmtClock(left)}</div>

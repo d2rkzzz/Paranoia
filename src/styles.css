@@ -3562,3 +3562,34 @@ html[data-reduce-gpu="1"] .pill-focus { transition: none; }
 }
 html[data-reduce-gpu="1"] .tools-grid .tool-card,
 html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { animation: none; }
+
+/* Tools exact budget, second pass: cards 220 + gap 8 + radios 48 +
+   gap 8 + keep-awake 48 inside the 342px body. Water glasses are one
+   fixed 8-column row (19px + 4px gaps = 180px, inside the 186px card
+   interior at 680px panel-inner) so they can never wrap 7+1 and push
+   Add glass out. Bottom buttons share one 28px baseline. */
+.tools-wrap .tools-grid { height: 220px; gap: 10px !important; }
+.tools-grid .tool-card { height: 220px; padding: 12px; border-radius: 14px; }
+.tool-focus .focus-ring, .tool-focus .focus-ring svg { width: 108px; height: 108px; }
+.tool-focus .focus-ring svg { transform-origin: 54px 54px; }
+.tool-water .tnum { font-size: 24px !important; line-height: 28px; }
+.tool-water .glasses {
+  display: grid; grid-template-columns: repeat(8, 19px); gap: 4px;
+  width: 180px; min-height: 24px; margin-inline: auto; flex-wrap: nowrap;
+}
+.tool-water .glass { width: 19px; height: 24px; }
+.tool-water .water-remind-row { flex-wrap: nowrap; }
+.tool-water .drop-btn { min-width: 64px; height: 28px; white-space: nowrap; }
+.tool-water .drop-btn .ellipsis { overflow: visible; text-overflow: clip; }
+.tool-ocr .ocr-actions { margin-top: auto; }
+.radio-tile { padding: 8px 12px; }
+.radio-switch { width: 38px; height: 22px; }
+.radio-switch::after { top: 2px; left: 2px; width: 18px; height: 18px; }
+.radio-switch.on::after { transform: translateX(16px); }
+.tool-awake { height: 48px; padding: 8px 12px; }
+.awake-ico { width: 32px; height: 32px; }
+.awake-durs { height: 30px; box-sizing: border-box; align-items: center; }
+.awake-durs button { height: 26px; }
+.tool-awake > .btn { height: 28px; }
+.awake-status { overflow: visible; text-overflow: clip; font-size: 11px; }
+.tools-wrap { box-sizing: border-box; padding-block: 5px; }
