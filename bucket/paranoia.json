@@ -5,8 +5,8 @@
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/d2rkzzz/Paranoia/releases/download/v0.4.2/Paranoia_0.4.2_x64-setup.exe",
-            "hash": "bfe7c0f1afafd0f4e15a5603528dfd77e4dba4f9ee5db4f8ad2490a7eafcc3e6"
+            "url": "https://github.com/d2rkzzz/Paranoia/releases/download/v0.4.3/Paranoia_0.4.3_x64-setup.exe",
+            "hash": "135baea4d891f50748c093c5ffb08fe038014ac5122c33e0c2f8b30c013ee4fa"
         }
     },
     "installer": {

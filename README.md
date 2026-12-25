@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.4.2-7c3aed" alt="Version 0.4.2" /></a>
+  <a href="https://github.com/d2rkzzz/Paranoia/releases/latest"><img src="https://img.shields.io/badge/version-0.4.3-7c3aed" alt="Version 0.4.3" /></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24c8db" alt="Built with Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" /></a>
   <a href="https://ko-fi.com/d2rkzzz"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=kofi&logoColor=white" alt="Buy me a coffee on Ko-fi" /></a>
@@ -60,6 +60,8 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
   restart, with pinned clips kept.
 - **Smart OCR.** **Ctrl+Alt+O**, drag a box over anything on screen, the text is read
   offline by Windows OCR and copied.
+- **Tools.** Focus timer, water tracker, Smart OCR, Keep awake, and Wi-Fi and
+  Bluetooth switches in one tab.
 - **Prayer times.** Worldwide via Aladhan, with the calculation method picked per
   country (or set manually), Standard or Hanafi Asr. City search or Windows location.
 - **Notifications and reminders.** Off by default. Turn on **Settings > General >
@@ -102,24 +104,23 @@ key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End 
 with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers,
 no key needed.
 
-## What's new in 0.4.2
+## What's new in 0.4.3
 
-- Num Lock and Scroll Lock overlays, next to the Caps Lock one. The Settings
-  toggle is now called Lock keys.
-- Keyboard controls in the open panel: 1 to 9 switch tabs, Space plays or
-  pauses. Typing in search, Ask or a task field still works as normal.
-- Fullscreen inside the same window, like F11 or a fullscreen video, hides
-  and shows Paranoia right away.
-- Paranoia waits for Windows events instead of checking 50 times a second.
-  With Energy Saver on, the display off, or the session locked, animations
-  pause and hover checks slow down. Your motion setting stays as you left it.
-- Media at 1.5x or 2x speed keeps the progress bar and lyrics in sync. A
-  playing app with no track title shows as Playing in that app. Live streams
-  lock the seek bar.
+- Keep awake in Tools: 30m, 1h, 2h or Until off. It starts off every launch,
+  remembers your pick, and shows a green dot and countdown on the collapsed pill.
+- Glass sliders in Settings > Appearance: Frost, Tint and Opacity, with Subtle,
+  Balanced and Heavy presets and a live preview while you drag.
+- Wi-Fi and Bluetooth switches in Tools, with honest Blocked or Unavailable
+  states when Windows says no.
+- Screenshot and download card, off until you turn it on in Settings. A finished
+  screenshot or download pops up with Open, Copy, Reveal and Dismiss. Programs
+  and shortcuts cannot open from the card.
+- Every toggle, dropdown and icon swap animates in and out, overlays glide, and
+  an active Focus timer takes over the collapsed pill until you stop it.
 
 ## Install
 
-1. Download `Paranoia_0.4.2_x64-setup.exe` from the
+1. Download `Paranoia_0.4.3_x64-setup.exe` from the
    [latest release](https://github.com/d2rkzzz/Paranoia/releases/latest) and run it.
    It installs for your user only, no admin rights needed. If WebView2 is missing
    (rare on Windows 10/11), the installer fetches it from Microsoft.
@@ -292,7 +293,7 @@ npm run typecheck
 
 `npm run app:build` regenerates the app icons from `assets/icon.svg`, then writes
 `src-tauri/target/release/paranoia.exe` and the installer at
-`src-tauri/target/release/bundle/nsis/Paranoia_0.4.2_x64-setup.exe`. The first build
+`src-tauri/target/release/bundle/nsis/Paranoia_0.4.3_x64-setup.exe`. The first build
 downloads Rust crates and the NSIS tool, so it needs internet and takes a few minutes.
 
 ```
