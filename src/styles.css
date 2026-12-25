@@ -3759,3 +3759,34 @@ html[data-reduce-gpu="1"] .island[data-palette="1"]:not(.open) { box-shadow: non
 /* Badge claim row in About. */
 .about-badge-claim { display: flex; align-items: center; gap: 8px; }
 .about-badge-claim .field { flex: 1; min-width: 0; }
+
+/* Year badge medallion in About: eyes in a gold ring, year stamped under.
+   One settle-in, one hover glint; no loop. */
+.about-year-row { gap: 12px; padding-top: 8px; padding-bottom: 8px; }
+.about-year-medal {
+  position: relative; flex: none; width: 48px; height: 48px;
+  border-radius: 50%; overflow: hidden; display: block;
+  transition: transform var(--dur-fast) var(--ease-pop), opacity var(--dur-fast) var(--ease);
+}
+.about-year-medal svg { width: 100%; height: 100%; display: block; }
+.about-year-medal::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.22) 50%, transparent 65%);
+  transform: translateX(-120%);
+  transition: transform 450ms var(--ease);
+  pointer-events: none;
+}
+.about-year-row:hover .about-year-medal { transform: translateY(-1px) rotate(-3deg); }
+.about-year-row:hover .about-year-medal::after { transform: translateX(120%); }
+.about-year-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.about-year-text .faint { font-size: 11px; }
+@starting-style {
+  .about-year-medal { opacity: 0; transform: scale(0.85); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-year-medal, .about-year-medal::after { transition: none; }
+  .about-year-row:hover .about-year-medal { transform: none; }
+}
+html[data-reduce-gpu="1"] .about-year-medal,
+html[data-reduce-gpu="1"] .about-year-medal::after { transition: none; }
+html[data-reduce-gpu="1"] .about-year-row:hover .about-year-medal { transform: none; }
