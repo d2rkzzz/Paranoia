@@ -13,7 +13,7 @@ import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, uid,
 import { METHODS, methodFor, myLocation, prayerToday, searchPlaces, type PrayerDay } from "../lib/world";
 import { WIDGETS } from "../widgets/Widgets";
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, type GlassLook } from "../lib/glass";
-import { checkForUpdate, CURRENT_VERSION, installUpdate, isNewer, type UpdateResult } from "../lib/update";
+import { checkForUpdate, CURRENT_VERSION, installUpdate, isNewer, isPortableBuild, RELEASES_URL, type UpdateResult } from "../lib/update";
 import iconUrl from "../../assets/icon.svg";
 import { About } from "../about/About";
 import { usePresence } from "../lib/motion";
@@ -224,6 +224,12 @@ function Welcome({ go }: { go: (s: string) => void }) {
 
 function General() {
   const [s, patch] = useSettings();
+  const [portable, setPortable] = useState(false);
+  const [portableWritable, setPortableWritable] = useState(true);
+  useEffect(() => {
+    void isPortableBuild().then(setPortable);
+    void invoke<boolean>("portable_writable").then(setPortableWritable).catch(() => {});
+  }, []);
   const [auto, setAuto] = useState<boolean | null>(null);
   const [autoErr, setAutoErr] = useState("");
   useEffect(() => {
@@ -245,6 +251,12 @@ function General() {
     <>
       <h1>General</h1>
       <p className="lead">Paranoia runs in the tray. Right-click the tray icon for Exit.</p>
+      {portable && !portableWritable && (
+        <p className="hint" role="alert" style={{ color: "var(--bad)" }}>This portable folder is read-only, so settings and clipboard history cannot be saved. Move Paranoia to a writable folder and restart it.</p>
+      )}
+      {/* Portable mode never writes the Windows Run registry, so the
+          startup toggle is not offered there. */}
+      {!portable && (<>
       <Opt title="Start with Windows" desc="Open Paranoia quietly when you sign in. On by default from the first install; turn it off here or in the tray and it stays off.">
         <Toggle
           on={auto ?? false}
@@ -268,6 +280,7 @@ function General() {
         />
       </Opt>
       {autoErr && <p className="hint" role="alert" style={{ color: "var(--bad)" }}>{autoErr}</p>}
+      </>)}
       <Opt title="Hide in full screen" desc="Hide the notch while a game, video or slideshow fills the screen.">
         <Toggle on={s.hideFullscreen} onChange={(v) => patch({ hideFullscreen: v })} />
       </Opt>
@@ -307,22 +320,30 @@ function General() {
           updPct === "installing" ? "Downloading update…" :
           typeof updPct === "number" ? `Downloading update… ${updPct}%` :
           updPct === "failed" ? "In-app update failed. Retry, or download it manually." :
-          upd?.state === "update" ? `Version ${upd.version} is available.` :
+          upd?.state === "update" ? portable ? `Version ${upd.version} is available. Portable build: download the new zip and replace this folder.` : `Version ${upd.version} is available.` :
           upd?.state === "current" ? "You are on the latest version." :
           upd?.state === "none" ? "No release published yet." :
           upd?.state === "error" ? "Could not check (offline?)." : "Manual check against GitHub Releases."
         }
       >
-        {upd && upd !== "checking" && upd.state === "update" && updPct === "failed" && (
+        {upd && upd !== "checking" && upd.state === "update" && updPct === "failed" && !portable && (
           <button className="btn" onClick={() => void invoke("open_url", { url: upd.url })}>Download</button>
         )}
-        {upd && upd !== "checking" && upd.state === "update" && (
+        {upd && upd !== "checking" && upd.state === "update" && portable && (
+          <button className="btn" onClick={() => void invoke("open_url", { url: RELEASES_URL })}>Download portable zip</button>
+        )}
+        {upd && upd !== "checking" && upd.state === "update" && !portable && (
           <button className="btn" onClick={() => void installUpd()} disabled={updPct === "installing" || typeof updPct === "number"}>{updPct === "failed" ? "Retry" : "Update now"}</button>
         )}
         <button className="btn" onClick={() => void checkUpd()} disabled={upd === "checking" || updPct === "installing" || typeof updPct === "number"}>Check for updates</button>
       </Opt>
       <Opt title="Developer mode" desc="Shows screenshot tools for Glass: Show in screenshots and Export screenshot PNG, including its hotkey and tray entry. Off, those stay hidden and disabled.">
-        <Toggle on={s.developerMode} onChange={(v) => patch(v ? { developerMode: true } : { developerMode: false, glassScreenshot: false })} />
+        <Toggle on={s.developerMode} onChange={(v) => {
+          patch(v ? { developerMode: true } : { developerMode: false, glassScreenshot: false });
+          // Register/unregister the export hotkey live; the explicit
+          // flag covers the kv write not having landed yet.
+          void invoke("set_shortcuts", { shortcuts: { ...SHORTCUT_DEFAULTS, ...s.shortcuts }, developerMode: v }).catch(() => {});
+        }} />
       </Opt>
       <h2>Overlays in the notch</h2>
       <Opt title="Volume"><Toggle on={s.overlays.volume} onChange={(v) => ov("volume", v)} /></Opt>
@@ -1503,7 +1524,7 @@ function Shortcuts() {
       // Register first, save only what Windows actually accepted: saving
       // first left a combo in settings that another app owns, so every
       // restart silently fell back to a different key.
-      void invoke<[string, string][]>("set_shortcuts", { shortcuts })
+      void invoke<[string, string][]>("set_shortcuts", { shortcuts, developerMode: s.developerMode })
         .then((active) => {
           const got = active.find(([a]) => a === action)?.[1] ?? "";
           if (norm(got) === norm(combo)) {
@@ -1511,7 +1532,7 @@ function Shortcuts() {
             refresh(active);
           } else {
             setDupMsg(`${combo} could not be registered (another app probably owns it), so nothing was saved. Pick a different combination.`);
-            void invoke<[string, string][]>("set_shortcuts", { shortcuts: prev }).then(refresh).catch(() => {});
+            void invoke<[string, string][]>("set_shortcuts", { shortcuts: prev, developerMode: s.developerMode }).then(refresh).catch(() => {});
           }
         })
         .catch(() => setDupMsg("Could not register that shortcut. Nothing was saved. Try a different combination."))
@@ -1529,14 +1550,16 @@ function Shortcuts() {
     setBusy(true);
     const prev = { ...SHORTCUT_DEFAULTS, ...s.shortcuts };
     const norm = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
-    void invoke<[string, string][]>("set_shortcuts", { shortcuts })
+    void invoke<[string, string][]>("set_shortcuts", { shortcuts, developerMode: s.developerMode })
       .then((active) => {
         // Verify every combo actually registered (reset included): a
         // fallback means another app owns one, so save nothing and roll back.
-        const ok = SHORTCUT_ACTIONS.every(([a]) => norm(active.find(([x]) => x === a)?.[1] ?? "") === norm(shortcuts[a] ?? ""));
+        // Export only registers in Developer mode; off, its empty
+        // active entry is expected, not a failed registration.
+        const ok = SHORTCUT_ACTIONS.every(([a]) => (a === "export" && !s.developerMode) || norm(active.find(([x]) => x === a)?.[1] ?? "") === norm(shortcuts[a] ?? ""));
         if (!ok) {
           setDupMsg("Some shortcuts could not be registered (another app probably owns one), so nothing was saved.");
-          return invoke<[string, string][]>("set_shortcuts", { shortcuts: prev }).then(refresh).catch(() => {});
+          return invoke<[string, string][]>("set_shortcuts", { shortcuts: prev, developerMode: s.developerMode }).then(refresh).catch(() => {});
         }
         patch({ shortcuts });
         refresh(active);
@@ -1562,7 +1585,7 @@ function Shortcuts() {
   ];
   const normCombo = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
   const moved = Object.keys(defaults).filter(
-    (a) => normCombo(keys[a] ?? "") !== normCombo(s.shortcuts[a] ?? defaults[a]),
+    (a) => (s.developerMode || a !== "export") && normCombo(keys[a] ?? "") !== normCombo(s.shortcuts[a] ?? defaults[a]),
   );
   return (
     <>
@@ -1626,6 +1649,8 @@ export function Settings() {
   const [query, setQuery] = useState("");
   const [laterVersion, setLaterVersion] = useKv<string>("updateLaterVersion", "");
   const [bannerState, setBannerState] = useState<string | null>(null);
+  const [portable, setPortable] = useState(false);
+  useEffect(() => { void isPortableBuild().then(setPortable); }, []);
   const showUpdateBanner = !!laterVersion && isNewer(laterVersion, CURRENT_VERSION);
   const bannerPresence = usePresence(showUpdateBanner ? laterVersion : null);
   useEvent<string>("settings-section", (x) => SECTIONS.some((s) => s.id === x) && setSec(x));
@@ -1684,6 +1709,10 @@ export function Settings() {
               className="update-banner-main"
               disabled={bannerState !== null && bannerState !== "failed"}
               onClick={() => {
+                if (portable) {
+                  void invoke("open_url", { url: RELEASES_URL }).catch(() => {});
+                  return;
+                }
                 setBannerState("Downloading…");
                 installUpdate((pct) => setBannerState(pct === null ? "Downloading…" : `Downloading ${pct}%`))
                   .catch(() => setBannerState("failed"));
@@ -1691,7 +1720,7 @@ export function Settings() {
             >
               <strong>A newer update available!</strong>
               <span>Version {bannerPresence.value}</span>
-              <span>{bannerState === "failed" ? "Update failed. Click to retry." : bannerState ?? "Click to install and restart."}</span>
+              <span>{portable ? "Download the portable zip and replace this folder." : bannerState === "failed" ? "Update failed. Click to retry." : bannerState ?? "Click to install and restart."}</span>
             </button>
             <button className="update-banner-x" aria-label="Dismiss update banner" title="Dismiss" onClick={() => setLaterVersion("")}>
               <Icon name="x" size={12} />

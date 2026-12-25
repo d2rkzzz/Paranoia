@@ -55,18 +55,24 @@ export async function checkForUpdate(): Promise<UpdateResult> {
   }
 }
 
+let portableCache: Promise<boolean> | null = null;
+/** Portable zip build? Cached: the answer cannot change while running.
+ *  Update surfaces check this first and offer the zip download instead
+ *  of an in-app install that can only fail. */
+export function isPortableBuild(): Promise<boolean> {
+  portableCache ??= import("@tauri-apps/api/core")
+    .then(({ invoke }) => invoke<boolean>("portable_mode"))
+    .catch(() => false);
+  return portableCache;
+}
+
 /** Download + install the pending update, then restart. Throws if the
  *  updater is not configured yet or no update is actually pending. */
 export async function installUpdate(onProgress: (pct: number | null) => void): Promise<void> {
   // Portable builds update by replacing the folder. Running the
   // installer from inside the zip would install a second copy.
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    if (await invoke<boolean>("portable_mode")) {
-      throw new Error("portable build: download the new zip and replace this folder");
-    }
-  } catch (e) {
-    if (String(e).includes("portable build")) throw e;
+  if (await isPortableBuild()) {
+    throw new Error("portable build: download the new zip and replace this folder");
   }
   const { check } = await import("@tauri-apps/plugin-updater");
   const update = await check();

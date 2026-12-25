@@ -72,6 +72,10 @@ fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
 /// links (secret URLs) are DPAPI-encrypted; memory keeps plaintext.
 fn for_disk(map: &Map<String, Value>) -> Map<String, Value> {
     let mut out = map.clone();
+    let parked: Vec<(&str, Option<String>)> = [("geminiKey", "__sealedGeminiKey"), ("icalUrls", "__sealedIcalUrls")]
+        .iter()
+        .map(|(field, key)| (*field, out.get(*key).and_then(|v| v.as_str()).map(str::to_string)))
+        .collect();
     if let Some(settings) = out.get_mut("settings").and_then(|v| v.as_object_mut()) {
         if let Some(key) = settings.get("geminiKey").and_then(|v| v.as_str()) {
             if !key.is_empty() && !key.starts_with("dpapi:v1:") {
@@ -81,31 +85,85 @@ fn for_disk(map: &Map<String, Value>) -> Map<String, Value> {
         }
         if let Some(urls) = settings.get("icalUrls") {
             if urls.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+                // Only replace the array with a sealed string. If DPAPI
+                // fails, protect() returns plaintext; storing that as a
+                // string would blank the links on next boot. The plain
+                // array is the legacy form and loads back fine.
                 let sealed = protect(&urls.to_string());
-                settings.insert("icalUrls".into(), Value::String(sealed));
+                if sealed.starts_with("dpapi:v1:") {
+                    settings.insert("icalUrls".into(), Value::String(sealed));
+                }
+            }
+        }
+        // Secrets sealed by another Windows user (portable folder moved
+        // PCs) cannot be unsealed here. from_disk parks the ciphertext
+        // under hidden keys; write it back untouched while the visible
+        // field stays blank, so a save never wipes it for good. Setting
+        // a new key/links in Settings replaces it (kv_set/kv_patch drop
+        // the parked copy then).
+        for (field, blob) in &parked {
+            let blank = match settings.get(*field) {
+                Some(Value::String(s)) => s.is_empty(),
+                Some(Value::Array(a)) => a.is_empty(),
+                _ => true,
+            };
+            if blank {
+                if let Some(blob) = blob {
+                    settings.insert(field.to_string(), Value::String(blob.clone()));
+                }
             }
         }
     }
+    // The parked copies live in memory only; on disk the ciphertext
+    // sits in its normal field (merged above) or nowhere.
+    out.remove("__sealedGeminiKey");
+    out.remove("__sealedIcalUrls");
     out
 }
 
 /// Inverse of for_disk, applied once at load. A value that cannot be
-/// unsealed (different Windows user, corrupt) is blanked rather than
-/// handed to the UI as ciphertext.
+/// unsealed (different Windows user, corrupt) is blanked in the UI but
+/// parked under a hidden key, so the next save writes the ciphertext
+/// back instead of wiping it. Moving the folder back to the original
+/// PC/user makes it readable again.
 fn from_disk(map: &mut Map<String, Value>) {
+    let mut park: Vec<(&str, String)> = Vec::new();
     if let Some(settings) = map.get_mut("settings").and_then(|v| v.as_object_mut()) {
         if let Some(key) = settings.get("geminiKey").and_then(|v| v.as_str()).map(str::to_string) {
             if key.starts_with("dpapi:v1:") {
-                settings.insert("geminiKey".into(), Value::String(unprotect(&key).unwrap_or_default()));
+                match unprotect(&key) {
+                    Some(plain) => {
+                        settings.insert("geminiKey".into(), Value::String(plain));
+                    }
+                    None => {
+                        park.push(("__sealedGeminiKey", key));
+                        settings.insert("geminiKey".into(), Value::String(String::new()));
+                    }
+                }
             }
         }
         if let Some(urls) = settings.get("icalUrls").and_then(|v| v.as_str()).map(str::to_string) {
+            // Sealed form, or a plaintext JSON array string left by a
+            // failed DPAPI protect on an older build: both load.
             let parsed = unprotect(&urls)
+                .or_else(|| (!urls.starts_with("dpapi:v1:")).then(|| urls.clone()))
                 .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                .filter(|v| v.is_array())
-                .unwrap_or_else(|| Value::Array(Vec::new()));
-            settings.insert("icalUrls".into(), parsed);
+                .filter(|v| v.is_array());
+            match parsed {
+                Some(v) => {
+                    settings.insert("icalUrls".into(), v);
+                }
+                None => {
+                    if urls.starts_with("dpapi:v1:") {
+                        park.push(("__sealedIcalUrls", urls));
+                    }
+                    settings.insert("icalUrls".into(), Value::Array(Vec::new()));
+                }
+            }
         }
+    }
+    for (key, blob) in park {
+        map.insert(key.into(), Value::String(blob));
     }
 }
 
@@ -259,7 +317,22 @@ fn emit_change(app: &AppHandle, key: &str, value: &Value, origin: Option<String>
 
 #[tauri::command]
 pub fn kv_get(window: WebviewWindow, kv: State<'_, Kv>, key: String) -> Value {
+    // Parked ciphertext is Rust-only; no window ever reads it.
+    if key.starts_with("__sealed") {
+        return Value::Null;
+    }
     redacted(&key, &kv.get(&key).unwrap_or(Value::Null), window.label())
+}
+
+/// A fresh key/links typed in Settings replaces any parked ciphertext
+/// from another Windows user; a blank field keeps it parked.
+fn drop_parked(map: &mut Map<String, Value>, settings: &Value) {
+    if settings.get("geminiKey").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false) {
+        map.remove("__sealedGeminiKey");
+    }
+    if settings.get("icalUrls").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false) {
+        map.remove("__sealedIcalUrls");
+    }
 }
 
 /// A window only ever holds a redacted copy of settings (see redacted()):
@@ -284,7 +357,7 @@ pub fn kv_set(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: Str
     if !matches!(window.label(), "notch" | "settings" | "ask") { return Err("not allowed".into()); }
     if key == "settings" && value.is_null() && window.label() != "settings" { return Err("not allowed".into()); }
     let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
-    if key == "settings" { preserve_redacted(window.label(), map.get(&key), &mut value); }
+    if key == "settings" { preserve_redacted(window.label(), map.get(&key), &mut value); drop_parked(&mut map, &value); }
     let prev = if value.is_null() {
         map.remove(&key)
     } else {
@@ -331,6 +404,7 @@ pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: S
         restore(&mut map, &key, prev);
         return Err(e);
     }
+    if key == "settings" { drop_parked(&mut map, &merged); }
     emit_change(&app, &key, &merged, origin);
     Ok(redacted(&key, &merged, window.label()))
 }

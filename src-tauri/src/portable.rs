@@ -51,9 +51,33 @@ pub fn apply<R: Runtime, M: Manager<R>>(
     }
 }
 
+/// Create the portable data folders and probe that they are writable.
+/// A read-only folder (Program Files, a locked USB stick) otherwise
+/// fails silently on every save. Returns false only in portable mode
+/// when the probe fails; installed builds always report true.
+pub fn ensure_writable(app: &AppHandle) -> bool {
+    if !is_portable() {
+        return true;
+    }
+    let data = data_dir(app);
+    let clip = data.join("clipboard");
+    if std::fs::create_dir_all(&clip).is_err() {
+        return false;
+    }
+    let probe = data.join(".write-probe");
+    let ok = std::fs::write(&probe, b"ok").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
 #[tauri::command]
 pub fn portable_mode() -> bool {
     is_portable()
+}
+
+#[tauri::command]
+pub fn portable_writable(app: AppHandle) -> bool {
+    ensure_writable(&app)
 }
 
 #[cfg(test)]

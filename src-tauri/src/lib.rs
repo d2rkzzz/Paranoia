@@ -378,7 +378,13 @@ fn parse_shortcut(s: &str) -> Option<(Shortcut, String)> {
 fn register_shortcuts(
     app: &AppHandle,
     requested: &std::collections::HashMap<String, String>,
+    developer: Option<bool>,
 ) -> Vec<(String, String)> {
+    // The export hotkey only exists in Developer mode; registering it
+    // while off hijacks Ctrl+Alt+P from other apps for a hidden tool.
+    // The override covers the Settings toggle, whose kv write may not
+    // have landed when it asks for re-registration.
+    let developer = developer.unwrap_or_else(|| export::developer_mode(app));
     let gs = app.global_shortcut();
 
     // Unregister whatever we registered before (tracked in ShortcutMap).
@@ -396,6 +402,10 @@ fn register_shortcuts(
     let mut active: Vec<(String, String)> = Vec::new();
     let mut new_map: Vec<(Shortcut, String)> = Vec::new();
     for (action, _default) in SHORTCUT_ACTIONS {
+        if action == "export" && !developer {
+            active.push((action.to_string(), String::new()));
+            continue;
+        }
         let mut choices: Vec<(Shortcut, String)> = Vec::new();
         if let Some(want) = requested.get(action) {
             match parse_shortcut(want) {
@@ -449,12 +459,13 @@ fn set_shortcuts(
     app: AppHandle,
     window: tauri::WebviewWindow,
     shortcuts: std::collections::HashMap<String, String>,
+    developer_mode: Option<bool>,
 ) -> Vec<(String, String)> {
     // Only Settings rebinds global shortcuts.
     if window.label() != "settings" {
         return Vec::new();
     }
-    register_shortcuts(&app, &shortcuts)
+    register_shortcuts(&app, &shortcuts, developer_mode)
 }
 
 fn key_for(app: &AppHandle, action: &str) -> Option<String> {
@@ -528,8 +539,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let minimize = CheckMenuItem::with_id(app, "minimize", "Minimize notch", true, minimized_on, None::<&str>)?;
     let hide = CheckMenuItem::with_id(app, "hide", "Hide notch", true, false, key_for(app, "hide").as_deref())?;
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
-    let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, auto_on, None::<&str>)?;
+    // Portable mode never touches the Run registry: the entry is
+    // shown disabled so the tray stays honest about why.
+    let portable = portable::is_portable();
+    let auto_on = !portable && app.autolaunch().is_enabled().unwrap_or(false);
+    let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", !portable, auto_on, None::<&str>)?;
     let about = MenuItem::with_id(app, "about", "About Paranoia", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
@@ -600,6 +614,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "settings" => sys::open_settings(app, None),
             "autostart" => {
+                if portable::is_portable() {
+                    return;
+                }
                 let al = app.autolaunch();
                 let on = al.is_enabled().unwrap_or(false);
                 let _ = if on { al.disable() } else { al.enable() };
@@ -676,6 +693,14 @@ pub fn run() {
         .setup(move |app| {
             crash::init(portable::data_dir(app.handle()));
             if portable::is_portable() {
+                // Create data/clipboard and probe writability before
+                // registering the asset scope: allow_directory on a
+                // folder that does not exist yet left first-run
+                // thumbnails broken, and a read-only portable folder
+                // must say so instead of failing every save quietly.
+                if !portable::ensure_writable(app.handle()) {
+                    crash::warn("Portable folder is read-only: settings and clipboard history cannot be saved. Move Paranoia to a writable folder.");
+                }
                 // Clipboard images live under the portable folder,
                 // outside the static $APPDATA asset scope.
                 let _ = app.asset_protocol_scope().allow_directory(
@@ -808,7 +833,7 @@ pub fn run() {
                     requested.insert(action.to_string(), combo);
                 }
             }
-            register_shortcuts(&handle, &requested);
+            register_shortcuts(&handle, &requested, None);
 
             // One-time defaults migration: turn these on once after update,
             // later user choices are never overridden.
@@ -824,7 +849,10 @@ pub fn run() {
                     settings.insert("idleRotation".into(), serde_json::Value::Object(idle));
                     kv.set_and_emit(&handle, "settings", serde_json::Value::Object(settings));
                     let saved = true;
-                    let auto = handle.autolaunch().is_enabled().unwrap_or(false) || handle.autolaunch().enable().is_ok();
+                    // Portable: never write the Run registry key.
+                    let auto = portable::is_portable()
+                        || handle.autolaunch().is_enabled().unwrap_or(false)
+                        || handle.autolaunch().enable().is_ok();
                     if saved && auto {
                         let _ = kv.set("defaultsV2", serde_json::Value::Bool(true));
                         let _ = kv.set("autostartInitialized", serde_json::Value::Bool(true));
@@ -858,7 +886,10 @@ pub fn run() {
                 if kv.get("autostartInitialized").is_none() {
                     let first_install = kv.get("onboarded").is_none();
                     let al = handle.autolaunch();
-                    let done = !first_install
+                    // Portable folder: no registry write, ever. The flag
+                    // still lands so this never retries.
+                    let done = portable::is_portable()
+                        || !first_install
                         || al.is_enabled().unwrap_or(false)
                         || al.enable().is_ok();
                     if done {
@@ -926,6 +957,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             portable::portable_mode,
+            portable::portable_writable,
             kv::kv_get,
             kv::kv_set,
             kv::kv_patch,

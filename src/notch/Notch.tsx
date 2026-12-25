@@ -13,7 +13,7 @@ import { Home } from "./Home";
 import { keyAction, type KeyTarget } from "../lib/keys";
 import { useLyrics } from "../lib/lyrics";
 import { Services, OV_EVENT, flash, snoozeTodo, type Ov } from "./Services";
-import { installUpdate } from "../lib/update";
+import { installUpdate, isPortableBuild, RELEASES_URL } from "../lib/update";
 import { useMotionOK, usePresence, springAt, springRetarget, type Spring } from "../lib/motion";
 import { useAwake } from "../lib/awake";
 import { pillDisplay, formatFocusRemaining, focusProgress, liveActivities } from "../lib/focus-pill";
@@ -73,6 +73,8 @@ function BtRing({ battery, name }: { battery: number; name: string }) {
 function OverlayView({ ov, onDismiss, onHold, closing }: { ov: Ov; onDismiss: () => void; onHold: () => void; closing?: boolean }) {
   const [upd, setUpd] = useState<string | null>(null);
   const [updFailed, setUpdFailed] = useState(false);
+  const [portable, setPortable] = useState(false);
+  useEffect(() => { void isPortableBuild().then(setPortable); }, []);
   const motionOK = useMotionOK();
   // Identity is what the HUD is, not its value: same-kind ticks keep the
   // layer mounted so the bar glides in place and the entrance never
@@ -185,6 +187,13 @@ function OverlayView({ ov, onDismiss, onHold, closing }: { ov: Ov; onDismiss: ()
             className="ov-update"
             disabled={upd !== null && !updFailed}
             onClick={() => {
+              // Portable zip: no in-app install, open the release page
+              // for the new zip instead of failing into Retry.
+              if (portable) {
+                void invoke("open_url", { url: RELEASES_URL }).catch(() => {});
+                onDismiss();
+                return;
+              }
               onHold(); // keep progress/failure on screen past the 30s auto-dismiss
               setUpdFailed(false);
               setUpd("Downloading…");
@@ -192,7 +201,7 @@ function OverlayView({ ov, onDismiss, onHold, closing }: { ov: Ov; onDismiss: ()
                 .catch(() => { setUpdFailed(true); setUpd("Retry"); });
             }}
           >
-            {upd ?? "Download & restart"}
+            {portable ? "Download portable zip" : upd ?? "Download & restart"}
           </button>
           <button className="ov-snooze" onClick={() => { void kvSet("updateLaterVersion", o.updateVersion); onDismiss(); }}>Later</button>
         </>
@@ -979,7 +988,7 @@ export function Notch() {
     pw = (s.use24h ? 54 : 86) + 78 + (splitMeeting ? 42 : 0);
     ph = 32;
   }
-  else if (showLyricPill) (pw = 470), (ph = 40);
+  else if (showLyricPill) (pw = 470 + (splitMeeting ? 42 : 0)), (ph = 40);
   else if (media.has) (pw = (s.coverStyle === "off" ? 136 : 172) + (splitMeeting ? 42 : 0)), (ph = 34);
   else if (rotating) (pw = 232 + (splitMeeting ? 42 : 0)), (ph = 34);
   else if (splitMeeting) (pw = 228), (ph = 34);
@@ -1057,7 +1066,7 @@ export function Notch() {
         className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${s.minimal && shownTab === "tools" ? "minimal-tools" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${s.notchStyle === "glass" && !glassOn ? "glass-fallback" : ""} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint, ...(s.albumPalette && media.has ? { "--track-accent": coverTint } : {}) } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
-        onMouseDown={(e) => { if (!open && e.button === 0 && !fileCardShowing && !(ov?.snoozeTodoId || ov?.updateVersion) && !(e.target as HTMLElement).closest("button")) { setOpen(true); void invoke("notch_expand").catch(() => {}); } }}
+        onMouseDown={(e) => { if (!open && e.button === 0 && !fileCardShowing && !(ov?.snoozeTodoId || ov?.updateVersion || ov?.meetingUrl) && !(e.target as HTMLElement).closest("button")) { setOpen(true); void invoke("notch_expand").catch(() => {}); } }}
       >
         {s.spotlight && s.motion === "fluid" && <span className="spot-wash" aria-hidden="true" />}
         {s.spotlight && s.motion === "fluid" && <span className="spot-ring" aria-hidden="true" />}

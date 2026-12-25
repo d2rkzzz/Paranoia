@@ -57,17 +57,16 @@ export function About() {
         <Row label={`What's new in ${CURRENT_VERSION}`} value="" badge="New" expanded={whatsNew} onClick={() => setWhatsNew((v) => !v)} />
         {whatsNew && (
           <div className="item about-news">
-            Num Lock and Scroll Lock overlays joined Caps Lock, and the
-            Settings toggle is now called Lock keys. In the open panel, 1
-            to 9 switch tabs and Space plays or pauses, while typing in a
-            field still works as normal. Fullscreen in the same window
-            hides and shows Paranoia right away. Paranoia now waits for
-            Windows events instead of checking 50 times a second. With
-            Energy Saver on, the display off, or the session locked,
-            animations pause and hover checks slow down. Media at 1.5x or
-            2x speed keeps the progress bar and lyrics in sync, a playing
-            app with no track title shows as Playing in that app, and
-            live streams lock the seek bar.
+            The collapsed pill can now hold two things at once: a Focus
+            timer or clock with a small bubble beside it for music or a
+            meeting that is about to start. Meeting Radar warns you
+            before a call and puts Join, Snooze and Dismiss in the pill.
+            Clipboard history cleans tracking links and turns JSON,
+            colours and timestamps into one-tap copies. The pill takes
+            its accent colour from the album cover. There is also a
+            portable zip: unzip it anywhere, run it, and everything
+            stays in that folder. Developer mode in Settings adds Glass
+            screenshot tools, including an export hotkey.
           </div>
         )}
         <Row label="Website" value="github.com/d2rkzzz/Paranoia" onClick={() => open("https://github.com/d2rkzzz/Paranoia")} />

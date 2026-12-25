@@ -34,6 +34,18 @@ const all = [
   ["packaging/chocolatey/paranoia.nuspec", matchVersion("packaging/chocolatey/paranoia.nuspec", /<version>([^<]+)<\/version>/)],
   ["bucket/paranoia.json", jsonVersion("bucket/paranoia.json")],
 ];
+// Full/tag mode also pins the public copy: README badge, What's new
+// heading and download filename, plus the Chocolatey install URL.
+// These lag on main between releases (released features only), so
+// --core skips them; a tag build fails until they catch up.
+if (!coreOnly) {
+  all.push(
+    ["README.md badge", matchVersion("README.md", /badge\/version-([0-9][^-]*)-/)],
+    ["README.md what's new", matchVersion("README.md", /## What's new in ([0-9][^\s]*)/)],
+    ["README.md download", matchVersion("README.md", /Paranoia_([0-9][^_]*)_x64-setup\.exe/)],
+    ["packaging/chocolatey/tools/chocolateyInstall.ps1", matchVersion("packaging/chocolatey/tools/chocolateyInstall.ps1", /releases\/download\/v([^/]+)\//)],
+  );
+}
 const checked = coreOnly ? all.slice(0, 3) : all;
 const expected = tag ? tag.replace(/^v/, "") : checked[0][1];
 

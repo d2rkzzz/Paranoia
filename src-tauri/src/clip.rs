@@ -125,6 +125,39 @@ fn remove_image(dir: &std::path::Path, image: &str) {
     }
 }
 
+/// Image paths are stored as bare filenames so a moved portable folder
+/// keeps its thumbnails. In memory (and for the UI) they are absolute:
+/// resolve a stored name, or a stale absolute path from before a move,
+/// against the current clipboard folder when that file is there.
+fn resolve_image(dir: &std::path::Path, image: &str) -> String {
+    if image.is_empty() {
+        return String::new();
+    }
+    let p = std::path::Path::new(image);
+    if p.is_absolute() && p.exists() {
+        return image.to_string();
+    }
+    if let Some(name) = p.file_name() {
+        let candidate = dir.join(name);
+        if candidate.exists() {
+            return candidate.to_string_lossy().into_owned();
+        }
+    }
+    image.to_string()
+}
+
+/// Disk form of an item: image as bare filename when it lives in the
+/// clipboard folder, so history.json carries no absolute paths.
+fn stored_image(dir: &std::path::Path, image: &str) -> String {
+    let p = std::path::Path::new(image);
+    if p.parent() == Some(dir) {
+        if let Some(name) = p.file_name() {
+            return name.to_string_lossy().into_owned();
+        }
+    }
+    image.to_string()
+}
+
 fn hash_bytes(b: &[u8]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     b.hash(&mut h);
@@ -140,8 +173,19 @@ impl ClipStore {
         let mut items: Vec<ClipItem> = match raw {
             Ok(s) => {
                 // History is DPAPI-sealed at rest; legacy plaintext
-                // JSON still loads and upgrades on the next save.
-                let plain = crate::kv::unprotect(s.trim()).unwrap_or(s);
+                // JSON still loads and upgrades on the next save. A
+                // sealed file from another Windows user (moved portable
+                // folder) cannot be read here: copy it aside untouched
+                // before any save, so the original history survives for
+                // the PC/user that sealed it instead of being wiped.
+                let plain = match crate::kv::unprotect(s.trim()) {
+                    Some(p) => p,
+                    None if s.trim_start().starts_with("dpapi:v1:") => {
+                        crate::kv::backup_corrupt(&path);
+                        "[]".to_string()
+                    }
+                    None => s,
+                };
                 match serde_json::from_str(&plain) {
                     Ok(v) => v,
                     Err(_) => {
@@ -157,6 +201,9 @@ impl ClipStore {
                 Vec::new()
             }
         };
+        for it in items.iter_mut().filter(|x| x.kind == "image") {
+            it.image = resolve_image(&dir, &it.image);
+        }
         // Clear after PC restart (default on): boot time from uptime.
         // Store last boot in clipboard dir; new boot + setting on clears
         // unpinned only, pinned stay.
@@ -190,7 +237,17 @@ impl ClipStore {
     }
 
     fn save(&self, items: &[ClipItem]) -> Result<(), String> {
-        let s = crate::kv::protect(&serde_json::to_string(items).map_err(|e| e.to_string())?);
+        let stored: Vec<ClipItem> = items
+            .iter()
+            .map(|it| {
+                let mut it = it.clone();
+                if it.kind == "image" {
+                    it.image = stored_image(&self.dir, &it.image);
+                }
+                it
+            })
+            .collect();
+        let s = crate::kv::protect(&serde_json::to_string(&stored).map_err(|e| e.to_string())?);
         let tmp = self.dir.join("history.json.tmp");
         fs::write(&tmp, s).map_err(|e| format!("could not save clipboard history: {e}"))?;
         fs::rename(tmp, self.dir.join("history.json"))

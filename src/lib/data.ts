@@ -92,7 +92,10 @@ export function useCalendar(urls: string[]) {
       setState({ events, errors, loading: false });
     };
     load(nonce > 0);
-    if (!panelOpen) return () => { alive = false; };
+    // Keep ticking with the panel closed: Meeting Radar reads these
+    // events in the background all day. load(false) returns early
+    // while the 15-minute cache is fresh, so the minute tick is just
+    // a cache check until a real refresh is due.
     const t = setInterval(() => load(false), 60_000);
     return () => {
       alive = false;

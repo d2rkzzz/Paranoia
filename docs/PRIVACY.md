@@ -7,7 +7,10 @@ network, based on the code in this repository.
 ## Stored locally
 
 Everything below stays on your PC, under
-`%APPDATA%\com.paranoia.desktop\`:
+`%APPDATA%\com.paranoia.desktop\`. The portable zip keeps the same
+data in a `data` folder beside `Paranoia.exe` instead, so the whole
+folder can be moved or deleted as one piece. Portable mode never
+writes the Windows startup registry key.
 
 | Data | Where |
 | --- | --- |
@@ -15,6 +18,22 @@ Everything below stays on your PC, under
 | Clipboard history (text, images, copied file lists; pinned items kept) | local store + clipboard image folder |
 | API keys you paste in Settings (e.g. Gemini) | local store, never logged |
 | Crash log (`crash.log`, rotating, 1 MB cap) | app-data folder; never contains clipboard text, keys, or note/task text |
+
+Secrets at rest (your Gemini key, calendar links, and the clipboard
+history file) are sealed with Windows DPAPI, tied to your Windows
+user account. Clipboard images themselves are plain PNG files in the
+clipboard folder. Because DPAPI is per-user, a portable folder moved
+to another PC or Windows user cannot unseal those secrets there:
+Paranoia keeps the sealed copies untouched (clipboard history is
+copied aside) instead of wiping them, and they read again back on the
+original account. Re-entering the key or links on the new PC replaces
+them.
+
+Developer mode (off by default, Settings > General) adds Glass
+screenshot tools: Show in screenshots, and Export screenshot PNG,
+which saves a composed picture of the pill or panel to
+Pictures/Screenshots when you press its hotkey, tray entry, or button.
+Nothing is captured or saved while Developer mode is off.
 
 The last Smart OCR result is not stored: Paranoia keeps it in memory only
 for the current session (so it stays visible in Tools until you clear it),
