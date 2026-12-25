@@ -3631,3 +3631,15 @@ html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { a
 .island.minimal .awake-ico { display: none; }
 .island.minimal .awake-text { flex: 1; min-width: 0; }
 .island.minimal .awake-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Minimalist Tools, second pass: 356 still clipped Keep awake on
+   Dark's screen, so Tools alone gets a taller panel (372) with real
+   margin under the strip. Other Minimalist tabs keep 356. Stack:
+   head 36 + body pad 16 + cards 190 + gaps 12 + radios 44 +
+   keep-awake 44 = 342, leaving 30px slack inside 372. */
+.island.minimal-tools .panel-inner { height: 372px; }
+.island.minimal .tools-wrap .tools-grid { flex: none; }
+.island.minimal .tool-water .drop-btn { min-width: 76px; }
+.island.minimal .tool-water .drop-btn .ellipsis {
+  overflow: visible; text-overflow: clip; flex: none;
+}
