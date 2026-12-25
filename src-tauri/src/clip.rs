@@ -792,7 +792,7 @@ fn copy_item(app: &AppHandle, dir: &std::path::Path, item: &ClipItem) -> Result<
         if item.kind == "files" {
             let files: Vec<String> = sanitize_files(item.files.clone())
                 .into_iter()
-                .filter(|f| !f.starts_with("\\\\") && !f.starts_with("//"))
+                .filter(|f| !crate::sys::is_unc(f))
                 .collect();
             if files.is_empty() {
                 return Err("no files in this entry".into());

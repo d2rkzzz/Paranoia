@@ -848,6 +848,17 @@ pub fn start(app: AppHandle) {
                 }
                 return;
             }
+            // Power-gated: no enumeration, no overlay/ring emits while
+            // locked/display-off/Energy Saver. Re-baseline on return so
+            // a device that connected while gated does not peek as fresh.
+            if crate::sysevents::power_gated() {
+                was_on = false;
+                if last_bt_state != Some(None) {
+                    last_bt_state = Some(None);
+                    let _ = bt_app.emit_to("notch", "bluetooth-state", Option::<BtState>::None);
+                }
+                continue;
+            }
             if !gate_on(&bt_app, GATE_BLUETOOTH) {
                 was_on = false;
                 if last_bt_state != Some(None) {

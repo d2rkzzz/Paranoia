@@ -143,9 +143,13 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
 
   // Prayer time: Windows toast + notch flash when a prayer arrives.
   const prayerAlerted = useRef(new Set<string>());
+  const checkingPrayer = useRef(false);
   useEffect(() => {
     let alive = true;
     const check = async () => {
+      if (checkingPrayer.current) return;
+      checkingPrayer.current = true;
+      try {
       const place = await resolvePlace(s.useMyLocation, s.place).catch(() => null);
       if (!place || !alive) return;
       const r = await prayerToday(place, s.prayerMethod, s.prayerSchool).catch(() => null);
@@ -158,6 +162,9 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
           prayerAlerted.current.add(key);
           void notify(`${t.name} prayer`, fmtTime(t.at, s.use24h), "prayer", "moon");
         }
+      }
+      } finally {
+        checkingPrayer.current = false;
       }
     };
     void check();
@@ -179,11 +186,14 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
   // Poll 15s while the panel is open, 60s hint otherwise. First read is
   // history (no flash); Paranoia's own toasts are skipped by AUMID.
   const seenWin = useRef<Set<number> | null>(null);
+  const checkingWin = useRef(false);
   const winStatus = useRef("");
   useEffect(() => {
     if (!s.winNotifications) { seenWin.current = null; return; }
     let alive = true;
     const check = async () => {
+      if (checkingWin.current) return; // no overlapping poll passes
+      checkingWin.current = true;
       try {
         const r = await invoke<{ status: string; items: { id: number; app: string; aumid: string; title: string; body: string; ts: number }[] }>(
           "win_notifications_recent",
@@ -208,6 +218,8 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
         }
       } catch {
         /* listener unavailable: stay quiet */
+      } finally {
+        checkingWin.current = false;
       }
     };
     void check();
@@ -227,7 +239,11 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
   useEffect(() => {
     if (!s.autoUpdateCheck) return;
     let alive = true;
+    let checking = false;
     const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
       const last = await kvGet<number>("lastUpdateCheck", 0);
       if (Date.now() - last < 24 * 3600_000) return;
       const r = await checkForUpdate();
@@ -240,6 +256,9 @@ export function Services({ panelOpen = false }: { panelOpen?: boolean }) {
       if (told === r.version) return;
       await kvSet("notifiedUpdateVersion", r.version);
       void notify("Paranoia update available", `Version ${r.version} is out.`, "update", "spark", r.version);
+      } finally {
+        checking = false;
+      }
     };
     const t = setTimeout(() => void check(), 30_000);
     const id = setInterval(() => void check(), 6 * 3600_000);

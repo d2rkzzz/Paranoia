@@ -303,10 +303,9 @@ pub fn collapse_and_restore(app: &AppHandle) {
 pub fn show_no_activate(win: &WebviewWindow) {
     let _ = win.show();
     // Fresh glass frame on return from hidden, instead of the stale one
-    // from before the hide (no-op when glass is off).
-    if let Some(h) = hwnd_of(win) {
-        rf_glass::shown(h.0 as isize);
-    }
+    // from before the hide. Routed through the glass owner thread (the
+    // only engine caller); no-op when glass is off.
+    request_glass_shown();
 }
 
 fn hide(win: &WebviewWindow) {
@@ -894,9 +893,10 @@ pub fn start_poller(app: AppHandle) {
             };
             sleep_ms = next_sleep;
             if pointer_entered && !crate::sysevents::power_gated() {
-                // Full-rate glass + thaw on hover, once per enter.
-                // Skipped while power-gated (Energy Saver/display/lock).
-                rf_glass::pointer_over(hwnd.0 as isize);
+                // Full-rate glass + thaw on hover, once per enter,
+                // routed through the glass owner thread. Skipped while
+                // power-gated (Energy Saver/display/lock).
+                request_glass_pointer();
             }
             if want_ignore != ignore_applied {
                 if let Some(win) = app.get_webview_window("notch") {
@@ -1186,6 +1186,11 @@ struct GlassCtl {
     opacity: f64,
     look_dirty: bool,
     instant: bool,
+    /// Pending shown/pointer_over thaws, consumed by the glass thread
+    /// so it stays the only engine caller (cursor poller and show path
+    /// used to call the engine directly, racing detach/attach).
+    pending_shown: bool,
+    pending_pointer: bool,
 }
 
 impl GlassCtl {
@@ -1225,6 +1230,7 @@ fn glass_opacity(peeking: bool, user: f64) -> f32 {
 static GLASS: Mutex<GlassCtl> = Mutex::new(GlassCtl {
     enabled: false, gen: 0, epoch: 0, radius: 20.0, running: false,
     frost: 10.0, tint: 50.0, opacity: 100.0, look_dirty: false, instant: false,
+    pending_shown: false, pending_pointer: false,
 });
 static GLASS_WAKE: Condvar = Condvar::new();
 
@@ -1236,6 +1242,24 @@ fn notify_glass() {
         g.gen = g.gen.wrapping_add(1);
     }
     GLASS_WAKE.notify_all();
+}
+
+/// Queue a fresh-frame thaw for the glass thread (show path).
+fn request_glass_shown() {
+    if let Ok(mut g) = GLASS.lock() {
+        if !g.enabled { return; }
+        g.pending_shown = true;
+    }
+    notify_glass();
+}
+
+/// Queue a hover thaw for the glass thread (cursor poller enter edge).
+fn request_glass_pointer() {
+    if let Ok(mut g) = GLASS.lock() {
+        if !g.enabled { return; }
+        g.pending_pointer = true;
+    }
+    notify_glass();
 }
 
 /// What the glass thread does next, from the control state alone. The
@@ -1475,6 +1499,14 @@ fn glass_thread(app: AppHandle) {
             failed_epoch = Some(epoch);
             continue;
         }
+        // Pending thaws land here, on the owner thread, only while
+        // attached. Pointer thaw never forces work while power-gated.
+        let (shown, pointer) = match GLASS.lock() {
+            Ok(mut g) => (std::mem::take(&mut g.pending_shown), std::mem::take(&mut g.pending_pointer)),
+            Err(_) => (false, false),
+        };
+        if shown { rf_glass::shown(hwnd); }
+        if pointer && !crate::sysevents::power_gated() { rf_glass::pointer_over(hwnd); }
         if want != target || (want_r - target_r).abs() > 0.5 {
             from = cur;
             from_r = cur_r;
@@ -1596,6 +1628,7 @@ mod tests {
         let mut g = GlassCtl {
             enabled: true, gen: 0, epoch: 0, radius: 20.0, running: true,
             frost: 10.0, tint: 50.0, opacity: 100.0, look_dirty: false, instant: false,
+            pending_shown: false, pending_pointer: false,
         };
         assert!(!g.stash_look(10.0, 50.0, 100.0));
         assert!(!g.look_dirty);

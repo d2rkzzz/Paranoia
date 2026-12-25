@@ -624,9 +624,23 @@ export function Notch() {
   const showOv = (o: Omit<Ov, "at">, ms = 1700) => {
     const cur = ovRef.current;
     if (cur && actionable(cur)) {
-      if (!actionable(o)) return; // suppress flashes over an actionable pill
+      // Volume/caps flashes stay suppressed over an actionable pill,
+      // but note flashes (calendar, prayer, reminders) queue behind it
+      // instead of being lost. Duplicates collapse; queue is capped.
+      if (!actionable(o) && o.kind !== "note") return;
       if (o.updateVersion && cur.updateVersion === o.updateVersion) return; // duplicate
+      if (ovQueue.current.some((q) => q.o.kind === o.kind && q.o.label === o.label && q.o.snoozeTodoId === o.snoozeTodoId)) return;
       ovQueue.current.push({ o, ms });
+      if (ovQueue.current.length > 5) ovQueue.current.splice(0, ovQueue.current.length - 5);
+      return;
+    }
+    // A note already on screen keeps its full time; the next note
+    // queues behind it instead of replacing it mid-read.
+    if (cur && cur.kind === "note" && o.kind === "note" && cur.label !== o.label) {
+      if (!ovQueue.current.some((q) => q.o.kind === o.kind && q.o.label === o.label)) {
+        ovQueue.current.push({ o, ms });
+        if (ovQueue.current.length > 5) ovQueue.current.splice(0, ovQueue.current.length - 5);
+      }
       return;
     }
     showOvNow(o, ms);
