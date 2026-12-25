@@ -3593,3 +3593,39 @@ html[data-reduce-gpu="1"] .radio-tile, html[data-reduce-gpu="1"] .tool-awake { a
 .tool-awake > .btn { height: 28px; }
 .awake-status { overflow: visible; text-overflow: clip; font-size: 11px; }
 .tools-wrap { box-sizing: border-box; padding-block: 5px; }
+
+/* Minimalist Tools budget: panel-inner is 600x356, head 36 + body
+   padding 16 leaves 304. The normal 342px Tools stack clipped Keep
+   awake under the panel edge, and the 180px glasses row overflowed
+   the 167px minimal card interior. Compact rows only here:
+   cards 190 + gap 6 + radios 44 + gap 6 + keep-awake 44 = 290. */
+.island.minimal .tools-wrap { gap: 6px; padding-block: 0; }
+.island.minimal .tools-wrap .tools-grid { height: 190px; gap: 8px !important; }
+.island.minimal .tools-grid .tool-card { height: 190px; padding: 10px; gap: 4px; }
+.island.minimal .tool-focus .focus-ring,
+.island.minimal .tool-focus .focus-ring svg { width: 96px; height: 96px; }
+.island.minimal .tool-focus .focus-time { font-size: 19px; }
+.island.minimal .focus-footer .btn,
+.island.minimal .tool-water .row:last-child .btn,
+.island.minimal .tool-ocr .tool-secondary,
+.island.minimal .tool-ocr .ocr-actions .btn { height: 26px; padding: 0 8px; }
+.island.minimal .tool-water .tnum { font-size: 22px !important; line-height: 24px; }
+.island.minimal .tool-water .glasses {
+  grid-template-columns: repeat(8, 17px); gap: 3px;
+  width: 157px; min-height: 20px;
+}
+.island.minimal .tool-water .glass { width: 17px; height: 20px; }
+.island.minimal .tool-water .water-remind-row { gap: 6px; }
+.island.minimal .tool-water .water-remind-row .btn { height: 26px; padding: 0 8px; white-space: nowrap; }
+.island.minimal .tool-water .drop-btn {
+  min-width: 58px; height: 26px; padding: 0 8px; gap: 4px; white-space: nowrap;
+}
+.island.minimal .tool-water .drop-btn .ellipsis { white-space: nowrap; }
+.island.minimal .tool-ocr .ocr-result { max-height: 34px; }
+.island.minimal .radio-strip { height: 44px; gap: 8px; }
+.island.minimal .radio-tile { height: 44px; padding: 6px 12px; }
+.island.minimal .radio-ico { width: 28px; height: 28px; }
+.island.minimal .tool-awake { height: 44px; padding: 6px 12px; }
+.island.minimal .awake-ico { display: none; }
+.island.minimal .awake-text { flex: 1; min-width: 0; }
+.island.minimal .awake-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
