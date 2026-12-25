@@ -1043,7 +1043,7 @@ pub fn set_dragging(app: &AppHandle, dragging: bool) {
         });
     } else {
         let state = app.state::<NotchState>();
-        if let Ok(mut st) = state.0.lock() { st.dragging = false; st.forced = false; st.pinned = false; }
+        if let Ok(mut st) = state.0.lock() { st.dragging = false; st.forced = false; st.pinned = false; };
     }
 }
 

@@ -17,7 +17,7 @@ import { radioCanToggle, radioStatusText, useRadios, type RadioKind, type RadioT
 // preloaded shortly after the notch mounts, so the purge runs every session
 // until no stored copy remains.
 let lastOcr = "";
-try { lastOcr = ""; } catch { /* ignore */ }
+try { localStorage.removeItem("last-ocr"); } catch { /* ignore */ }
 
 /** One radio tile: whole tile is the switch. Busy shows a spinner in
  *  the switch slot (no layout shift) and the tile stays on the last
