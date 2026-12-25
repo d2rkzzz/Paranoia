@@ -869,7 +869,7 @@ function Appearance() {
         <Opt title="Show in screenshots" desc="Pauses the live glass backdrop and uses the frosted look, so Paranoia appears in screenshots, recordings and screen sharing. Turn it off to bring live glass back.">
           <Toggle on={s.glassScreenshot} onChange={(v) => patch({ glassScreenshot: v })} />
         </Opt>
-        <Opt title="Export screenshot PNG" desc="Saves the current pill or panel, live Glass look included, as a PNG in Pictures / Screenshots. Paranoia composes the image itself, so capture hiding does not apply. Open the panel first to export it open.">
+        <Opt title="Export screenshot PNG" desc="Saves the current pill or panel, live Glass look included, as a PNG in Pictures / Screenshots. Default hotkey Ctrl+Alt+P, rebind it in Shortcuts. Paranoia composes the image itself, so capture hiding does not apply. Open the panel first to export it open.">
           <button className="btn" onClick={() => { setShotState("Saving..."); void invoke<string>("notch_export_png").then((p) => setShotState(`Saved: ${p}`)).catch(() => setShotState("Export failed. Try again with the pill visible.")); }}>Export PNG</button>
         </Opt>
         {shotState && <p className="faint" style={{ fontSize: 12, lineHeight: 1.5, margin: "8px 2px" }}>{shotState}</p>}
@@ -1412,6 +1412,7 @@ const SHORTCUT_DEFAULTS: Record<string, string> = {
   shelf: "Ctrl+Alt+S",
   calendar: "Ctrl+Alt+C",
   tasks: "Ctrl+Alt+T",
+  export: "Ctrl+Alt+P",
 };
 
 const SHORTCUT_GROUPS: [string, [string, string][]][] = [
@@ -1420,6 +1421,7 @@ const SHORTCUT_GROUPS: [string, [string, string][]][] = [
     ["ocr", "Smart OCR"],
     ["panel", "Open the notch panel"],
     ["hide", "Hide or show the notch"],
+    ["export", "Export screenshot PNG"],
   ]],
   ["Sections", [
     ["clipboard", "Clipboard history"],

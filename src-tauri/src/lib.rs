@@ -140,7 +140,7 @@ pub struct ShortcutMap(pub std::sync::Mutex<Vec<(Shortcut, String)>>);
 /// shipped with; a custom combo from settings replaces the default for that
 /// action, with the default (and its old fallbacks) as backup if the custom
 /// combo is invalid or already taken by another app.
-const SHORTCUT_ACTIONS: [(&str, &str); 10] = [
+const SHORTCUT_ACTIONS: [(&str, &str); 11] = [
     ("ask", "Ctrl+Alt+Space"),
     ("ocr", "Ctrl+Alt+O"),
     ("clipboard", "Ctrl+Alt+V"),
@@ -151,6 +151,7 @@ const SHORTCUT_ACTIONS: [(&str, &str); 10] = [
     ("shelf", "Ctrl+Alt+S"),
     ("calendar", "Ctrl+Alt+C"),
     ("tasks", "Ctrl+Alt+T"),
+    ("export", "Ctrl+Alt+P"),
 ];
 
 /// Default combo plus the pre-existing fallbacks for an action, in order.
@@ -191,6 +192,13 @@ fn fallback_choices(action: &str) -> Vec<(Shortcut, String)> {
         "shelf" => vec![(Shortcut::new(ca, Code::KeyS), "Ctrl+Alt+S".to_string())],
         "calendar" => vec![(Shortcut::new(ca, Code::KeyC), "Ctrl+Alt+C".to_string())],
         "tasks" => vec![(Shortcut::new(ca, Code::KeyT), "Ctrl+Alt+T".to_string())],
+        "export" => vec![
+            (Shortcut::new(ca, Code::KeyP), "Ctrl+Alt+P".to_string()),
+            (
+                Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::KeyP),
+                "Ctrl+Alt+Shift+P".to_string(),
+            ),
+        ],
         _ => Vec::new(),
     }
 }
@@ -511,7 +519,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let ask = MenuItem::with_id(app, "ask", "Ask Paranoia", true, key_for(app, "ask").as_deref())?;
     let translate = MenuItem::with_id(app, "translate", "Translate", true, None::<&str>)?;
     let ocr = MenuItem::with_id(app, "ocr", "Smart OCR", true, key_for(app, "ocr").as_deref())?;
-    let shot = MenuItem::with_id(app, "shot", "Export screenshot PNG", true, None::<&str>)?;
+    let shot = MenuItem::with_id(app, "shot", "Export screenshot PNG", true, key_for(app, "export").as_deref())?;
     let minimized_on = app
         .try_state::<kv::Kv>()
         .and_then(|kv| kv.get("settings"))
@@ -619,6 +627,7 @@ pub fn run() {
                         Some("shelf") => notch::open_panel(app, "shelf"),
                         Some("calendar") => notch::open_panel(app, "calendar"),
                         Some("tasks") => notch::open_panel(app, "tasks"),
+                        Some("export") => export::export_peek(app),
                         _ => {}
                     }
                 })
