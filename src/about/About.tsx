@@ -24,30 +24,28 @@ function Row({ label, value, onClick, badge, expanded }: { label: string; value:
   );
 }
 
-/** Year badge medallion: the two eyes in a gold ring, year stamped under. */
+/** Year badge card: collectible tile left, title + description, year pill right. */
 function YearBadgeRow({ label }: { label: string }) {
   const year = label.match(/\d{4}/)?.[0] ?? "";
   return (
-    <div className="item about-row about-year-row">
-      <span className="about-year-medal" aria-hidden>
+    <div className="item about-row about-year-row" title={label}>
+      <span className="about-year-tile" aria-hidden>
         <svg viewBox="0 0 256 256" focusable="false">
-          <circle cx="128" cy="128" r="112" fill="#1e1e28" />
-          <circle cx="128" cy="128" r="112" fill="none" stroke="#e8b45a" strokeWidth="10" />
-          <circle cx="128" cy="128" r="94" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="3" />
-          <circle cx="96" cy="104" r="27" fill="#9b8cff" />
-          <circle cx="160" cy="104" r="27" fill="#ffb06b" />
-          <circle cx="96" cy="104" r="11" fill="#17171f" />
-          <circle cx="160" cy="104" r="11" fill="#17171f" />
-          <circle cx="88" cy="96" r="5" fill="#ffffff" opacity="0.85" />
-          <circle cx="152" cy="96" r="5" fill="#ffffff" opacity="0.85" />
-          <line x1="84" y1="152" x2="172" y2="152" stroke="rgba(255,255,255,0.18)" strokeWidth="3" strokeLinecap="round" />
-          <text x="128" y="196" textAnchor="middle" fontSize="42" fontWeight="600" letterSpacing="3" fill="#f1f0f5">{year}</text>
+          <rect x="10" y="10" width="236" height="236" rx="64" fill="#1a1822" stroke="#e8b45a" strokeWidth="10" />
+          <circle cx="88" cy="102" r="34" fill="#9b8cff" />
+          <circle cx="168" cy="102" r="34" fill="#ffb06b" />
+          <circle cx="88" cy="102" r="14" fill="#17171f" />
+          <circle cx="168" cy="102" r="14" fill="#17171f" />
+          <circle cx="78" cy="92" r="6" fill="#ffffff" opacity="0.85" />
+          <circle cx="158" cy="92" r="6" fill="#ffffff" opacity="0.85" />
+          <text x="128" y="202" textAnchor="middle" fontSize="52" fontWeight="600" letterSpacing="3" fill="#f1f0f5">{year}</text>
         </svg>
       </span>
       <span className="grow about-year-text">
-        <span>{label}</span>
-        <span className="faint">Year badge</span>
+        <span className="about-year-title">Year Badge</span>
+        <span className="faint">{label}</span>
       </span>
+      <span className="about-year-pill">{year}</span>
     </div>
   );
 }

@@ -3767,33 +3767,39 @@ html[data-reduce-gpu="1"] .island[data-palette="1"]:not(.open) { box-shadow: non
 .about-badge-claim { display: flex; align-items: center; gap: 8px; }
 .about-badge-claim .field { flex: 1; min-width: 0; }
 
-/* Year badge medallion in About: eyes in a gold ring, year stamped under.
-   One settle-in, one hover glint; no loop. */
+/* Year badge card in About: collectible tile, title + description, pill.
+   One settle-in, one hover shine; no loop. */
 .about-year-row { gap: 12px; padding-top: 8px; padding-bottom: 8px; }
-.about-year-medal {
-  position: relative; flex: none; width: 48px; height: 48px;
-  border-radius: 50%; overflow: hidden; display: block;
+.about-year-tile {
+  position: relative; flex: none; width: 44px; height: 44px;
+  border-radius: 12px; overflow: hidden; display: block;
   transition: transform var(--dur-fast) var(--ease-pop), opacity var(--dur-fast) var(--ease);
 }
-.about-year-medal svg { width: 100%; height: 100%; display: block; }
-.about-year-medal::after {
-  content: ""; position: absolute; inset: 0; border-radius: 50%;
+.about-year-tile svg { width: 100%; height: 100%; display: block; }
+.about-year-tile::after {
+  content: ""; position: absolute; inset: 0; border-radius: 12px;
   background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.22) 50%, transparent 65%);
   transform: translateX(-120%);
   transition: transform 450ms var(--ease);
   pointer-events: none;
 }
-.about-year-row:hover .about-year-medal { transform: translateY(-1px) rotate(-3deg); }
-.about-year-row:hover .about-year-medal::after { transform: translateX(120%); }
+.about-year-row:hover .about-year-tile { transform: translateY(-1px); }
+.about-year-row:hover .about-year-tile::after { transform: translateX(120%); }
 .about-year-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.about-year-title { font-weight: 600; }
 .about-year-text .faint { font-size: 11px; }
+.about-year-pill {
+  flex: none; padding: 3px 10px; border-radius: 999px;
+  background: rgba(232,180,90,0.14); border: 1px solid rgba(232,180,90,0.55);
+  color: #ffc46e; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
 @starting-style {
-  .about-year-medal { opacity: 0; transform: scale(0.85); }
+  .about-year-tile { opacity: 0; transform: scale(0.85); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .about-year-medal, .about-year-medal::after { transition: none; }
-  .about-year-row:hover .about-year-medal { transform: none; }
+  .about-year-tile, .about-year-tile::after { transition: none; }
+  .about-year-row:hover .about-year-tile { transform: none; }
 }
-html[data-reduce-gpu="1"] .about-year-medal,
-html[data-reduce-gpu="1"] .about-year-medal::after { transition: none; }
-html[data-reduce-gpu="1"] .about-year-row:hover .about-year-medal { transform: none; }
+html[data-reduce-gpu="1"] .about-year-tile,
+html[data-reduce-gpu="1"] .about-year-tile::after { transition: none; }
+html[data-reduce-gpu="1"] .about-year-row:hover .about-year-tile { transform: none; }
