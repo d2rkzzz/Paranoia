@@ -1031,6 +1031,10 @@ html[data-reduce-gpu="1"] .island.s-glass::after { display: none; }
    mic/output mute toggles. Quiet chrome, one accent (the check), menu
    reuses the drop-menu morph (transform/opacity, close faster). */
 .music-top-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; align-self: flex-start; flex: none; }
+/* Toggles keep their original top-right spot: .audio-toggles carries
+   align-self:flex-start from its old row, which left-aligned it inside
+   this column and made the buttons look moved. */
+.music-top-actions .audio-toggles { align-self: flex-end; }
 .output-switch { position: relative; display: inline-flex; }
 .output-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 9px;
@@ -1044,8 +1048,11 @@ html[data-reduce-gpu="1"] .island.s-glass::after { display: none; }
 .output-chip.open .drop-chev { transform: rotate(-90deg); }
 .output-name { max-width: 92px; min-width: 0; }
 .home.minimal .output-name { display: none; }
-.output-menu {
-  left: auto; right: 0; width: 272px; max-width: calc(100vw - 28px);
+/* Two classes on purpose: the base .drop-menu rule sits later in this
+   file and its left:0/right:0 beat a plain .output-menu, so the menu
+   grew right past the panel edge instead of left from the chip. */
+.drop-menu.output-menu {
+  left: auto; right: 0; width: 260px; max-width: calc(100vw - 28px);
   max-height: 188px; transform-origin: top right;
 }
 /* Device names wrap instead of clipping: the ellipsis span is a flex item,
@@ -1057,7 +1064,7 @@ html[data-reduce-gpu="1"] .island.s-glass::after { display: none; }
   overflow-wrap: break-word; line-height: 1.35; text-align: left;
 }
 .output-menu .drop-item svg { flex: none; }
-.home.minimal .output-menu { max-height: 150px; }
+.home.minimal .drop-menu.output-menu { max-height: 150px; }
 .output-head { padding: 5px 8px 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
 .output-note { padding: 5px 8px 6px; font-size: 11px; color: var(--dim); line-height: 1.45; }
 .output-note.error { color: var(--bad); animation: err-shake 0.28s linear; }
