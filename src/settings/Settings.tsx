@@ -31,7 +31,7 @@ const SECTIONS = [
   { id: "calendar", name: "Calendar", icon: "today", kw: "google ical icloud iphone calendar link connect" },
   { id: "prayer", name: "Location & prayer", icon: "location", kw: "location city my location calculation method asr prayer times" },
   { id: "tools", name: "Clipboard & OCR", icon: "clip", kw: "clipboard history keep clear ocr language smart ocr snippets quick paste token" },
-  { id: "shortcuts", name: "Shortcuts", icon: "key", kw: "hotkeys keys rebind ask ocr clipboard panel hide mic mute shelf calendar to-do" },
+  { id: "shortcuts", name: "Shortcuts", icon: "key", kw: "hotkeys keys rebind ask command bar ocr clipboard panel hide mic mute shelf calendar to-do" },
   { id: "about", name: "About", icon: "info", kw: "version coffee exit quit" },
 ];
 
@@ -1457,11 +1457,13 @@ const SHORTCUT_DEFAULTS: Record<string, string> = {
   calendar: "Ctrl+Alt+C",
   tasks: "Ctrl+Alt+T",
   export: "Ctrl+Alt+P",
+  command: "Ctrl+Alt+K",
 };
 
 const SHORTCUT_GROUPS: [string, [string, string][]][] = [
   ["General", [
     ["ask", "Ask Paranoia (open / close)"],
+    ["command", "Command Bar"],
     ["ocr", "Smart OCR"],
     ["panel", "Open the notch panel"],
     ["hide", "Hide or show the notch"],

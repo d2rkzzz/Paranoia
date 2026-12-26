@@ -237,7 +237,7 @@ fn send(awake: &Awake, cmd: Cmd) {
 }
 
 fn allowed(window: &WebviewWindow) -> bool {
-    window.label() == "notch"
+    matches!(window.label(), "notch" | "ask")
 }
 
 #[tauri::command]

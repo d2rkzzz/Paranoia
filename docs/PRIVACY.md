@@ -19,11 +19,11 @@ writes the Windows startup registry key.
 | API keys you paste in Settings (e.g. Gemini) | local store, never logged |
 | Crash log (`crash.log`, rotating, 1 MB cap) | app-data folder; never contains clipboard text, keys, or note/task text |
 
-Secrets at rest (your Gemini key, calendar links, and the clipboard
-history file) are sealed with Windows DPAPI, tied to your Windows
-user account. Clipboard images themselves are plain PNG files in the
-clipboard folder (not encrypted yet; anyone with access to your
-Windows account files can open them). Because DPAPI is per-user, a portable folder moved
+Secrets at rest (your Gemini key, calendar links, the clipboard
+history file, and clipboard images) are sealed with Windows DPAPI,
+tied to your Windows user account. New clipboard images are stored
+as sealed files, never plain PNGs, and older plain PNGs are sealed
+on first load. Because DPAPI is per-user, a portable folder moved
 to another PC or Windows user cannot unseal those secrets there:
 Paranoia keeps the sealed copies untouched (clipboard history is
 copied aside) instead of wiping them, and they read again back on the

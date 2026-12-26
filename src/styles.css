@@ -3871,3 +3871,12 @@ html[data-reduce-gpu="1"] .todo-filter button:active { transform: none; }
   .awake-dur-ind { transition: none; }
 }
 html[data-reduce-gpu="1"] .awake-dur-ind { transition: none; }
+
+/* Command Bar 1A: quiet list, transform/opacity only, 180ms. */
+.cmd-input { height: 24px; }
+.cmd-list { border-top: 1px solid var(--line); max-height: 340px; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.cmd-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 10px; text-align: left; color: var(--dim); transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.18s var(--ease); }
+.cmd-row.on { background: var(--card2); color: var(--text); }
+.cmd-row:active { transform: scale(0.99); }
+.cmd-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-reduce-gpu="1"] .cmd-row { transition: none; }

@@ -60,7 +60,7 @@ fn toggle_ask_prefill(app: &AppHandle, mode: &str, prefill: Option<String>) {
     // the first paint is already Ask/Translate; later opens use ask-open.
     if app.get_webview_window("ask").is_none() {
         let app2 = app.clone();
-        let mode2 = if mode == "toggle" { "ask".to_string() } else { mode.to_string() };
+        let mode2 = if mode == "toggle" { "ask".to_string() } else if mode == "command-toggle" { "command".to_string() } else { mode.to_string() };
         // Prefill rides in the hash too, or the first (lazy) open drops it.
         let hash = match &prefill {
             Some(p) => format!("{mode2}?p={}", p.bytes().map(|b| match b {
@@ -113,6 +113,44 @@ fn ask_open(app: AppHandle, window: tauri::WebviewWindow, mode: String, prefill:
     toggle_ask_prefill(&app, &mode, prefill);
 }
 
+/// Command Bar 1A runner: closed allowlist, Ask window only. No
+/// shell, no app launching, no arbitrary ids from the frontend.
+#[tauri::command]
+fn command_run(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    if window.label() != "ask" { return Err("not allowed".into()); }
+    match id.as_str() {
+        "panel:home" => notch::open_panel(&app, "home"),
+        "panel:calendar" => notch::open_panel(&app, "calendar"),
+        "panel:tasks" => notch::open_panel(&app, "tasks"),
+        "panel:tools" => notch::open_panel(&app, "tools"),
+        "panel:shelf" => notch::open_panel(&app, "shelf"),
+        "panel:clipboard" => notch::open_panel(&app, "clipboard"),
+        "ocr" => ocr::begin(&app),
+        "media:toggle" | "media:next" | "media:prev" => {
+            media::media_control(window.clone(), app.state::<media::MediaCtl>(), id[6..].to_string(), None);
+        }
+        "mic" => sysmon::mic_toggle(&app),
+        "mute" => sysmon::output_toggle(&app),
+        "awake:on" => {
+            let mins = awake::preferred_minutes(&app.state::<kv::Kv>());
+            awake::keep_awake_on(window.clone(), app.state::<awake::Awake>(), app.state::<kv::Kv>(), mins);
+        }
+        "awake:off" => awake::keep_awake_off(window.clone(), app.state::<awake::Awake>()),
+        "hide" => { notch::toggle_hidden(&app); }
+        _ => {
+            if let Some(sec) = id.strip_prefix("settings:") {
+                const SECTIONS: [&str; 12] = ["welcome", "general", "widgets", "media", "appearance", "sections", "ask", "calendar", "prayer", "tools", "shortcuts", "about"];
+                if SECTIONS.contains(&sec) {
+                    sys::open_settings(&app, Some(sec));
+                    return Ok(());
+                }
+            }
+            return Err("unknown command".into());
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn ask_hide(app: AppHandle, window: tauri::WebviewWindow) {
     if window.label() != "ask" { return; }
@@ -140,7 +178,7 @@ pub struct ShortcutMap(pub std::sync::Mutex<Vec<(Shortcut, String)>>);
 /// shipped with; a custom combo from settings replaces the default for that
 /// action, with the default (and its old fallbacks) as backup if the custom
 /// combo is invalid or already taken by another app.
-const SHORTCUT_ACTIONS: [(&str, &str); 11] = [
+const SHORTCUT_ACTIONS: [(&str, &str); 12] = [
     ("ask", "Ctrl+Alt+Space"),
     ("ocr", "Ctrl+Alt+O"),
     ("clipboard", "Ctrl+Alt+V"),
@@ -152,6 +190,7 @@ const SHORTCUT_ACTIONS: [(&str, &str); 11] = [
     ("calendar", "Ctrl+Alt+C"),
     ("tasks", "Ctrl+Alt+T"),
     ("export", "Ctrl+Alt+P"),
+    ("command", "Ctrl+Alt+K"),
 ];
 
 /// Default combo plus the pre-existing fallbacks for an action, in order.
@@ -198,6 +237,10 @@ fn fallback_choices(action: &str) -> Vec<(Shortcut, String)> {
                 Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::KeyP),
                 "Ctrl+Alt+Shift+P".to_string(),
             ),
+        ],
+        "command" => vec![
+            (Shortcut::new(ca, Code::KeyK), "Ctrl+Alt+K".to_string()),
+            (Shortcut::new(cs, Code::KeyK), "Ctrl+Shift+K".to_string()),
         ],
         _ => Vec::new(),
     }
@@ -670,6 +713,7 @@ pub fn run() {
                         Some("calendar") => notch::open_panel(app, "calendar"),
                         Some("tasks") => notch::open_panel(app, "tasks"),
                         Some("export") => export::export_peek(app),
+                        Some("command") => { notch::record_paste_target(app); toggle_ask(app, "command-toggle"); }
                         _ => {}
                     }
                 })
@@ -996,6 +1040,8 @@ pub fn run() {
             sysmon::audio_outputs,
             sysmon::audio_output_set,
             clip::clip_list,
+            clip::clip_safe_list,
+            clip::clip_image_data,
             clip::clip_copy,
             clip::clip_paste,
             clip::clip_delete,
@@ -1025,6 +1071,7 @@ pub fn run() {
             sys::show_settings,
             sys::quit,
             ask_open,
+            command_run,
             hotkeys,
             set_shortcuts,
             ask_hide,

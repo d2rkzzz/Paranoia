@@ -164,6 +164,39 @@ fn hash_bytes(b: &[u8]) -> u64 {
     h.finish()
 }
 
+/// Sealed clipboard image filename: PNG bytes DPAPI-sealed, never a
+/// plain .png on disk for new captures.
+fn is_sealed_image(image: &str) -> bool { image.to_lowercase().ends_with(".png.dpapi") }
+
+/// Read an image file back to plain PNG bytes (sealed or legacy).
+fn read_png_bytes(dir: &std::path::Path, image: &str) -> Result<Vec<u8>, String> {
+    if !image_inside(dir, image) { return Err("image outside clipboard folder".into()); }
+    let raw = fs::read(image).map_err(|e| e.to_string())?;
+    if raw.len() > MAX_PNG_OUTPUT_BYTES + 1024 * 1024 { return Err("image too large".into()); }
+    if is_sealed_image(image) {
+        crate::kv::unprotect_bytes(&raw).ok_or_else(|| "image is sealed for another Windows user".to_string())
+    } else {
+        Ok(raw)
+    }
+}
+
+/// Encode RGBA to PNG in memory, seal it, write `path` (.png.dpapi).
+/// Fails closed: if DPAPI refuses, nothing plain reaches disk.
+fn write_sealed_png(path: &PathBuf, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
+    let mut png_bytes: Vec<u8> = Vec::new();
+    {
+        let mut enc = png::Encoder::new(std::io::Cursor::new(&mut png_bytes), w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Fast);
+        let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+        wr.write_image_data(rgba).map_err(|e| e.to_string())?;
+        wr.finish().map_err(|e| e.to_string())?;
+    }
+    let sealed = crate::kv::protect_bytes(&png_bytes).ok_or("could not seal clipboard image")?;
+    fs::write(path, sealed).map_err(|e| e.to_string())
+}
+
 impl ClipStore {
     pub fn load(app: &AppHandle) -> Self {
         let dir = crate::portable::data_dir(app).join("clipboard");
@@ -204,6 +237,22 @@ impl ClipStore {
         for it in items.iter_mut().filter(|x| x.kind == "image") {
             it.image = resolve_image(&dir, &it.image);
         }
+        // Migrate legacy plain PNGs to sealed files. Only referenced
+        // images, only when history loaded: sealing an orphan under
+        // the wrong Windows user would lock the owner out. Plain file
+        // is deleted only after the sealed history save lands below.
+        let mut migrated_plain: Vec<String> = Vec::new();
+        for it in items.iter_mut().filter(|x| x.kind == "image" && !is_sealed_image(&x.image)) {
+            if !image_inside(&dir, &it.image) { continue; }
+            let Ok(raw) = fs::read(&it.image) else { continue };
+            if raw.len() > MAX_PNG_OUTPUT_BYTES + 1024 * 1024 { continue; }
+            let Some(sealed) = crate::kv::protect_bytes(&raw) else { continue };
+            let sealed_path = format!("{}.dpapi", it.image);
+            if fs::write(&sealed_path, sealed).is_ok() {
+                migrated_plain.push(it.image.clone());
+                it.image = sealed_path;
+            }
+        }
         // Clear after PC restart (default on): boot time from uptime.
         // Store last boot in clipboard dir; new boot + setting on clears
         // unpinned only, pinned stay.
@@ -229,7 +278,9 @@ impl ClipStore {
                 remove_image(&store.dir, &it.image);
             }
         }
-        let _ = store.save(&items);
+        if store.save(&items).is_ok() {
+            for f in &migrated_plain { remove_image(&store.dir, f); }
+        }
         if let Ok(mut slot) = store.items.lock() {
             *slot = items;
         }
@@ -491,13 +542,13 @@ fn capture(app: &AppHandle, seq: u32, last_seq: &mut u32) {
             let hash = hash_bytes(&img.bytes);
             // Fresh name only: never overwrite (or later delete) a file an
             // existing history entry already references.
-            let mut path = store.dir.join(format!("img-{ts}.png"));
+            let mut path = store.dir.join(format!("img-{ts}.png.dpapi"));
             let mut n = 1;
             while path.exists() {
-                path = store.dir.join(format!("img-{ts}-{n}.png"));
+                path = store.dir.join(format!("img-{ts}-{n}.png.dpapi"));
                 n += 1;
             }
-            if write_png(&path, img.width as u32, img.height as u32, &img.bytes).is_ok() {
+            if write_sealed_png(&path, img.width as u32, img.height as u32, &img.bytes).is_ok() {
                 added = store.push(ClipItem {
                     id: 0,
                     kind: "image".into(),
@@ -673,18 +724,6 @@ pub fn stop() {
     }
 }
 
-fn write_png(path: &PathBuf, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
-    let f = fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.set_compression(png::Compression::Fast);
-    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
-    wr.write_image_data(rgba).map_err(|e| e.to_string())?;
-    // finish() writes IEND and flushes; without it WebView2 can reject
-    // the PNG as truncated and show a broken thumbnail.
-    wr.finish().map_err(|e| e.to_string())
-}
 
 /// Shell IDList Array (CIDA) bytes: count, offsets, parent PIDL, then
 /// each child PIDL relative to the parent.
@@ -866,8 +905,8 @@ fn copy_item(app: &AppHandle, dir: &std::path::Path, item: &ClipItem) -> Result<
         if item.kind == "text" {
             cb.set_text(item.text.clone()).map_err(|e| e.to_string())?;
         } else {
-            if !image_inside(dir, &item.image) { return Err("image outside clipboard folder".into()); }
-            let dec = png::Decoder::new(std::io::BufReader::new(fs::File::open(&item.image).map_err(|e| e.to_string())?));
+            let png_bytes = read_png_bytes(dir, &item.image)?;
+            let dec = png::Decoder::new(std::io::Cursor::new(png_bytes));
             let mut reader = dec.read_info().map_err(|e| e.to_string())?;
             let size = checked_png_output_size(reader.info().width, reader.info().height, || {
                 reader.output_buffer_size()
@@ -894,6 +933,76 @@ fn copy_item(app: &AppHandle, dir: &std::path::Path, item: &ClipItem) -> Result<
             Err(e)
         }
     }
+}
+
+/// Secret/PII classifier for Command Bar clipboard rows. Runs in
+/// Rust so unsafe text never reaches the Ask window DOM. Best-effort
+/// seatbelt mirroring transforms.ts, plus OTP/JWT shapes.
+fn looks_secret(text: &str) -> bool {
+    let t = text.trim();
+    let lower = t.to_lowercase();
+    if lower.contains("private key-----") || lower.contains("bearer ") { return true; }
+    for pat in ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "akia", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "aiza"] {
+        if lower.contains(pat) { return true; }
+    }
+    for pat in ["password=", "password:", "passwd=", "pwd=", "api_key=", "api-key=", "apikey=", "secret=", "token="] {
+        if lower.contains(pat) { return true; }
+    }
+    // Email anywhere.
+    if t.split_whitespace().any(|w| {
+        let mut it = w.split('@');
+        matches!((it.next(), it.next(), it.next()), (Some(a), Some(b), None) if !a.is_empty() && b.contains('.'))
+    }) { return true; }
+    // JWT shape: three base64url segments.
+    let parts: Vec<&str> = t.split('.').collect();
+    if parts.len() == 3 && parts.iter().all(|p| p.len() >= 8 && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')) {
+        return true;
+    }
+    // Bare OTP / PIN.
+    if (4..=8).contains(&t.len()) && t.chars().all(|c| c.is_ascii_digit()) { return true; }
+    // Luhn-valid card-like run.
+    let digits: String = t.chars().filter(|c| c.is_ascii_digit()).collect();
+    if (13..=19).contains(&digits.len()) && t.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '-') {
+        let mut sum = 0u32;
+        for (i, c) in digits.chars().rev().enumerate() {
+            let mut d = c.to_digit(10).unwrap_or(0);
+            if i % 2 == 1 { d *= 2; if d > 9 { d -= 9; } }
+            sum += d;
+        }
+        if sum % 10 == 0 { return true; }
+    }
+    false
+}
+
+#[derive(Serialize)]
+pub struct SafeClip { pub id: u64, pub text: String }
+
+/// Command Bar clipboard search: text only, query required, secrets
+/// filtered here, rows truncated. Ask window only.
+#[tauri::command]
+pub fn clip_safe_list(window: tauri::WebviewWindow, store: State<'_, ClipStore>, query: String) -> Vec<SafeClip> {
+    if window.label() != "ask" { return Vec::new(); }
+    let q = query.trim().to_lowercase();
+    if q.chars().count() < 2 { return Vec::new(); }
+    let items = store.items.lock().map(|i| i.clone()).unwrap_or_default();
+    let mut out: Vec<SafeClip> = items.iter()
+        .filter(|x| x.kind == "text" && x.text.to_lowercase().contains(&q) && !looks_secret(&x.text))
+        .take(5)
+        .map(|x| SafeClip { id: x.id, text: x.text.chars().take(120).collect() })
+        .collect();
+    out.sort_by_key(|x| std::cmp::Reverse(x.id));
+    out
+}
+
+/// Thumbnail data for a sealed image (asset protocol cannot read
+/// .dpapi). Notch only, inside-dir checked, size capped.
+#[tauri::command]
+pub fn clip_image_data(window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64) -> Result<String, String> {
+    if window.label() != "notch" { return Err("not allowed".into()); }
+    let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id && x.kind == "image").cloned()).ok_or("not found")?;
+    let png_bytes = read_png_bytes(&store.dir, &item.image)?;
+    use base64::Engine;
+    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png_bytes)))
 }
 
 #[tauri::command]
@@ -1072,7 +1181,7 @@ fn paste_blocking(app: AppHandle, dir: PathBuf, item: ClipItem, target: isize, o
 /// plain copy with a short status the UI shows.
 #[tauri::command]
 pub async fn clip_paste(app: AppHandle, window: tauri::WebviewWindow, store: State<'_, ClipStore>, id: u64) -> Result<String, String> {
-    if window.label() != "notch" {
+    if !matches!(window.label(), "notch" | "ask") {
         return Err("not allowed".into());
     }
     let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id).cloned()).ok_or("not found")?;
@@ -1094,7 +1203,7 @@ pub async fn paste_text(
     store: State<'_, ClipStore>,
     text: String,
 ) -> Result<String, String> {
-    if window.label() != "notch" {
+    if !matches!(window.label(), "notch" | "ask") {
         return Err("not allowed".into());
     }
     if text.len() > 64 * 1024 {
@@ -1292,6 +1401,22 @@ mod tests {
         assert_eq!(removed.len(), 1);
         assert_eq!(items.len(), 1);
         assert!(items[0].pinned);
+    }
+    #[test]
+    fn secret_classifier_blocks_command_rows() {
+        assert!(looks_secret("Authorization: Bearer abcdefgh1234"));
+        assert!(looks_secret("key sk-1234567890abcdef"));
+        assert!(looks_secret("mail a@b.co hi"));
+        assert!(looks_secret("4242 4242 4242 4242"));
+        assert!(looks_secret("123456"));
+        assert!(looks_secret("aaaaaaaa.bbbbbbbb.cccccccc"));
+        assert!(!looks_secret("hello world notes"));
+        assert!(!looks_secret("meeting at 1735689600000"));
+    }
+    #[test]
+    fn sealed_image_name() {
+        assert!(is_sealed_image("img-1.png.dpapi"));
+        assert!(!is_sealed_image("img-1.png"));
     }
     #[test]
     fn png_size_guard_rejects_before_allocating() {

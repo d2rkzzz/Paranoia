@@ -179,7 +179,7 @@ export function startOfWeek(d = new Date()) {
   return s;
 }
 
-const HOTKEY_DEFAULTS: Record<string, string> = { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T" };
+const HOTKEY_DEFAULTS: Record<string, string> = { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T", command: "Ctrl+Alt+K" };
 
 /** The global hotkeys that are actually active (another app may own the default ones). */
 export function useHotkeys() {

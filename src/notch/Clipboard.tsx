@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { fmtTime, useEvent } from "../lib/hooks";
@@ -7,6 +7,22 @@ import { transformsFor } from "../lib/transforms";
 import { expandSnippet } from "../lib/snippets";
 
 type Item = { id: number; kind: "text" | "image" | "files"; text: string; image: string; width: number; height: number; ts: number; pinned: boolean; files?: string[] };
+
+const thumbCache = new Map<number, string>();
+function ClipThumb({ id }: { id: number }) {
+  const [src, setSrc] = useState(thumbCache.get(id) ?? "");
+  useEffect(() => {
+    if (src) return;
+    let live = true;
+    invoke<string>("clip_image_data", { id })
+      .then((d) => { thumbCache.set(id, d); if (live) setSrc(d); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [id, src]);
+  return src
+    ? <img className="thumb" src={src} alt="" loading="lazy" decoding="async" />
+    : <span className="thumb" style={{ display: "grid", placeItems: "center" }}><Icon name="copy" size={18} /></span>;
+}
 
 function when(ts: number, use24h: boolean) {
   const d = new Date(ts);
@@ -170,7 +186,7 @@ export function Clipboard() {
             >
               {it.kind === "image" ? (
                 <>
-                  <img className="thumb" src={convertFileSrc(it.image)} alt="" loading="lazy" decoding="async" />
+                  <ClipThumb id={it.id} />
                   <span className="grow faint" style={{ fontSize: 12, textAlign: "left" }}>Image · {it.width}×{it.height}</span>
                 </>
               ) : it.kind === "files" ? (

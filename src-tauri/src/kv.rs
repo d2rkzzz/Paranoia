@@ -44,6 +44,11 @@ pub(crate) fn unprotect(stored: &str) -> Option<String> {
     String::from_utf8(dpapi(&bytes, false)?).ok()
 }
 
+/// Raw DPAPI seal for binary payloads (clipboard PNGs). None on
+/// failure: callers that promise encryption must fail closed.
+pub(crate) fn protect_bytes(plain: &[u8]) -> Option<Vec<u8>> { dpapi(plain, true) }
+pub(crate) fn unprotect_bytes(sealed: &[u8]) -> Option<Vec<u8>> { dpapi(sealed, false) }
+
 fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
     use windows::Win32::{
         Foundation::LocalFree,

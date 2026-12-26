@@ -506,3 +506,9 @@ eq("year badge none", yearBadge(0), null);
 
 eq("redact luhn card", redactSecrets("card 4242 4242 4242 4242 ok"), "card [number redacted] ok");
 eq("redact timestamp kept", redactSecrets("at 1735689600000 done"), null);
+
+import { searchActions } from "../src/lib/actions";
+eq("command empty daily first", searchActions("")[0].id, "panel:home");
+eq("command glass settings", searchActions("glass")[0].id, "settings:widgets");
+eq("command clipboard", searchActions("clipboard")[0].id, "panel:clipboard");
+eq("command no match", searchActions("zzzzqq"), []);

@@ -271,6 +271,16 @@ pub fn set_no_activate(win: &WebviewWindow, on: bool) {
 }
 
 /// Paste destination recorded at clipboard-hotkey time (0 = none).
+/// Record the app in front right now as paste destination (Command
+/// Bar opens over it; snippet/clipboard paste must return there).
+pub fn record_paste_target(app: &AppHandle) {
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.0.is_null() { return; }
+    if let Some(st) = app.try_state::<NotchState>() {
+        if let Ok(mut s) = st.0.lock() { s.paste_target = fg.0 as isize; }
+    }
+}
+
 pub fn paste_target(app: &AppHandle) -> isize {
     app.try_state::<NotchState>()
         .and_then(|st| st.0.lock().ok().map(|s| s.paste_target))

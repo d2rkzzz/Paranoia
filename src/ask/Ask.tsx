@@ -1,7 +1,7 @@
 // Ask Paranoia and Translate. Uses the user's own free Gemini key.
 import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize, getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { Markdown } from "../ui/Markdown";
 import { ask, translate, type Turn } from "../lib/gemini";
@@ -11,6 +11,8 @@ import { askModeDir } from "../lib/keys";
 import { useSettings } from "../lib/store";
 import { springAt, springRetarget, useMotionOK, type Spring } from "../lib/motion";
 import { DropSelect } from "../ui/DropSelect";
+import { searchActions } from "../lib/actions";
+import { expandSnippet } from "../lib/snippets";
 
 export const LANGUAGES = [
   "English", "Indonesian", "Malay", "Arabic", "Chinese (Simplified)", "Chinese (Traditional)", "Japanese", "Korean",
@@ -57,7 +59,7 @@ export function KeySetup({ onSaved }: { onSaved?: () => void }) {
 
 export function Ask() {
   const [s, patch, ready] = useSettings();
-  const [mode, setMode] = useState<"ask" | "translate">(() => (location.hash.startsWith("#translate") ? "translate" : "ask"));
+  const [mode, setMode] = useState<"ask" | "translate" | "command">(() => location.hash.startsWith("#translate") ? "translate" : location.hash.startsWith("#command") ? "command" : "ask");
   // First (lazy) open: prefill rides in the hash (#ask?p=...), see lib.rs.
   const [initialPrefill] = useState(() => {
     const q = location.hash.split("?p=")[1];
@@ -77,6 +79,7 @@ export function Ask() {
   // Close with a short settle-out instead of vanishing; reopening (ask-open)
   // cancels it mid-flight, so the transition retargets like the island's.
   const hide = () => {
+    setCmdQ(""); setCmdClips([]); // clipboard rows never linger in DOM
     if (closing) return;
     setClosing(true);
     closeTimer.current = window.setTimeout(() => invoke("ask_hide"), 150);
@@ -108,9 +111,51 @@ export function Ask() {
   const hist = useRef<{ stack: string[]; pos: number; at: number }>({ stack: [""], pos: 0, at: 0 });
   const trGen = useRef(0); // bumped on edit/target change: stale results drop
 
+  // Command Bar 1A state. Clipboard rows come pre-filtered from Rust
+  // (clip_safe_list); secrets never reach this window.
+  const [cmdQ, setCmdQ] = useState("");
+  const [cmdSel, setCmdSel] = useState(0);
+  const [cmdClips, setCmdClips] = useState<{ id: number; text: string }[]>([]);
+  const [cmdErr, setCmdErr] = useState("");
+  const cmdRef = useRef<HTMLInputElement>(null);
+  const cmdActions = useMemo(() => searchActions(cmdQ, cmdQ ? 6 : 8), [cmdQ]);
+  const cmdSnips = useMemo(() => s.snippets.filter((sn) => sn.text.trim() && (!cmdQ || sn.label.toLowerCase().includes(cmdQ.toLowerCase()))).slice(0, 4), [s.snippets, cmdQ]);
+  type CmdRow = { key: string; title: string; hint: string; icon: string; run: () => void };
+  const cmdRows: CmdRow[] = [
+    ...cmdActions.map((act) => ({ key: act.id, title: act.title, hint: act.hint, icon: act.group === "Settings" ? "gear" : "bolt", run: () => runCommand(act.id) })),
+    ...cmdSnips.map((sn) => ({ key: `snip:${sn.id}`, title: `Paste snippet · ${sn.label}`, hint: "Snippet", icon: "clip", run: () => pasteFromCommand("paste_text", { text: expandSnippet(sn.text, new Date(), "{clipboard}", s.use24h) }) })),
+    ...(cmdQ ? cmdClips.map((c) => ({ key: `clip:${c.id}`, title: c.text, hint: "Clipboard · paste", icon: "copy", run: () => pasteFromCommand("clip_paste", { id: c.id }) })) : []),
+  ];
+  useEffect(() => { setCmdSel(0); }, [cmdQ, mode]);
+  useEffect(() => {
+    if (mode !== "command" || !cmdQ.trim()) { setCmdClips([]); return; }
+    let live = true;
+    const t = setTimeout(() => {
+      invoke<{ id: number; text: string }[]>("clip_safe_list", { query: cmdQ })
+        .then((rows) => { if (live) setCmdClips(rows); })
+        .catch(() => { if (live) setCmdClips([]); });
+    }, 120);
+    return () => { live = false; clearTimeout(t); };
+  }, [mode, cmdQ]);
+  const runCommand = (id: string) => {
+    if (id === "mode:ask" || id === "mode:translate") { setMode(id.slice(5) as "ask" | "translate"); return; }
+    setCmdErr("");
+    invoke("command_run", { id })
+      .then(() => { setCmdQ(""); setCmdClips([]); invoke("ask_hide"); })
+      .catch(() => setCmdErr("That action did not run. Try again."));
+  };
+  const pasteFromCommand = (cmd: string, args: Record<string, unknown>) => {
+    setCmdErr("");
+    // Hide first so focus returns to the recorded target, then paste.
+    invoke("ask_hide")
+      .then(() => invoke<string>(cmd, args))
+      .then(() => { setCmdQ(""); setCmdClips([]); })
+      .catch(() => setCmdErr("Paste failed. It was copied instead if possible."));
+  };
+
   const focusInput = () =>
     requestAnimationFrame(() => {
-      const el = mode === "ask" ? inputRef.current : srcRef.current;
+      const el = mode === "ask" ? inputRef.current : mode === "command" ? cmdRef.current : srcRef.current;
       el?.focus();
       el?.select();
     });
@@ -120,10 +165,12 @@ export function Ask() {
     setClosing(false);
     const modeStr = typeof m === "string" ? m : m.mode;
     if (typeof m !== "string" && m.prefill !== undefined) { resetAskHist(m.prefill); setInput(m.prefill); }
-    const next = modeStr === "translate" ? "translate" : "ask";
+    if (modeStr === "command-toggle") { if (mode === "command") { hide(); return; } }
+    const next = modeStr === "translate" ? "translate" : modeStr.startsWith("command") ? "command" : "ask";
+    if (next === "command") { setCmdQ(""); setCmdClips([]); setCmdErr(""); }
     setMode(next);
     requestAnimationFrame(() => {
-      const el = next === "ask" ? inputRef.current : srcRef.current;
+      const el = next === "ask" ? inputRef.current : next === "command" ? cmdRef.current : srcRef.current;
       el?.focus();
       el?.select();
     });
@@ -353,7 +400,7 @@ export function Ask() {
       hide();
     } else if (e.key === "Tab") {
       const dir = askModeDir({ key: e.key, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey, composing: e.nativeEvent.isComposing, repeat: e.repeat });
-      if (dir) { e.preventDefault(); const modes = ["ask", "translate"] as const; setMode(modes[(modes.indexOf(mode) + dir + modes.length) % modes.length]); }
+      if (dir) { e.preventDefault(); const modes = ["ask", "translate", "command"] as const; setMode(modes[(modes.indexOf(mode) + dir + modes.length) % modes.length]); }
     } else if (mode === "ask" && e.ctrlKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
       newChat();
@@ -363,6 +410,7 @@ export function Ask() {
   // Footer hint chips do what they say. Mouse down keeps caret/focus in the
   // textarea, so clicking a chip never loses the typing spot.
   const insertNewline = () => {
+    if (mode === "command") return;
     const el = mode === "ask" ? inputRef.current : srcRef.current;
     if (!el) return;
     const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
@@ -392,7 +440,20 @@ export function Ask() {
             <span><Icon name="spark" size={20} className="grad-icon" /></span>
             <span><Icon name="translate" size={20} className="grad-icon" /></span>
           </span>
-          {mode === "ask" ? (
+          {mode === "command" ? (
+            <input
+              ref={cmdRef}
+              className="ask-input cmd-input" aria-label="Command Bar"
+              placeholder="Type a command, setting, snippet, or clipboard text…"
+              value={cmdQ}
+              onChange={(e) => setCmdQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") { e.preventDefault(); setCmdSel((v) => Math.min(cmdRows.length - 1, v + 1)); }
+                else if (e.key === "ArrowUp") { e.preventDefault(); setCmdSel((v) => Math.max(0, v - 1)); }
+                else if (e.key === "Enter") { e.preventDefault(); cmdRows[cmdSel]?.run(); }
+              }}
+            />
+          ) : mode === "ask" ? (
             <textarea
               ref={inputRef}
               className="ask-input" aria-label="Ask Paranoia"
@@ -425,14 +486,31 @@ export function Ask() {
               </DropSelect>
             </div>
           )}
-          <div className="mode" title="Switch with Ctrl+Tab" ref={modeRef} role="tablist" aria-label="Ask or Translate">
+          <div className="mode" title="Switch with Ctrl+Tab" ref={modeRef} role="tablist" aria-label="Ask, Translate or Command">
             <span className="mode-ind" ref={modeIndRef} aria-hidden="true" style={{ opacity: 0 }} />
             <button role="tab" aria-keyshortcuts="Control+Tab" aria-selected={mode === "ask"} className={mode === "ask" ? "on" : ""} onClick={() => setMode("ask")}>Ask</button>
             <button role="tab" aria-keyshortcuts="Control+Tab" aria-selected={mode === "translate"} className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>Translate</button>
+            <button role="tab" aria-keyshortcuts="Control+Tab" aria-selected={mode === "command"} className={mode === "command" ? "on" : ""} onClick={() => setMode("command")}>Command</button>
           </div>
         </div>
 
-        {noKey && !(mode === "ask" && qr) && (
+        {mode === "command" && (
+          <div className="cmd-list" role="listbox" aria-label="Commands">
+            {cmdRows.length === 0 && <div className="empty">No matches. Try “clipboard”, “glass”, or a snippet name.</div>}
+            {cmdRows.map((row, i) => (
+              <button key={row.key} role="option" aria-selected={i === cmdSel}
+                className={`cmd-row${i === cmdSel ? " on" : ""}`}
+                onMouseEnter={() => setCmdSel(i)} onClick={row.run}>
+                <Icon name={row.icon} size={15} />
+                <span className="grow cmd-title">{row.title}</span>
+                <span className="faint" style={{ fontSize: 11 }}>{row.hint}</span>
+              </button>
+            ))}
+            {cmdErr && <div className="error" role="alert">{cmdErr}</div>}
+          </div>
+        )}
+
+        {noKey && mode !== "command" && !(mode === "ask" && qr) && (
           <div className="quick" style={{ display: "block" }}>
             <KeySetup onSaved={focusInput} />
           </div>
@@ -535,7 +613,15 @@ export function Ask() {
         )}
 
         <div className="ask-foot" key={mode}>
-          {mode === "ask" ? (
+          {mode === "command" ? (
+            <>
+              {chip("↑↓", "choose", () => cmdRef.current?.focus())}
+              {chip("Enter", "run", () => cmdRows[cmdSel]?.run())}
+              {chip("Ctrl+Tab", "ask", () => setMode("ask"))}
+              <span className="grow" />
+              <span className="faint">Actions, Settings, snippets, safe clipboard</span>
+            </>
+          ) : mode === "ask" ? (
             <>
               {chip("Enter", qr && qrFor === input.trim() ? "copy result" : "send", send)}
               {chip("Shift+Enter", "new line", insertNewline)}

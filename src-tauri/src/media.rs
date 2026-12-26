@@ -517,7 +517,7 @@ pub fn media_get(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>) -> (Med
 
 #[tauri::command]
 pub fn media_control(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>, action: String, value: Option<f64>) {
-    if window.label() != "notch" { return; }
+    if !matches!(window.label(), "notch" | "ask") { return; }
     let cmd = match action.as_str() {
         "toggle" => Cmd::Toggle,
         "play" => Cmd::Play,
