@@ -201,7 +201,8 @@ export function Tasks() {
             <span className="faint">/{todays.length}</span>
           </div>
           <div className="todo-count-label">Task Done Today</div>
-          <div className="todo-filter" role="group" aria-label="Filter tasks">
+          <div className="todo-filter" role="group" aria-label="Filter tasks" data-seg={filter === "all" ? 0 : filter === "active" ? 1 : 2}>
+            <span className="todo-filter-ind" aria-hidden="true" />
             {(["all", "active", "done"] as const).map((f) => (
               <button key={f} className={filter === f ? "on" : ""} aria-pressed={filter === f} onClick={() => { setFilter(f); setPage(0); }}>
                 {f === "all" ? "All" : f === "active" ? "Active" : "Done"}

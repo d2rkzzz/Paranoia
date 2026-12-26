@@ -3803,3 +3803,56 @@ html[data-reduce-gpu="1"] .island[data-palette="1"]:not(.open) { box-shadow: non
 html[data-reduce-gpu="1"] .about-year-tile,
 html[data-reduce-gpu="1"] .about-year-tile::after { transition: none; }
 html[data-reduce-gpu="1"] .about-year-row:hover .about-year-tile { transform: none; }
+
+/* Gliding segments, clean pass (Keep awake durations + Tasks filter):
+   one shared language with the main tab indicator — quiet inset track,
+   neutral raised pill, white active label. No accent/green blob, no
+   glow. Keep awake keeps its JS velocity spring (retargets mid-flight,
+   critically damped, snaps under reduced motion); the Tasks filter is
+   three equal segments, so its pill glides on a plain transform
+   transition and retargets from wherever it is on rapid clicks. */
+.awake-durs, .todo-filter {
+  position: relative; padding: 2px; gap: 2px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+.awake-dur-ind, .todo-filter-ind {
+  position: absolute; top: 2px; left: 2px; bottom: 2px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.10); border: 1px solid var(--line2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 8px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+/* Tasks: equal thirds. Indicator width is one segment exactly
+   (track padding 4 + two 2px gaps removed); each step moves it by its
+   own width plus one gap, so it always lands flush on the segment. */
+.todo-filter-ind {
+  width: calc((100% - 8px) / 3);
+  transition: transform 240ms var(--ease);
+  will-change: transform;
+}
+.todo-filter[data-seg="1"] .todo-filter-ind { transform: translateX(calc(100% + 2px)); }
+.todo-filter[data-seg="2"] .todo-filter-ind { transform: translateX(calc(200% + 4px)); }
+.awake-durs button, .todo-filter button {
+  position: relative; z-index: 1; border-radius: 8px;
+  background: transparent; color: var(--faint);
+  transition: color 180ms var(--ease), transform 90ms var(--ease);
+}
+.awake-durs button:hover, .todo-filter button:hover { color: var(--dim); background: transparent; }
+.awake-durs button.on, .todo-filter button.on {
+  background: transparent; box-shadow: none; color: #fff;
+}
+.awake-durs button:active, .todo-filter button:active { transform: scale(0.97); }
+.todo-filter button { height: 26px; font-size: 11.5px; font-weight: 560; }
+.todo-filter button.on { font-weight: 600; }
+/* Glass: track already milky from the glass rules; lift the pill a
+   touch so it still reads as raised over the live backdrop. */
+.island.s-glass .awake-dur-ind, .island.s-glass .todo-filter-ind {
+  background: rgba(255, 255, 255, 0.16);
+}
+@media (prefers-reduced-motion: reduce) {
+  .todo-filter-ind, .todo-filter button { transition: none; }
+  .todo-filter button:active { transform: none; }
+}
+html[data-reduce-gpu="1"] .todo-filter-ind,
+html[data-reduce-gpu="1"] .todo-filter button { transition: none; }
+html[data-reduce-gpu="1"] .todo-filter button:active { transform: none; }

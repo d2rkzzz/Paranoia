@@ -101,8 +101,9 @@ export function Tools() {
     });
   };
   // Sliding indicator: velocity spring on x + width, painted as
-  // translateX + scaleX only (origin left), so unequal segments never
-  // thrash layout. Target measured from the real button (offsetLeft /
+  // translateX + true width, so the radius and border stay crisp on
+  // unequal segments (scaleX stretched both). Target measured from
+  // the real button (offsetLeft /
   // offsetWidth, like the tab indicator), never hardcoded offsets, so
   // grid, padding, font or Minimalist size changes stay glued.
   // Retargeting mid-flight keeps velocity, so rapid clicks glide to
@@ -121,13 +122,14 @@ export function Tools() {
     if (!btn) { ind.style.opacity = "0"; return; }
     ind.style.opacity = "1";
     // Transform is relative to the indicator's own laid-out spot, so
-    // subtract its offsetLeft; scaleX is relative to its laid-out width.
+    // subtract its offsetLeft. Width is painted true (not scaleX), so
+    // the 8px radius and hairline never stretch on wide segments.
     const tx = btn.offsetLeft - ind.offsetLeft;
     const tw = btn.offsetWidth;
-    const base = ind.offsetWidth || tw;
     const now = performance.now();
     const paint = (x: number, w: number) => {
-      ind.style.transform = `translate3d(${x}px, 0, 0) scaleX(${w / base})`;
+      ind.style.transform = `translate3d(${x}px, 0, 0)`;
+      ind.style.width = `${w}px`;
     };
     if (!motionOK || !awakeSpring.current) {
       if (awakeSpring.current) cancelAnimationFrame(awakeSpring.current.raf);
