@@ -212,7 +212,7 @@ export function OcrSelect() {
           onPointerMove={(e) => {
             if (!draft) return;
             const p = local(e);
-            setDraft(draft.kind === "pen" ? { ...draft, pts: [...draft.pts, p] } : draft.kind === "text" ? draft : { ...draft, b: p });
+            setDraft(draft.kind === "pen" ? { ...draft, pts: [...draft.pts, p] } : draft.kind === "text" ? draft : { ...draft, b: p } as Shape);
           }}
           onPointerUp={() => {
             if (!draft) return;
