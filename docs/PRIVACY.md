@@ -36,6 +36,14 @@ which saves a composed picture of the pill or panel to
 Pictures/Screenshots when you press its hotkey, tray entry, or button.
 Nothing is captured or saved while Developer mode is off.
 
+Snip & Redact freezes the screen under your cursor in memory, the
+same way Smart OCR does. The frozen picture is cleared when you copy,
+save, OCR, or cancel. Blur blocks are baked into the edited pixels
+before anything is copied, saved, or read by OCR, so the covered
+original is not in the result. A copied snip is not recorded in
+Paranoia's clipboard history; a saved snip goes to Pictures/Screenshots
+only when you press Save.
+
 The last Smart OCR result is not stored: Paranoia keeps it in memory only
 for the current session (so it stays visible in Tools until you clear it),
 never writes it to disk, and it is gone when Paranoia restarts. The text is

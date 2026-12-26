@@ -1458,6 +1458,7 @@ const SHORTCUT_DEFAULTS: Record<string, string> = {
   tasks: "Ctrl+Alt+T",
   export: "Ctrl+Alt+P",
   command: "Ctrl+Alt+K",
+  snip: "Ctrl+Alt+Shift+S",
 };
 
 const SHORTCUT_GROUPS: [string, [string, string][]][] = [
@@ -1465,6 +1466,7 @@ const SHORTCUT_GROUPS: [string, [string, string][]][] = [
     ["ask", "Ask Paranoia (open / close)"],
     ["command", "Command Bar"],
     ["ocr", "Smart OCR"],
+    ["snip", "Snip & Redact"],
     ["panel", "Open the notch panel"],
     ["hide", "Hide or show the notch"],
     ["export", "Export screenshot PNG"],

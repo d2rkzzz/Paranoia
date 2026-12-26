@@ -382,7 +382,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openScale: 100,
   motion: "fluid",
   minimal: false,
-  shortcuts: { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T", export: "Ctrl+Alt+P", command: "Ctrl+Alt+K" },
+  shortcuts: { ask: "Ctrl+Alt+Space", ocr: "Ctrl+Alt+O", clipboard: "Ctrl+Alt+V", panel: "Ctrl+Alt+D", hide: "Ctrl+Alt+H", mic: "Ctrl+Alt+M", mute: "Ctrl+Alt+Shift+M", shelf: "Ctrl+Alt+S", calendar: "Ctrl+Alt+C", tasks: "Ctrl+Alt+T", export: "Ctrl+Alt+P", command: "Ctrl+Alt+K", snip: "Ctrl+Alt+Shift+S" },
   ocrLang: "auto",
   use24h: true,
   // Off by default so the pill keeps its current behavior until turned on.

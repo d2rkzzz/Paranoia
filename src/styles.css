@@ -374,6 +374,12 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 6p
 .ocr-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
 .ocr-sel { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45); border-radius: 4px; }
 .ocr-hint { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); background: rgba(10, 10, 14, 0.9); border: 1px solid var(--line2); padding: 8px 14px; border-radius: 20px; font-size: 13px; display: flex; gap: 8px; align-items: center; }
+.snip-canvas { position: absolute; cursor: crosshair; touch-action: none; }
+.snip-bar { position: absolute; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: calc(100vw - 20px); background: rgba(10, 10, 14, 0.92); border: 1px solid var(--line2); padding: 8px; border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.45); animation: page-in var(--dur-med) var(--ease-spring); }
+.snip-sep { width: 1px; height: 20px; background: var(--line2); }
+.snip-color { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+.snip-color.on { border-color: #fff; transform: scale(1.12); }
+.snip-text-input { position: absolute; background: rgba(10,10,14,.85); border: 1px solid var(--line2); border-radius: 8px; padding: 4px 8px; font: 600 18px system-ui, sans-serif; outline: none; min-width: 180px; }
 .grad-icon { color: var(--accent-text, var(--accent)); }
 
 /* ---------------------------------------------------------------- alarm */

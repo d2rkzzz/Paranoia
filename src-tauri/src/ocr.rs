@@ -2,7 +2,7 @@
 //! text offline with the built-in Windows OCR engine (Windows.Media.Ocr).
 
 use base64::Engine;
-use std::{sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex}, thread};
+use std::{sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex}, thread};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder};
 use windows::{
     core::HSTRING,
@@ -31,7 +31,7 @@ pub struct Capture {
 }
 
 #[derive(Default)]
-pub struct OcrState(pub Mutex<Option<Arc<Capture>>>, pub AtomicU64);
+pub struct OcrState(pub Mutex<Option<Arc<Capture>>>, pub AtomicU64, pub AtomicBool);
 
 fn capture_monitor_at_cursor() -> Option<Capture> {
     unsafe {
@@ -115,8 +115,13 @@ fn fail(app: &AppHandle, label: &str) {
     );
 }
 
-/// Start an OCR selection (hotkey, tray or the notch button).
-pub fn begin(app: &AppHandle) {
+pub fn begin(app: &AppHandle) { begin_mode(app, false); }
+pub fn begin_snip(app: &AppHandle) { begin_mode(app, true); }
+
+/// Start a selection (hotkey, tray or the notch button). Snip mode
+/// reuses the same frozen snapshot; the page edits instead of OCRing.
+fn begin_mode(app: &AppHandle, snip: bool) {
+    app.state::<OcrState>().2.store(snip, Ordering::SeqCst);
     let app = app.clone();
     let gen = app.state::<OcrState>().1.fetch_add(1, Ordering::SeqCst) + 1;
     thread::spawn(move || {
@@ -126,7 +131,7 @@ pub fn begin(app: &AppHandle) {
         thread::sleep(std::time::Duration::from_millis(500));
         if app.state::<OcrState>().1.load(Ordering::SeqCst) != gen { return; }
         let Some(cap) = capture_monitor_at_cursor() else {
-            fail(&app, "OCR could not capture the screen");
+            fail(&app, if snip { "Snip could not capture the screen" } else { "OCR could not capture the screen" });
             return;
         };
         let rect = cap.rect;
@@ -147,7 +152,7 @@ pub fn begin(app: &AppHandle) {
             {
                 Ok(w) => w,
                 Err(_) => {
-                    fail(&app, "OCR could not open");
+                    fail(&app, if snip { "Snip could not open" } else { "OCR could not open" });
                     return;
                 }
             },
@@ -166,9 +171,16 @@ pub fn ocr_start(app: AppHandle, window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-pub fn ocr_image(window: tauri::WebviewWindow, state: State<'_, OcrState>) -> Option<String> {
+pub fn snip_start(app: AppHandle, window: tauri::WebviewWindow) {
+    if !matches!(window.label(), "notch" | "settings") { return; }
+    begin_snip(&app);
+}
+
+#[tauri::command]
+pub fn ocr_image(window: tauri::WebviewWindow, state: State<'_, OcrState>) -> Option<serde_json::Value> {
     if window.label() != "ocr" { return None; }
-    state.0.lock().ok()?.as_ref().map(|c| c.png.clone())
+    let image = state.0.lock().ok()?.as_ref().map(|c| c.png.clone())?;
+    Some(serde_json::json!({ "mode": if state.2.load(Ordering::SeqCst) { "snip" } else { "ocr" }, "image": image }))
 }
 
 #[tauri::command]
@@ -233,10 +245,14 @@ fn join_words(words: &[String], lang: &str) -> String {
 }
 
 fn recognize(cap: &Capture, x: u32, y: u32, w: u32, h: u32, lang: &str) -> windows::core::Result<String> {
-    let x = x.min(cap.w.saturating_sub(1));
-    let y = y.min(cap.h.saturating_sub(1));
-    let w = w.clamp(1, cap.w - x);
-    let h = h.clamp(1, cap.h - y);
+    recognize_bgra(&cap.bgra, cap.w, cap.h, x, y, w, h, lang)
+}
+
+fn recognize_bgra(bgra: &[u8], cap_w: u32, cap_h: u32, x: u32, y: u32, w: u32, h: u32, lang: &str) -> windows::core::Result<String> {
+    let x = x.min(cap_w.saturating_sub(1));
+    let y = y.min(cap_h.saturating_sub(1));
+    let w = w.clamp(1, cap_w - x);
+    let h = h.clamp(1, cap_h - y);
     let max = OcrEngine::MaxImageDimension()?;
     let (ow, oh) = ocr_output_size(w, h, max);
     // Bilinear resample (nearest-neighbor made enlarged text jagged).
@@ -253,7 +269,7 @@ fn recognize(cap: &Capture, x: u32, y: u32, w: u32, h: u32, lang: &str) -> windo
             let tx = (fx - x0 as f64).clamp(0.0, 1.0);
             let di = ((oy * ow + ox) * 4) as usize;
             for ch in 0..4 {
-                let p = |sx: u32, sy: u32| cap.bgra[(((y + sy) * cap.w + (x + sx)) * 4) as usize + ch] as f64;
+                let p = |sx: u32, sy: u32| bgra[(((y + sy) * cap_w + (x + sx)) * 4) as usize + ch] as f64;
                 let top = p(x0, y0) * (1.0 - tx) + p(x1, y0) * tx;
                 let bot = p(x0, y1) * (1.0 - tx) + p(x1, y1) * tx;
                 crop[di + ch] = (top * (1.0 - ty) + bot * ty).round().clamp(0.0, 255.0) as u8;
@@ -338,6 +354,83 @@ pub async fn ocr_recognize(app: AppHandle, window: tauri::WebviewWindow, x: f64,
     Ok(text)
 }
 
+/// Decode an edited snip PNG from the page. Caps keep a hostile or
+/// buggy page from handing Rust a decompression bomb.
+fn decode_snip(png_b64: &str) -> Result<(u32, u32, Vec<u8>, Vec<u8>), String> {
+    if png_b64.len() > 48_000_000 { return Err("image too large".into()); }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(png_b64).map_err(|_| "bad image".to_string())?;
+    let mut reader = png::Decoder::new(&bytes[..]).read_info().map_err(|_| "bad image".to_string())?;
+    let (w, h) = (reader.info().width, reader.info().height);
+    if w == 0 || h == 0 || w > 8192 || h > 8192 || (w as u64) * (h as u64) > 40_000_000 {
+        return Err("image too large".into());
+    }
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).map_err(|_| "bad image".to_string())?;
+    buf.truncate(info.buffer_size());
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf,
+        png::ColorType::Rgb => buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        _ => return Err("bad image".into()),
+    };
+    if rgba.len() != (w * h * 4) as usize { return Err("bad image".into()); }
+    Ok((w, h, rgba, bytes))
+}
+
+/// Finish a snip: copy, save, or OCR the edited pixels. Redaction is
+/// baked into the canvas before this runs, so OCR only ever sees the
+/// edited image, never the original under a blur box.
+#[tauri::command]
+pub async fn snip_finish(app: AppHandle, window: tauri::WebviewWindow, png: String, action: String, lang: String) -> Result<String, String> {
+    if window.label() != "ocr" { return Err("not allowed".into()); }
+    if !matches!(action.as_str(), "copy" | "save" | "ocr") { return Err("unknown action".into()); }
+    let app2 = app.clone();
+    let out = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let (w, h, rgba, bytes) = decode_snip(&png)?;
+        match action.as_str() {
+            "copy" => {
+                let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+                crate::clip::suppress_next(&app2);
+                let img = arboard::ImageData { width: w as usize, height: h as usize, bytes: std::borrow::Cow::Owned(rgba) };
+                match cb.set_image(img) {
+                    Ok(()) => { crate::clip::mark_own(&app2); Ok("Snip copied".into()) }
+                    Err(e) => { crate::clip::clear_suppress(&app2); Err(e.to_string()) }
+                }
+            }
+            "save" => {
+                let dir = crate::export::screenshots_dir();
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+                let name = format!("Paranoia Snip {:04}-{:02}-{:02} {:02}{:02}{:02}.png", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+                std::fs::write(dir.join(name), &bytes).map_err(|e| e.to_string())?;
+                Ok("Saved to Pictures / Screenshots".into())
+            }
+            _ => {
+                unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+                let mut bgra = rgba;
+                for px in bgra.chunks_exact_mut(4) { px.swap(0, 2); px[3] = 255; }
+                let text = recognize_bgra(&bgra, w, h, 0, 0, w, h, &lang)
+                    .map_err(|e| format!("Windows OCR failed: {}", e.message()))?;
+                let mut copied = false;
+                if !text.trim().is_empty() {
+                    if let Ok(mut cb) = arboard::Clipboard::new() {
+                        crate::clip::suppress_next(&app2);
+                        if cb.set_text(text.clone()).is_ok() { crate::clip::mark_own(&app2); copied = true; }
+                        else { crate::clip::clear_suppress(&app2); }
+                    }
+                }
+                let _ = app2.emit_to("notch", "ocr-result", serde_json::json!({ "text": text, "copied": copied }));
+                Ok("Text copied".into())
+            }
+        }
+    }).await.map_err(|e| e.to_string())?;
+    if let Ok(mut s) = app.state::<OcrState>().0.lock() { *s = None; }
+    let label = out?;
+    if let Some(wn) = app.get_webview_window("ocr") { let _ = wn.hide(); }
+    crate::notch::open_panel(&app, "tools");
+    let _ = app.emit_to("notch", "overlay", serde_json::json!({ "kind": "note", "value": 0, "on": true, "label": label, "icon": "check" }));
+    Ok(label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +447,17 @@ mod tests {
         assert_eq!((ow, oh), (4000, 2000));
         let (ow, oh) = ocr_output_size(10000, 10, 4000);
         assert!(ow <= 4000 && oh >= 1);
+    }
+
+    #[test]
+    fn snip_decode_rejects_garbage_and_accepts_png() {
+        assert!(decode_snip("not base64!!").is_err());
+        assert!(decode_snip("aGVsbG8=").is_err());
+        let data = encode_png(2, 1, &[10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
+        let b64 = data.strip_prefix("data:image/png;base64,").unwrap();
+        let (w, h, rgba, _) = decode_snip(b64).unwrap();
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(&rgba[..4], &[30, 20, 10, 255]);
     }
 
     #[test]

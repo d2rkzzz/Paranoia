@@ -229,7 +229,7 @@ fn composite(
     }
 }
 
-fn screenshots_dir() -> PathBuf {
+pub fn screenshots_dir() -> PathBuf {
     unsafe {
         if let Ok(p) = SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_DEFAULT, None) {
             let s = p.to_string().unwrap_or_default();

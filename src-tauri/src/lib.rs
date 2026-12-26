@@ -126,6 +126,7 @@ fn command_run(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Resu
         "panel:shelf" => notch::open_panel(&app, "shelf"),
         "panel:clipboard" => notch::open_panel(&app, "clipboard"),
         "ocr" => ocr::begin(&app),
+        "snip" => ocr::begin_snip(&app),
         "media:toggle" | "media:next" | "media:prev" => {
             media::media_control(window.clone(), app.state::<media::MediaCtl>(), id[6..].to_string(), None);
         }
@@ -178,7 +179,7 @@ pub struct ShortcutMap(pub std::sync::Mutex<Vec<(Shortcut, String)>>);
 /// shipped with; a custom combo from settings replaces the default for that
 /// action, with the default (and its old fallbacks) as backup if the custom
 /// combo is invalid or already taken by another app.
-const SHORTCUT_ACTIONS: [(&str, &str); 12] = [
+const SHORTCUT_ACTIONS: [(&str, &str); 13] = [
     ("ask", "Ctrl+Alt+Space"),
     ("ocr", "Ctrl+Alt+O"),
     ("clipboard", "Ctrl+Alt+V"),
@@ -191,6 +192,7 @@ const SHORTCUT_ACTIONS: [(&str, &str); 12] = [
     ("tasks", "Ctrl+Alt+T"),
     ("export", "Ctrl+Alt+P"),
     ("command", "Ctrl+Alt+K"),
+    ("snip", "Ctrl+Alt+Shift+S"),
 ];
 
 /// Default combo plus the pre-existing fallbacks for an action, in order.
@@ -241,6 +243,10 @@ fn fallback_choices(action: &str) -> Vec<(Shortcut, String)> {
         "command" => vec![
             (Shortcut::new(ca, Code::KeyK), "Ctrl+Alt+K".to_string()),
             (Shortcut::new(cs, Code::KeyK), "Ctrl+Shift+K".to_string()),
+        ],
+        "snip" => vec![
+            (Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::KeyS), "Ctrl+Alt+Shift+S".to_string()),
+            (Shortcut::new(cs, Code::KeyX), "Ctrl+Shift+X".to_string()),
         ],
         _ => Vec::new(),
     }
@@ -573,6 +579,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let ask = MenuItem::with_id(app, "ask", "Ask Paranoia", true, key_for(app, "ask").as_deref())?;
     let translate = MenuItem::with_id(app, "translate", "Translate", true, None::<&str>)?;
     let ocr = MenuItem::with_id(app, "ocr", "Smart OCR", true, key_for(app, "ocr").as_deref())?;
+    let snip = MenuItem::with_id(app, "snip", "Snip & Redact", true, key_for(app, "snip").as_deref())?;
     let shot = MenuItem::with_id(app, "shot", "Export screenshot PNG", true, key_for(app, "export").as_deref())?;
     let minimized_on = app
         .try_state::<kv::Kv>()
@@ -594,9 +601,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     // Menu items have no visibility toggle: build the menu with or
     // without the export entry, and rebuild it when Developer mode flips.
     let menu = if export::developer_mode(app) {
-        Menu::with_items(app, &[&ask, &translate, &ocr, &shot, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?
+        Menu::with_items(app, &[&ask, &translate, &ocr, &snip, &shot, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?
     } else {
-        Menu::with_items(app, &[&ask, &translate, &ocr, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?
+        Menu::with_items(app, &[&ask, &translate, &ocr, &snip, &minimize, &hide, &sep1, &settings, &autostart, &about, &sep2, &quit])?
     };
     let autostart_item = autostart.clone();
     let hide_item = hide.clone();
@@ -612,17 +619,17 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     });
     // And for Start with Windows when toggled from Settings (the tray's own
     // toggle emits this too; setting the same state again is harmless).
-    let (m_ask, m_translate, m_ocr, m_shot, m_min, m_hide, m_sep1, m_settings, m_auto, m_about, m_sep2, m_quit) =
-        (ask.clone(), translate.clone(), ocr.clone(), shot.clone(), minimize.clone(), hide.clone(), sep1.clone(), settings.clone(), autostart.clone(), about.clone(), sep2.clone(), quit.clone());
+    let (m_ask, m_translate, m_ocr, m_snip, m_shot, m_min, m_hide, m_sep1, m_settings, m_auto, m_about, m_sep2, m_quit) =
+        (ask.clone(), translate.clone(), ocr.clone(), snip.clone(), shot.clone(), minimize.clone(), hide.clone(), sep1.clone(), settings.clone(), autostart.clone(), about.clone(), sep2.clone(), quit.clone());
     let menu_app = app.clone();
     app.listen_any("kv-changed", move |e| {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(e.payload()) {
             if v.get("key").and_then(|k| k.as_str()) == Some("settings") {
                 let on = v.get("value").and_then(|s| s.get("developerMode")).and_then(|d| d.as_bool()).unwrap_or(false);
                 let menu = if on {
-                    Menu::with_items(&menu_app, &[&m_ask, &m_translate, &m_ocr, &m_shot, &m_min, &m_hide, &m_sep1, &m_settings, &m_auto, &m_about, &m_sep2, &m_quit])
+                    Menu::with_items(&menu_app, &[&m_ask, &m_translate, &m_ocr, &m_snip, &m_shot, &m_min, &m_hide, &m_sep1, &m_settings, &m_auto, &m_about, &m_sep2, &m_quit])
                 } else {
-                    Menu::with_items(&menu_app, &[&m_ask, &m_translate, &m_ocr, &m_min, &m_hide, &m_sep1, &m_settings, &m_auto, &m_about, &m_sep2, &m_quit])
+                    Menu::with_items(&menu_app, &[&m_ask, &m_translate, &m_ocr, &m_snip, &m_min, &m_hide, &m_sep1, &m_settings, &m_auto, &m_about, &m_sep2, &m_quit])
                 };
                 if let (Some(tray), Ok(menu)) = (menu_app.tray_by_id("main"), menu) {
                     let _ = tray.set_menu(Some(menu));
@@ -644,6 +651,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "ask" => toggle_ask(app, "ask"),
             "translate" => toggle_ask(app, "translate"),
             "ocr" => ocr::begin(app),
+            "snip" => ocr::begin_snip(app),
             "shot" => export::export_peek(app),
             "minimize" => {
                 // Frontend owns settings.minimized; ask it to flip and it
@@ -702,6 +710,7 @@ pub fn run() {
                     match action.as_deref() {
                         Some("ask") => toggle_ask(app, "toggle"),
                         Some("ocr") => ocr::begin(app),
+                        Some("snip") => ocr::begin_snip(app),
                         Some("clipboard") => notch::open_panel(app, "clipboard"),
                         Some("panel") => notch::open_panel(app, "home"),
                         Some("hide") => {
@@ -1054,6 +1063,8 @@ pub fn run() {
             ocr::ocr_cancel,
             ocr::ocr_recognize,
             ocr::ocr_languages,
+            ocr::snip_start,
+            ocr::snip_finish,
             sys::battery,
             winnotify::win_notifications_status,
             winnotify::win_notifications_recent,

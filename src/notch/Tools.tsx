@@ -249,6 +249,9 @@ export function Tools() {
         <button className="btn sm tool-secondary" onClick={() => { setOcrErr(false); void invoke("ocr_start").catch(() => setOcrErr(true)); }}>
           <Icon name="scan" size={13} /> Capture text
         </button>
+        <button className="btn sm tool-secondary" onClick={() => { setOcrErr(false); void invoke("snip_start").catch(() => setOcrErr(true)); }}>
+          <Icon name="scan" size={13} /> Snip &amp; Redact
+        </button>
         {ocrErr && <div className="faint" role="alert" style={{ fontSize: 12, color: "var(--bad)" }}>OCR could not start. Try again.</div>}
         {ocr && (
           <>

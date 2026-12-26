@@ -25,6 +25,7 @@ export const COMMAND_ACTIONS: CommandAction[] = [
   a("mode:ask", "Ask Paranoia", "Switch mode", "ask gemini question ai"),
   a("mode:translate", "Translate", "Switch mode", "translate language"),
   a("ocr", "Smart OCR", "Capture text", "ocr screenshot text capture"),
+  a("snip", "Snip & Redact", "Capture region", "snip screenshot redact blur annotate crop"),
   a("media:toggle", "Play / pause", "Media", "music play pause resume"),
   a("media:next", "Next track", "Media", "music next skip song"),
   a("media:prev", "Previous track", "Media", "music previous back song"),
