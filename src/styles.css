@@ -3856,3 +3856,18 @@ html[data-reduce-gpu="1"] .about-year-row:hover .about-year-tile { transform: no
 html[data-reduce-gpu="1"] .todo-filter-ind,
 html[data-reduce-gpu="1"] .todo-filter button { transition: none; }
 html[data-reduce-gpu="1"] .todo-filter button:active { transform: none; }
+
+/* Keep awake glide, Tasks parity: the JS velocity spring read glitchy
+   next to the Tasks filter, so the pill now uses the exact same plain
+   transition — 240ms var(--ease), retargeting mid-flight on rapid
+   clicks. Width joins transform because the segments are unequal
+   (46/38/38/72); both tween together, radius stays true. First paint
+   and resize snap via transition:none in Tools.tsx. */
+.awake-dur-ind {
+  transition: transform 240ms var(--ease), width 240ms var(--ease);
+  will-change: transform, width;
+}
+@media (prefers-reduced-motion: reduce) {
+  .awake-dur-ind { transition: none; }
+}
+html[data-reduce-gpu="1"] .awake-dur-ind { transition: none; }

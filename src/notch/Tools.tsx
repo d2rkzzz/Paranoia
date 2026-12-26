@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { springAt, springRetarget, useMotionOK, type Spring } from "../lib/motion";
+import { useMotionOK } from "../lib/motion";
 import { Icon } from "../ui/Icon";
 import { useEvent, useHotkeys, useNow } from "../lib/hooks";
 import { focusAction, focusRemaining, useFocus, useWater } from "../lib/data";
@@ -100,75 +100,66 @@ export function Tools() {
       setAwakeErr(true);
     });
   };
-  // Sliding indicator: velocity spring on x + width, painted as
-  // translateX + true width, so the radius and border stay crisp on
-  // unequal segments (scaleX stretched both). Target measured from
-  // the real button (offsetLeft /
-  // offsetWidth, like the tab indicator), never hardcoded offsets, so
-  // grid, padding, font or Minimalist size changes stay glued.
-  // Retargeting mid-flight keeps velocity, so rapid clicks glide to
-  // the latest instead of restarting a fixed tween. Omega 26 settles
-  // a full-width jump in ~0.3s with no overshoot past its segment.
+  // Sliding indicator: same glide as the Tasks filter — a plain CSS
+  // transition (transform + width, 240ms, var(--ease) in styles.css)
+  // retargeting from wherever the pill is on rapid clicks. The old JS
+  // velocity spring read glitchy next to it. JS only measures the real
+  // button (offsetLeft / offsetWidth, like the tab indicator), never
+  // hardcoded offsets, so grid, padding, font or Minimalist size
+  // changes stay glued; width is painted true (not scaleX), so the 8px
+  // radius and hairline never stretch on the wide "Until off" segment.
   const motionOK = useMotionOK();
   const awakeBoxRef = useRef<HTMLDivElement>(null);
   const awakeBtnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const awakeIndRef = useRef<HTMLSpanElement>(null);
-  const awakeSpring = useRef<{ x: Spring; w: Spring; raf: number } | null>(null);
+  const awakePlaced = useRef(false);
   const awakeSeg = Math.max(0, (AWAKE_DURATIONS as readonly number[]).indexOf(shownMin));
-  const placeAwakeInd = () => {
+  // Ref mirror so the ResizeObserver below subscribes once: re-subscribing
+  // per segment would fire its initial callback and snap the pill
+  // mid-glide, killing the transition it is meant to protect.
+  const awakeSegRef = useRef(awakeSeg);
+  awakeSegRef.current = awakeSeg;
+  const placeAwakeInd = (animate: boolean) => {
     const ind = awakeIndRef.current;
-    const btn = awakeBtnRefs.current[awakeSeg];
+    const btn = awakeBtnRefs.current[awakeSegRef.current];
     if (!ind) return;
     if (!btn) { ind.style.opacity = "0"; return; }
     ind.style.opacity = "1";
     // Transform is relative to the indicator's own laid-out spot, so
-    // subtract its offsetLeft. Width is painted true (not scaleX), so
-    // the 8px radius and hairline never stretch on wide segments.
+    // subtract its offsetLeft.
     const tx = btn.offsetLeft - ind.offsetLeft;
     const tw = btn.offsetWidth;
-    const now = performance.now();
-    const paint = (x: number, w: number) => {
-      ind.style.transform = `translate3d(${x}px, 0, 0)`;
-      ind.style.width = `${w}px`;
-    };
-    if (!motionOK || !awakeSpring.current) {
-      if (awakeSpring.current) cancelAnimationFrame(awakeSpring.current.raf);
-      awakeSpring.current = {
-        x: { x: tx, v: 0, target: tx, t0: now },
-        w: { x: tw, v: 0, target: tw, t0: now },
-        raf: 0,
-      };
-      paint(tx, tw);
+    if (!animate) {
+      // First paint / resize / reduced motion: snap with the transition
+      // suspended, then reflow and restore, so the pill never glides in
+      // from segment 0 (transitions.dev tabs-sliding rule).
+      ind.style.transition = "none";
+      ind.style.transform = `translate3d(${tx}px, 0, 0)`;
+      ind.style.width = `${tw}px`;
+      void ind.offsetWidth;
+      ind.style.transition = "";
       return;
     }
-    const st = awakeSpring.current;
-    st.x = springRetarget(st.x, now, tx, 26);
-    st.w = springRetarget(st.w, now, tw, 26);
-    if (st.raf) return;
-    const step = (t: number) => {
-      const a = springAt(st.x, t, 26);
-      const b = springAt(st.w, t, 26);
-      paint(a.x, b.x);
-      st.raf = a.done && b.done ? 0 : requestAnimationFrame(step);
-    };
-    st.raf = requestAnimationFrame(step);
+    ind.style.transform = `translate3d(${tx}px, 0, 0)`;
+    ind.style.width = `${tw}px`;
   };
   // Layout effect paints before first frame, so no flash at segment 0
-  // when the saved duration is another segment; first paint snaps
-  // (no spring yet), later segment changes glide. Reduced motion /
-  // reduce-GPU (motionOK off) always snaps.
-  useLayoutEffect(placeAwakeInd, [awakeSeg, motionOK]);
+  // when the saved duration is another segment; first paint snaps,
+  // later segment changes glide. Reduced motion / reduce-GPU
+  // (motionOK off) always snaps.
+  useLayoutEffect(() => {
+    placeAwakeInd(motionOK && awakePlaced.current);
+    awakePlaced.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awakeSeg, motionOK]);
   useEffect(() => {
     const box = awakeBoxRef.current;
     if (!box || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(placeAwakeInd);
+    const ro = new ResizeObserver(() => placeAwakeInd(false));
     ro.observe(box);
     awakeBtnRefs.current.forEach((b) => { if (b) ro.observe(b); });
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [awakeSeg, motionOK]);
-  useEffect(() => () => {
-    if (awakeSpring.current) cancelAnimationFrame(awakeSpring.current.raf);
   }, []);
   useNow(500, f.endsAt !== null); // tick only while the timer runs
   useEvent<{ text: string; copied: boolean }>("ocr-result", ({ text }) => {
@@ -293,7 +284,7 @@ export function Tools() {
         </div>
         <div ref={awakeBoxRef} className="awake-durs" role="group" aria-label="Keep awake duration">
           {/* Hidden until the layout effect measures the active button;
-              the spring then owns transform/opacity imperatively. */}
+              placement then owns transform/opacity imperatively. */}
           <span ref={awakeIndRef} className="awake-dur-ind" aria-hidden="true" style={{ opacity: 0 }} />
           {AWAKE_DURATIONS.map((m, i) => (
             <button
