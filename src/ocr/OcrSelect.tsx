@@ -104,7 +104,7 @@ export function OcrSelect() {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(tmp, 0, 0, tw, th, x, y, w, h);
         ctx.imageSmoothingEnabled = true;
-      } else {
+      } else if (sh.kind === "text") {
         ctx.font = `600 ${Math.round(18 * dpr)}px system-ui, sans-serif`;
         ctx.textBaseline = "top";
         ctx.fillText(sh.text, sh.at.x * dpr, sh.at.y * dpr);
