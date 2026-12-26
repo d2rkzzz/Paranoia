@@ -27,9 +27,9 @@
     "@tauri-apps/cli": "^2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@vitejs/plugin-react": "^5",
+    "@vitejs/plugin-react": "^6",
     "esbuild": "^0.28.2",
-    "typescript": "~5.9",
-    "vite": "^7"
+    "typescript": "~7.1",
+    "vite": "^8"
   }
 }
