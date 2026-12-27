@@ -535,7 +535,7 @@ fn capture(app: &AppHandle, seq: u32, last_seq: &mut u32) {
             if unsafe { GetClipboardSequenceNumber() } != seq {
                 return;
             }
-            if !text.trim().is_empty() {
+            if !text.trim().is_empty() && !capture_secret(&text) {
                 let text: String = text.chars().take(MAX_TEXT).collect();
                 let hash = hash_bytes(text.as_bytes());
                 added = store.push(ClipItem {
@@ -964,22 +964,32 @@ fn looks_secret(text: &str) -> bool {
     for pat in ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "akia", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "aiza"] {
         if lower.contains(pat) { return true; }
     }
-    for pat in ["password=", "password:", "passwd=", "pwd=", "api_key=", "api-key=", "apikey=", "secret=", "token="] {
-        if lower.contains(pat) { return true; }
-    }
+    if has_secret_assignment(&lower) { return true; }
     // Email anywhere.
     if t.split_whitespace().any(|w| {
         let mut it = w.split('@');
         matches!((it.next(), it.next(), it.next()), (Some(a), Some(b), None) if !a.is_empty() && b.contains('.'))
     }) { return true; }
-    // JWT shape: three base64url segments.
-    let parts: Vec<&str> = t.split('.').collect();
-    if parts.len() == 3 && parts.iter().all(|p| p.len() >= 8 && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')) {
-        return true;
-    }
+    if is_jwt_shape(t) { return true; }
     // Bare OTP / PIN.
     if (4..=8).contains(&t.len()) && t.chars().all(|c| c.is_ascii_digit()) { return true; }
-    // Luhn-valid card-like run.
+    is_luhn_card(t)
+}
+
+fn has_secret_assignment(lower: &str) -> bool {
+    ["password=", "password:", "passwd=", "pwd=", "api_key=", "api-key=", "apikey=", "secret=", "token="]
+        .iter()
+        .any(|pat| lower.contains(pat))
+}
+
+/// JWT shape: three base64url segments.
+fn is_jwt_shape(t: &str) -> bool {
+    let parts: Vec<&str> = t.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| p.len() >= 8 && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+}
+
+/// Luhn-valid card-like run.
+fn is_luhn_card(t: &str) -> bool {
     let digits: String = t.chars().filter(|c| c.is_ascii_digit()).collect();
     if (13..=19).contains(&digits.len()) && t.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '-') {
         let mut sum = 0u32;
@@ -991,6 +1001,42 @@ fn looks_secret(text: &str) -> bool {
         if sum % 10 == 0 { return true; }
     }
     false
+}
+
+/// True when `pat` appears at a word boundary followed by at least
+/// `min_tail` token characters, so "slovakia" or a bare "sk-" in prose
+/// does not count as a key.
+fn has_prefixed_token(lower: &str, pat: &str, min_tail: usize) -> bool {
+    let bytes = lower.as_bytes();
+    let mut from = 0;
+    while let Some(pos) = lower[from..].find(pat) {
+        let start = from + pos;
+        let boundary = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let tail = lower[start + pat.len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .count();
+        if boundary && tail >= min_tail { return true; }
+        from = start + pat.len();
+    }
+    false
+}
+
+/// Capture-time skip: high-confidence secrets are never recorded, even
+/// when the source app did not mark the copy private. Narrower than
+/// looks_secret on purpose: plain emails and bare OTP/PIN codes are
+/// still recorded (they are common, low-value copies, and silently
+/// dropping them reads as lost history). Existing history is untouched;
+/// snippets the user saves on purpose are not filtered either.
+fn capture_secret(text: &str) -> bool {
+    let t = text.trim();
+    let lower = t.to_lowercase();
+    if lower.contains("private key-----") { return true; }
+    if has_prefixed_token(&lower, "bearer ", 10) { return true; }
+    for pat in ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "akia", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "aiza"] {
+        if has_prefixed_token(&lower, pat, 8) { return true; }
+    }
+    has_secret_assignment(&lower) || is_jwt_shape(t) || is_luhn_card(t)
 }
 
 fn ask_paste_allowed(kind: &str, text: &str) -> bool {
@@ -1448,6 +1494,34 @@ mod tests {
         assert!(looks_secret("aaaaaaaa.bbbbbbbb.cccccccc"));
         assert!(!looks_secret("hello world notes"));
         assert!(!looks_secret("meeting at 1735689600000"));
+    }
+    #[test]
+    fn capture_skips_high_confidence_secrets() {
+        // Token prefixes with a real tail, assignments, JWT, card,
+        // bearer header and private-key blocks never get recorded.
+        assert!(capture_secret("sk-proj-1234567890abcdef"));
+        assert!(capture_secret("ghp_1234567890abcdefghij"));
+        assert!(capture_secret("AKIAIOSFODNN7EXAMPLE"));
+        assert!(capture_secret("xoxb-1234567890-abcdefghij"));
+        assert!(capture_secret("AIzaSyA1234567890abcdefghijklmnopqrstu"));
+        assert!(capture_secret("Authorization: Bearer abcdefghij1234567890"));
+        assert!(capture_secret("password=hunter2hunter2"));
+        assert!(capture_secret("https://example.com/cb?token=abcdef123456"));
+        assert!(capture_secret("aaaaaaaa.bbbbbbbb.cccccccc"));
+        assert!(capture_secret("4242 4242 4242 4242"));
+        assert!(capture_secret("-----BEGIN PRIVATE KEY-----"));
+    }
+    #[test]
+    fn capture_keeps_ordinary_copies() {
+        // Emails and bare OTP/PIN codes are recorded on purpose; only
+        // the Command Bar display filter hides them.
+        assert!(!capture_secret("mail a@b.co hi"));
+        assert!(!capture_secret("123456"));
+        assert!(!capture_secret("hello world notes"));
+        assert!(!capture_secret("meeting at 1735689600000"));
+        assert!(!capture_secret("trip to slovakia2024"));
+        assert!(!capture_secret("the sk- prefix means secret key"));
+        assert!(!capture_secret("bearer of bad news"));
     }
     #[test]
     fn ask_paste_rechecks_secret_filter() {
