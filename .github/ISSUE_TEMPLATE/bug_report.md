@@ -18,7 +18,7 @@ A clear description of the bug.
 **Your setup**
 - Windows version (10/11, build if you know it):
 - Paranoia version:
-- Notch style (Classic / Floating / Glass):
+- Notch style (Notch / Island / Glass):
 - Music app involved, if any (Spotify, Chrome/YouTube, ...):
 
 **Screenshots / video**

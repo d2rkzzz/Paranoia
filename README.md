@@ -77,6 +77,11 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
 - **Shelf.** Drag files onto the notch to keep them handy. Open, show in Explorer, or
   copy to paste elsewhere. Deleted a to-do or a Shelf item by mistake? Undo puts it
   back in the same spot.
+- **Year badge.** Settings > About shows a small badge with the year you first ran
+  Paranoia on this PC, taken from a first-run date stored locally.
+- **Developer mode.** Off by default in Settings > General. It adds screenshot tools
+  for the Glass style: Show in screenshots, and Export screenshot PNG (Ctrl+Alt+P),
+  which saves the pill or open panel, live Glass look included, to Pictures/Screenshots.
 - **Overlays.** Volume, brightness, Caps Lock and keyboard-language changes appear in
   the notch. Bluetooth devices (headphones, controllers, mice, keyboards) flash in the
   pill when they connect, with battery level when Windows reports it. Each overlay has
@@ -142,7 +147,9 @@ before downloading or installing anything. Turn it off in Settings if you would 
 
 > **SmartScreen warning?** The installer isn't code-signed yet, so Windows may show
 > "Windows protected your PC" the first time. That's expected for an unsigned build and
-> doesn't mean the file is infected. Click **More info**, then **Run anyway**.
+> doesn't mean the file is infected. Click **More info**, then **Run anyway**. If you want
+> to check the download first, every release ships a `SHA256SUMS.txt`; compare it with
+> `Get-FileHash .\Paranoia_0.5.2_x64-setup.exe` in PowerShell.
 
 Prefer a package manager? Paranoia is on
 [Chocolatey](https://community.chocolatey.org/packages/paranoia):
@@ -150,6 +157,10 @@ Prefer a package manager? Paranoia is on
 ```powershell
 choco install paranoia
 ```
+
+Chocolatey moderation is slow, so that package can lag behind: it currently
+serves 0.3.5 while the GitHub release above is 0.5.2, so the GitHub
+download is the current one.
 
 Scoop works too, from Paranoia's own bucket:
 
@@ -230,7 +241,7 @@ applies live:
 ## Privacy
 
 - No account, sign-in, analytics, telemetry, license server or backend. Nothing to unlock.
-- Local data lives in `%APPDATA%\com.paranoia.desktop\`. Settings, to-dos, stored notification titles and bodies, and the last OCR result are plain JSON files. Your Gemini key, calendar links, clipboard history and clipboard images are sealed with Windows DPAPI for your user account, so another Windows user, or a copied folder on another PC, cannot read them. A portable folder moved to a new PC keeps the sealed copies safe, but you may need to re-enter your key and calendar links there. Clear clipboard history in **Settings → Clipboard & OCR** if you copied something sensitive from an app that doesn't mark it private.
+- Local data lives in `%APPDATA%\com.paranoia.desktop\`. Settings, to-dos and stored notification titles and bodies (newest 200) are plain JSON files. The last OCR result is kept in memory only and is gone on restart. Your Gemini key, calendar links, clipboard history and clipboard images are sealed with Windows DPAPI for your user account, so another Windows user, or a copied folder on another PC, cannot read them. A portable folder moved to a new PC keeps the sealed copies safe, but you may need to re-enter your key and calendar links there. Clear clipboard history in **Settings → Clipboard & OCR** if you copied something sensitive from an app that doesn't mark it private.
 - Network calls go only to the free services you actually use: `lrclib.net`,
   `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `api.aladhan.com`,
   `open.er-api.com`, `generativelanguage.googleapis.com` (only with your key), your own
@@ -238,7 +249,8 @@ applies live:
   **Settings → General → Check for updates automatically** is on; it asks GitHub for the
   latest release and sends no data about you). Weather and prayer requests
   include your coordinates, rounded to about 1 km, so the services can answer for your area. The allow-list is enforced per window in
-  `src-tauri/capabilities/`.
+  `src-tauri/capabilities/`. The full list of what is stored, read and sent is in
+  [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Light on resources
 
@@ -253,8 +265,9 @@ panel surface open, loop animations (beatwaves, spinning cover, title effects) s
 at a reduced frame rate, and nothing animates where it can't be seen. The Ask window is
 created on first use, not kept alive hidden from startup. If your GPU still complains,
 Reduce GPU usage also freezes the looping animations. Check it yourself in Task Manager:
-both `paranoia.exe` and the WebView2 GPU process should sit at or near 0% while idle,
-and stay low while music plays.
+while idle, `paranoia.exe` and the WebView2 GPU process should use very little CPU.
+Exact numbers vary by PC, and Glass costs more than the other styles because it
+frosts the live screen.
 
 ## Known limitations
 
@@ -281,7 +294,8 @@ Honest list, so there are no surprises:
 
 ## Build from source
 
-You need Windows 10 1809+ or Windows 11 (64-bit), [Node.js](https://nodejs.org) 20+,
+Paranoia is developed and tested on Windows 11 (64-bit); Windows 10 1809+ should
+also work. You need [Node.js](https://nodejs.org) 22+,
 [Rust](https://rustup.rs) stable (MSVC), and the Microsoft C++ Build Tools with the
 **Desktop development with C++** workload. WebView2 is already part of Windows.
 
@@ -306,17 +320,21 @@ assets/icon.svg          app icon source (black glass pill, violet + amber dots)
 assets/readme/           screenshots used in this README
 src/                     React + TypeScript UI (one bundle, picked per window)
   notch/                 Notch shell, Home, Calendar, To-do, Tools, Shelf, Clipboard
-  ask/                   Ask Paranoia + Translate
-  settings/              Settings window
-  widgets/               the 9 widgets
+  ask/                   Ask Paranoia, Translate, Command Bar
+  settings/              Settings window (About page included)
+  about/  alarm/  ocr/   About badge card, fullscreen alarm, OCR/snip overlay
+  widgets/  ui/          the 9 widgets; shared controls and icons
   lib/                   store, Gemini, LRCLIB, quick math/FX, iCal, weather/prayer/moon
 src-tauri/               Rust: windows, tray, shortcuts, SMTC media, OCR, clipboard
+tools/                   version and network-import checks run in CI
 tests/logic.test.ts      logic checks
 ```
 
 ## Contributing
 
-Issues and pull requests are welcome. If you change behavior, run `npm run typecheck` and
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for the
+setup and [SECURITY.md](SECURITY.md) for reporting a vulnerability. If you change
+behavior, run `npm run typecheck` and
 `npm run test:logic` before opening a PR, and keep the two house rules: everything stays
 local (no new network calls without a good reason), and idle means idle (no always-on
 animations or fast pollers).
@@ -329,6 +347,9 @@ animations or fast pollers).
 - Weather and geocoding by [Open-Meteo](https://open-meteo.com).
 - Prayer times by [Aladhan](https://aladhan.com).
 - Currency rates by [open.er-api.com](https://open.er-api.com).
+- The Glass backdrop is drawn by the `rf-glass` crate from
+  [rustyfiles](https://github.com/gelenmedya/rustyfiles) (MIT), used as published;
+  see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - Built with [Tauri](https://tauri.app), React and Rust.
 - Paranoia is free. If it earns a place on your screen, you can
   [buy me a coffee](https://ko-fi.com/d2rkzzz).

@@ -15,6 +15,7 @@ writes the Windows startup registry key.
 | Data | Where |
 | --- | --- |
 | Settings, to-dos, notes, calendar cache, shelf list | local key-value store |
+| Notification titles and bodies (newest 200, if the mirror is on) | local key-value store |
 | Clipboard history (text, images, copied file lists; pinned items kept) | local store + clipboard image folder |
 | API keys you paste in Settings (e.g. Gemini) | local store, never logged |
 | Crash log (`crash.log`, rotating, 1 MB cap) | app-data folder; never contains clipboard text, keys, or note/task text |
@@ -46,9 +47,10 @@ only when you press Save.
 
 The last Smart OCR result is not stored: Paranoia keeps it in memory only
 for the current session (so it stays visible in Tools until you clear it),
-never writes it to disk, and it is gone when Paranoia restarts. The text is
-still copied to the Windows clipboard, like any copy, and is never recorded
-in Paranoia's clipboard history.
+never writes it to disk, and it is gone when Paranoia restarts. Older builds
+kept a copy in the webview's local storage; current builds delete that copy
+on start. The text is still copied to the Windows clipboard, like any copy,
+and is never recorded in Paranoia's clipboard history.
 
 ## Read from Windows
 
@@ -56,7 +58,11 @@ in Paranoia's clipboard history.
 - Volume, brightness, Bluetooth, battery and similar system status.
 - Notifications mirror, only after you enable it in Settings.
 - Clipboard contents, except formats other apps mark private
-  (password-manager exclusions are honoured and never read).
+  (password-manager exclusions are honoured and never read). Copies that
+  look like high-confidence secrets (API keys, bearer tokens, private-key
+  blocks, card numbers) are not recorded either, even when the source app
+  did not mark them private. Plain emails and short numeric codes are
+  still recorded.
 - Files you drag onto the Shelf, and screen pixels for OCR / Glass
   capture, only while those features are in use.
 
@@ -69,11 +75,13 @@ All requests go through `src/lib/net.ts` and the allow-list in
 | Service | Why | What is sent |
 | --- | --- | --- |
 | lrclib.net | synced lyrics | track title, artist, album, duration |
-| api.github.com | update check / release info | version check only |
-| Open-Meteo | weather | the location you set |
-| Aladhan | prayer times | the location you set |
-| open.er-api.com | currency rates | currency codes |
-| Google / iCloud CalDAV | calendar sync, if you connect it | your calendar credentials go to that provider only |
-| Google Gemini | Ask AI, if you add your own key | the text you type in Ask |
+| api.github.com | update check | a request for the latest release; nothing about you |
+| github.com | update download, when you accept one | a download request for the release file |
+| geocoding-api.open-meteo.com | city search in Settings | the place name you type |
+| api.open-meteo.com | weather | your coordinates, rounded to 2 decimals (about 1 km) |
+| api.aladhan.com | prayer times | your coordinates, rounded to 2 decimals (about 1 km) |
+| open.er-api.com | currency rates | a request for USD-based rates |
+| calendar.google.com / iCloud calendar hosts | calendar, if you paste a link | a fetch of the secret or public iCal link you pasted; there is no sign-in and no password |
+| generativelanguage.googleapis.com | Ask and Translate, if you add your own key | the text you type, and your key in a header to Google |
 
 Nothing else leaves the device. There is no Paranoia server.
