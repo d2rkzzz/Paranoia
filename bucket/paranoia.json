@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/d2rkzzz/Paranoia/releases/download/v0.5.2/Paranoia_0.5.2_x64-setup.exe",
-            "hash": "0360a1c9741d164f61657b1e289d145e28cb9e767371c20f5c2122a261ea2c84"
+            "hash": "67630624823956881e8fc8873f748d7edf1e37be87215642dc2c5c9eaa485f80"
         }
     },
     "installer": {
