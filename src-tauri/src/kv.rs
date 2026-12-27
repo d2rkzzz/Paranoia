@@ -27,14 +27,12 @@ pub fn backup_corrupt(path: &std::path::Path) -> bool {
 
 /// DPAPI (per-user) protection for secrets at rest. Stored form is
 /// "dpapi:v1:<base64>"; anything else is legacy plaintext and is
-/// upgraded on the next persist. If protection itself fails the
-/// plaintext is kept rather than losing the user's setting.
-pub(crate) fn protect(plain: &str) -> String {
+/// upgraded on the next persist. None if protection fails: callers
+/// must refuse the write, never fall back to plaintext on disk.
+pub(crate) fn protect(plain: &str) -> Option<String> {
     use base64::Engine;
-    match dpapi(plain.as_bytes(), true) {
-        Some(bytes) => format!("dpapi:v1:{}", base64::engine::general_purpose::STANDARD.encode(bytes)),
-        None => plain.to_string(),
-    }
+    dpapi(plain.as_bytes(), true)
+        .map(|bytes| format!("dpapi:v1:{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 pub(crate) fn unprotect(stored: &str) -> Option<String> {
@@ -75,7 +73,7 @@ fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
 
 /// Settings copy safe to write to disk: the Gemini key and calendar
 /// links (secret URLs) are DPAPI-encrypted; memory keeps plaintext.
-fn for_disk(map: &Map<String, Value>) -> Map<String, Value> {
+fn for_disk(map: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut out = map.clone();
     let parked: Vec<(&str, Option<String>)> = [("geminiKey", "__sealedGeminiKey"), ("icalUrls", "__sealedIcalUrls")]
         .iter()
@@ -84,20 +82,17 @@ fn for_disk(map: &Map<String, Value>) -> Map<String, Value> {
     if let Some(settings) = out.get_mut("settings").and_then(|v| v.as_object_mut()) {
         if let Some(key) = settings.get("geminiKey").and_then(|v| v.as_str()) {
             if !key.is_empty() && !key.starts_with("dpapi:v1:") {
-                let sealed = protect(key);
+                let sealed = protect(key).ok_or("could not seal Gemini key; save refused")?;
                 settings.insert("geminiKey".into(), Value::String(sealed));
             }
         }
         if let Some(urls) = settings.get("icalUrls") {
             if urls.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
-                // Only replace the array with a sealed string. If DPAPI
-                // fails, protect() returns plaintext; storing that as a
-                // string would blank the links on next boot. The plain
-                // array is the legacy form and loads back fine.
-                let sealed = protect(&urls.to_string());
-                if sealed.starts_with("dpapi:v1:") {
-                    settings.insert("icalUrls".into(), Value::String(sealed));
-                }
+                // Fail closed: a DPAPI failure refuses the whole save
+                // instead of writing secret calendar links in plain.
+                let sealed = protect(&urls.to_string())
+                    .ok_or("could not seal calendar links; save refused")?;
+                settings.insert("icalUrls".into(), Value::String(sealed));
             }
         }
         // Secrets sealed by another Windows user (portable folder moved
@@ -123,7 +118,7 @@ fn for_disk(map: &Map<String, Value>) -> Map<String, Value> {
     // sits in its normal field (merged above) or nowhere.
     out.remove("__sealedGeminiKey");
     out.remove("__sealedIcalUrls");
-    out
+    Ok(out)
 }
 
 /// Inverse of for_disk, applied once at load. A value that cannot be
@@ -249,7 +244,7 @@ impl Kv {
 
     fn persist(&self, map: &Map<String, Value>) -> Result<(), String> {
         if self.blocked { return Err("data file could not be backed up; writes paused to protect it".into()); }
-        let s = serde_json::to_string_pretty(&for_disk(map)).map_err(|e| e.to_string())?;
+        let s = serde_json::to_string_pretty(&for_disk(map)?).map_err(|e| e.to_string())?;
         let tmp = self.path.with_extension("json.tmp");
         fs::write(&tmp, s).map_err(|e| format!("could not save data: {e}"))?;
         fs::rename(&tmp, &self.path).map_err(|e| format!("could not save data: {e}"))
@@ -416,7 +411,7 @@ pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: S
 
 #[cfg(test)]
 mod tests {
-    use super::redacted;
+    use super::{for_disk, redacted};
     use serde_json::json;
 
     fn settings() -> serde_json::Value {
@@ -457,5 +452,15 @@ mod tests {
         // Non-settings keys pass through unchanged for every window.
         let other = json!({ "geminiKey": "x" });
         assert_eq!(redacted("todos", &other, "ocr"), other);
+    }
+
+    #[test]
+    fn for_disk_never_writes_plain_secrets() {
+        let mut map = serde_json::Map::new();
+        map.insert("settings".into(), settings());
+        let out = for_disk(&map).expect("DPAPI seal");
+        let st = &out["settings"];
+        assert!(st["geminiKey"].as_str().unwrap().starts_with("dpapi:v1:"));
+        assert!(st["icalUrls"].as_str().unwrap().starts_with("dpapi:v1:"));
     }
 }

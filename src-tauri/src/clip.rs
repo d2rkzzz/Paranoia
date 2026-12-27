@@ -95,6 +95,9 @@ pub struct ClipItem {
 
 pub struct ClipStore {
     dir: PathBuf,
+    /// History file unreadable and its backup failed: refuse saves so
+    /// the original bytes are never overwritten (same rule as kv).
+    blocked: bool,
     items: Mutex<Vec<ClipItem>>,
     own_seq: AtomicU32,
     suppress_until: AtomicU64,
@@ -203,6 +206,7 @@ impl ClipStore {
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("history.json");
         let raw = fs::read_to_string(&path);
+        let mut blocked = false;
         let mut items: Vec<ClipItem> = match raw {
             Ok(s) => {
                 // History is DPAPI-sealed at rest; legacy plaintext
@@ -214,7 +218,7 @@ impl ClipStore {
                 let plain = match crate::kv::unprotect(s.trim()) {
                     Some(p) => p,
                     None if s.trim_start().starts_with("dpapi:v1:") => {
-                        crate::kv::backup_corrupt(&path);
+                        blocked = !crate::kv::backup_corrupt(&path);
                         "[]".to_string()
                     }
                     None => s,
@@ -223,14 +227,14 @@ impl ClipStore {
                     Ok(v) => v,
                     Err(_) => {
                         // Back the corrupt file up before any save overwrites it.
-                        crate::kv::backup_corrupt(&path);
+                        blocked = !crate::kv::backup_corrupt(&path);
                         Vec::new()
                     }
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(_) => {
-                crate::kv::backup_corrupt(&path);
+                blocked = !crate::kv::backup_corrupt(&path);
                 Vec::new()
             }
         };
@@ -256,6 +260,7 @@ impl ClipStore {
         // Clear after PC restart (default on): boot time from uptime.
         // Store last boot in clipboard dir; new boot + setting on clears
         // unpinned only, pinned stay.
+        let mut boot_removed: Vec<ClipItem> = Vec::new();
         {
             let boot_ms = now_ms().saturating_sub(unsafe { GetTickCount64() });
             let boot_path = dir.join("boot.json");
@@ -265,20 +270,19 @@ impl ClipStore {
                 .and_then(|s| s.get("clipboardClearOnRestart").and_then(|v| v.as_bool()))
                 .unwrap_or(true);
             if clear_on && last_boot != 0 && boot_ms.abs_diff(last_boot) > 120_000 {
-                let removed: Vec<ClipItem> = items.iter().filter(|x| !x.pinned).cloned().collect();
+                boot_removed = items.iter().filter(|x| !x.pinned).cloned().collect();
                 items.retain(|x| x.pinned);
-                for it in removed.iter().filter(|x| x.kind == "image") { remove_image(&dir, &it.image); }
             }
             let _ = fs::write(&boot_path, boot_ms.to_string());
         }
-        let store = ClipStore { dir, items: Mutex::new(Vec::new()), own_seq: AtomicU32::new(0), suppress_until: AtomicU64::new(0) };
+        let store = ClipStore { dir, blocked, items: Mutex::new(Vec::new()), own_seq: AtomicU32::new(0), suppress_until: AtomicU64::new(0) };
         let trimmed = trim(&mut items);
-        if !trimmed.is_empty() && store.save(&items).is_ok() {
-            for it in trimmed.iter().filter(|x| x.kind == "image") {
+        // One save; image files are deleted only after it lands, so a
+        // refused/failed save (blocked backup, DPAPI) loses nothing.
+        if store.save(&items).is_ok() {
+            for it in trimmed.iter().chain(boot_removed.iter()).filter(|x| x.kind == "image") {
                 remove_image(&store.dir, &it.image);
             }
-        }
-        if store.save(&items).is_ok() {
             for f in &migrated_plain { remove_image(&store.dir, f); }
         }
         if let Ok(mut slot) = store.items.lock() {
@@ -288,6 +292,9 @@ impl ClipStore {
     }
 
     fn save(&self, items: &[ClipItem]) -> Result<(), String> {
+        if self.blocked {
+            return Err("clipboard history could not be backed up; writes paused to protect it".into());
+        }
         let stored: Vec<ClipItem> = items
             .iter()
             .map(|it| {
@@ -298,7 +305,8 @@ impl ClipStore {
                 it
             })
             .collect();
-        let s = crate::kv::protect(&serde_json::to_string(&stored).map_err(|e| e.to_string())?);
+        let s = crate::kv::protect(&serde_json::to_string(&stored).map_err(|e| e.to_string())?)
+            .ok_or("could not seal clipboard history; save refused")?;
         let tmp = self.dir.join("history.json.tmp");
         fs::write(&tmp, s).map_err(|e| format!("could not save clipboard history: {e}"))?;
         fs::rename(tmp, self.dir.join("history.json"))
@@ -495,6 +503,11 @@ fn capture(app: &AppHandle, seq: u32, last_seq: &mut u32) {
             let _ = clipboard_win::raw::get_file_list(&mut paths);
         }
         let files = sanitize_files(paths);
+        // Read may have raced a newer (possibly private) copy: if the
+        // sequence moved, discard; that copy gets its own event.
+        if unsafe { GetClipboardSequenceNumber() } != seq {
+            return;
+        }
         if !files.is_empty() {
             let hash = hash_bytes(files.join("\n").to_lowercase().as_bytes());
             let text = files
@@ -519,6 +532,9 @@ fn capture(app: &AppHandle, seq: u32, last_seq: &mut u32) {
     if !added {
         let Ok(mut cb) = arboard::Clipboard::new() else { return };
         if let Ok(text) = cb.get_text() {
+            if unsafe { GetClipboardSequenceNumber() } != seq {
+                return;
+            }
             if !text.trim().is_empty() {
                 let text: String = text.chars().take(MAX_TEXT).collect();
                 let hash = hash_bytes(text.as_bytes());
@@ -536,6 +552,9 @@ fn capture(app: &AppHandle, seq: u32, last_seq: &mut u32) {
                 });
             }
         } else if let Ok(img) = cb.get_image() {
+            if unsafe { GetClipboardSequenceNumber() } != seq {
+                return;
+            }
             if (img.width as u64) * (img.height as u64) > MAX_IMAGE_PIXELS || img.bytes.len() > MAX_IMAGE_BYTES {
                 return;
             }
@@ -974,6 +993,10 @@ fn looks_secret(text: &str) -> bool {
     false
 }
 
+fn ask_paste_allowed(kind: &str, text: &str) -> bool {
+    kind == "text" && !looks_secret(text)
+}
+
 #[derive(Serialize)]
 pub struct SafeClip { pub id: u64, pub text: String }
 
@@ -1185,12 +1208,31 @@ pub async fn clip_paste(app: AppHandle, window: tauri::WebviewWindow, store: Sta
         return Err("not allowed".into());
     }
     let item = store.items.lock().ok().and_then(|i| i.iter().find(|x| x.id == id).cloned()).ok_or("not found")?;
+    // Ask only ever sees safe-list rows; re-check here so sequential
+    // ids cannot enumerate filtered secrets (or non-text entries).
+    if window.label() == "ask" && !ask_paste_allowed(&item.kind, &item.text) {
+        return Err("not allowed".into());
+    }
     let dir = store.dir.clone();
     let target = crate::notch::paste_target(&app);
     let own = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
     tauri::async_runtime::spawn_blocking(move || paste_blocking(app, dir, item, target, own, None))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Read clipboard text only if it is still the same, unmarked copy
+/// after the read: a private copy landing mid-read is never used.
+fn read_clipboard_text_safe() -> Option<String> {
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    if excluded_by_source() {
+        return None;
+    }
+    let text = arboard::Clipboard::new().ok()?.get_text().ok()?;
+    if unsafe { GetClipboardSequenceNumber() } != seq || excluded_by_source() {
+        return None;
+    }
+    Some(text)
 }
 
 /// Paste plain text (a Quick Snippet) into the app that had focus
@@ -1212,16 +1254,10 @@ pub async fn paste_text(
     // {clipboard} resolves here: the notch never activates, so the
     // webview cannot read the clipboard. Private-marked clipboard
     // content is never read (excluded_by_source fails closed).
+    let prev = read_clipboard_text_safe();
     let (text, restore) = if text.contains("{clipboard}") {
-        if excluded_by_source() {
-            (text.replace("{clipboard}", ""), None)
-        } else {
-            let prev = arboard::Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok());
-            (text.replace("{clipboard}", prev.as_deref().unwrap_or("")), prev)
-        }
+        (text.replace("{clipboard}", prev.as_deref().unwrap_or("")), prev)
     } else {
-        let prev = if excluded_by_source() { None }
-            else { arboard::Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok()) };
         (text, prev)
     };
     let item = ClipItem {
@@ -1412,6 +1448,13 @@ mod tests {
         assert!(looks_secret("aaaaaaaa.bbbbbbbb.cccccccc"));
         assert!(!looks_secret("hello world notes"));
         assert!(!looks_secret("meeting at 1735689600000"));
+    }
+    #[test]
+    fn ask_paste_rechecks_secret_filter() {
+        assert!(ask_paste_allowed("text", "hello world notes"));
+        assert!(!ask_paste_allowed("text", "token=abc123"));
+        assert!(!ask_paste_allowed("image", ""));
+        assert!(!ask_paste_allowed("files", "notes.txt"));
     }
     #[test]
     fn sealed_image_name() {
