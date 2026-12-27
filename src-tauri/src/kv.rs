@@ -330,9 +330,11 @@ fn key_allowed(label: &str, key: &str, write: bool) -> bool {
     match key {
         // Every window renders from settings; only these three write it.
         "settings" => !write || matches!(label, "notch" | "settings" | "ask"),
-        // About owns the badge claim; notch stamps first run too.
-        "badgeToken" => label == "about",
-        "firstRunUtc" => matches!(label, "notch" | "about"),
+        // The About page renders inside the settings window (the "about"
+        // window is only the tray dialog), so settings owns the badge
+        // claim; notch stamps first run too.
+        "badgeToken" => matches!(label, "settings" | "about"),
+        "firstRunUtc" => matches!(label, "notch" | "settings" | "about"),
         // Settings shows these two; writes stay with their owners.
         "onboarded" => label == "settings",
         "updateLaterVersion" => matches!(label, "notch" | "settings"),
@@ -526,10 +528,14 @@ mod tests {
                 assert!(!key_allowed(label, key, false), "{label} read {key}");
             }
         }
-        // About owns its two keys (badge claim was silently refused before).
-        assert!(key_allowed("about", "badgeToken", true));
-        assert!(key_allowed("about", "firstRunUtc", true));
+        // About page lives in the settings window: it owns its two keys
+        // there (badge was silently refused under the "about" label).
+        assert!(key_allowed("settings", "badgeToken", true));
+        assert!(key_allowed("settings", "firstRunUtc", true));
+        assert!(key_allowed("settings", "firstRunUtc", false));
         assert!(!key_allowed("notch", "badgeToken", false));
+        assert!(!key_allowed("ask", "badgeToken", false));
+        assert!(!key_allowed("ask", "firstRunUtc", false));
         // Parked ciphertext and unknown keys are Rust-only for everyone.
         for label in ["notch", "settings", "ask", "about"] {
             assert!(!key_allowed(label, "__sealedGeminiKey", false));
