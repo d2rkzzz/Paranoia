@@ -107,8 +107,10 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 /// Wait for the old portable process (--after-pid) before the
-/// single-instance plugin can bounce this launch, then remove the
-/// renamed old exe. Called first thing in run().
+/// single-instance plugin can bounce this launch. Called first
+/// thing in run(). The renamed old exe is NOT removed here: it is
+/// the only fallback if this new build crashes on startup, so it
+/// stays until mark_healthy() proves this build runs.
 pub fn wait_after_pid() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--after-pid") {
@@ -124,10 +126,45 @@ pub fn wait_after_pid() {
             }
         }
     }
-    if let Some(dir) = portable_dir() {
+}
+
+/// This build reached the end of setup: give it 30 seconds of
+/// staying alive, then drop the previous exe kept as fallback.
+/// A crash inside that window leaves Paranoia.old.exe in place to
+/// rename back over Paranoia.exe by hand.
+pub fn mark_healthy() {
+    let Some(dir) = portable_dir() else { return };
+    // Only the real exe name proves the swap landed; running the
+    // .old/.new file by hand must not delete the fallback.
+    let is_main = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.file_name().and_then(|n| n.to_str()).map(|n| n.eq_ignore_ascii_case("Paranoia.exe")))
+        .unwrap_or(false);
+    if !is_main {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(30));
         let _ = std::fs::remove_file(dir.join("Paranoia.old.exe"));
         let _ = std::fs::remove_file(dir.join("Paranoia.new.exe"));
+    });
+}
+
+/// Absolute path to the system curl. A bare "curl.exe" searches
+/// the portable folder first, so a planted curl.exe beside the
+/// exe would run on update. Never fall back to the bare name.
+fn system_curl() -> Result<PathBuf, String> {
+    for var in ["SystemRoot", "windir"] {
+        if let Some(root) = std::env::var_os(var).map(PathBuf::from) {
+            if root.is_absolute() {
+                let curl = root.join("System32").join("curl.exe");
+                if curl.is_file() {
+                    return Ok(curl);
+                }
+            }
+        }
     }
+    Err("system curl.exe not found; nothing was changed".into())
 }
 
 fn download(url: &str, cap: u64) -> Result<Vec<u8>, String> {
@@ -137,13 +174,28 @@ fn download(url: &str, cap: u64) -> Result<Vec<u8>, String> {
         || url.contains("..") || url.contains(char::is_whitespace) {
         return Err("bad update link".into());
     }
-    let out = std::process::Command::new("curl.exe")
+    let mut child = std::process::Command::new(system_curl()?)
         .args(["-fsSL", "--max-time", "180", "--max-filesize", &cap.to_string(), url])
-        .output().map_err(|e| format!("download failed: {e}"))?;
-    if !out.status.success() || out.stdout.len() as u64 > cap {
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn().map_err(|e| format!("download failed: {e}"))?;
+    // Read at most cap+1 bytes ourselves: buffering all of stdout
+    // first would let a hostile or broken asset eat RAM before
+    // the size check ever runs.
+    let mut buf = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        use std::io::Read;
+        let _ = out.take(cap + 1).read_to_end(&mut buf);
+    }
+    if buf.len() as u64 > cap {
+        let _ = child.kill();
+        let _ = child.wait();
         return Err("update download failed; nothing was changed".into());
     }
-    Ok(out.stdout)
+    match child.wait() {
+        Ok(s) if s.success() => Ok(buf),
+        _ => Err("update download failed; nothing was changed".into()),
+    }
 }
 
 fn verify_signed(zip: &[u8], sig_b64: &[u8]) -> Result<(), String> {
@@ -252,6 +304,71 @@ fn zip_entry(zip: &[u8], want: &str) -> Result<Option<Vec<u8>>, String> {
     Ok(None)
 }
 
+/// Parse "v0.5.3" / "0.5.3-beta.1" into core + prerelease parts.
+fn parse_version(v: &str) -> Option<([u64; 3], Vec<String>)> {
+    let v = v.strip_prefix('v').unwrap_or(v).split('+').next()?;
+    let (core, pre) = match v.split_once('-') {
+        Some((c, p)) => (c, p.split('.').map(str::to_string).collect()),
+        None => (v, Vec::new()),
+    };
+    let mut parts = [0u64; 3];
+    let mut n = 0;
+    for p in core.split('.') {
+        if n == 3 || p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        parts[n] = p.parse().ok()?;
+        n += 1;
+    }
+    (n == 3).then_some((parts, pre))
+}
+
+/// Strictly newer, same rules as the frontend isNewer: a release
+/// beats its own prereleases, numeric prerelease parts compare
+/// numerically and sort before text parts.
+fn version_is_newer(remote: &str, local: &str) -> bool {
+    let (Some((a, ap)), Some((b, bp))) = (parse_version(remote), parse_version(local)) else {
+        return false;
+    };
+    if a != b {
+        return a > b;
+    }
+    match (ap.is_empty(), bp.is_empty()) {
+        (true, false) => return true,
+        (false, true) => return false,
+        (true, true) => return false,
+        (false, false) => {}
+    }
+    for i in 0..ap.len().max(bp.len()) {
+        let (Some(x), Some(y)) = (ap.get(i), bp.get(i)) else {
+            return ap.len() > bp.len();
+        };
+        let (nx, ny) = (x.parse::<u64>().ok(), y.parse::<u64>().ok());
+        match (nx, ny) {
+            (Some(nx), Some(ny)) if nx != ny => return nx > ny,
+            (Some(_), None) => return false,
+            (None, Some(_)) => return true,
+            _ if x != y => return x > y,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The release tag in the download URL must be a strictly newer
+/// version than this build, and the zip filename must carry that
+/// same version. A signed old zip is still a downgrade.
+fn update_version_ok(zip_url: &str, local: &str) -> bool {
+    let Some(rest) = zip_url.split("/releases/download/").nth(1) else {
+        return false;
+    };
+    let Some((tag, file)) = rest.split_once('/') else {
+        return false;
+    };
+    let ver = tag.strip_prefix('v').unwrap_or(tag);
+    file == format!("Paranoia_{ver}_x64-portable.zip") && version_is_newer(tag, local)
+}
+
 /// Portable in-place update: Rust downloads the release zip and its
 /// .sig, verifies the minisign signature before writing anything,
 /// then swaps Paranoia.exe in place (data folder untouched) and
@@ -274,6 +391,9 @@ pub async fn portable_update_apply(
     if !zip_url.ends_with("-portable.zip") || sig_url != format!("{zip_url}.sig") {
         return Err("bad update link".into());
     }
+    if !update_version_ok(&zip_url, env!("CARGO_PKG_VERSION")) {
+        return Err("that update is not newer than this version; nothing was changed".into());
+    }
     let zip = tauri::async_runtime::spawn_blocking(move || {
         let zip = download(&zip_url, 32 * 1024 * 1024)?;
         let sig = download(&sig_url, 64 * 1024)?;
@@ -287,8 +407,12 @@ pub async fn portable_update_apply(
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let staged = dir.join("Paranoia.new.exe");
     let old = dir.join("Paranoia.old.exe");
+    // A leftover .old means the last swap was never proven
+    // healthy; deleting it here would destroy the only fallback.
+    if old.exists() {
+        return Err("previous update not confirmed yet; keep Paranoia open a minute, then retry".into());
+    }
     std::fs::write(&staged, &exe_bytes).map_err(|e| format!("could not write the new exe: {e}"))?;
-    let _ = std::fs::remove_file(&old);
     if let Err(e) = std::fs::rename(&exe, &old) {
         let _ = std::fs::remove_file(&staged);
         return Err(format!("could not set the old exe aside: {e}"));
@@ -312,7 +436,7 @@ pub async fn portable_update_apply(
 
 #[cfg(test)]
 mod zip_tests {
-    use super::{crc32, zip_entry};
+    use super::{crc32, update_version_ok, version_is_newer, zip_entry};
 
     fn stored_zip(name: &str, data: &[u8]) -> Vec<u8> {
         let mut z = Vec::new();
@@ -354,6 +478,26 @@ mod zip_tests {
         let z = stored_zip("Paranoia.exe", b"MZhello");
         assert_eq!(zip_entry(&z, "Paranoia.exe").unwrap().unwrap(), b"MZhello");
         assert!(zip_entry(&z, "portable.txt").unwrap().is_none());
+    }
+
+    #[test]
+    fn downgrade_and_equal_updates_rejected() {
+        let url = |v: &str| format!(
+            "https://github.com/d2rkzzz/Paranoia/releases/download/v{v}/Paranoia_{v}_x64-portable.zip"
+        );
+        assert!(update_version_ok(&url("0.5.3"), "0.5.2"));
+        assert!(!update_version_ok(&url("0.5.2"), "0.5.2"));
+        assert!(!update_version_ok(&url("0.5.1"), "0.5.2"));
+        assert!(!update_version_ok(&url("0.4.9"), "0.5.2"));
+        // Tag and filename must agree.
+        assert!(!update_version_ok(
+            "https://github.com/d2rkzzz/Paranoia/releases/download/v9.9.9/Paranoia_0.5.1_x64-portable.zip",
+            "0.5.2",
+        ));
+        assert!(version_is_newer("0.5.3", "0.5.3-beta.1"));
+        assert!(!version_is_newer("0.5.3-beta.1", "0.5.3"));
+        assert!(version_is_newer("v0.5.3-beta.2", "0.5.3-beta.1"));
+        assert!(!version_is_newer("garbage", "0.5.2"));
     }
 
     #[test]

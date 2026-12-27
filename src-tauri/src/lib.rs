@@ -1007,6 +1007,9 @@ pub fn run() {
             if first && !autostarted {
                 sys::open_settings(&handle, Some("welcome"));
             }
+            // Setup finished: after 30s alive this build is proven,
+            // and the portable fallback exe can be dropped.
+            portable::mark_healthy();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
