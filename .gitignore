@@ -15,3 +15,9 @@ tsconfig.tsbuildinfo
 .env.*
 !.env.example
 *.local
+*.key
+*.pem
+*.p12
+*.dpapi
+/data.json
+/data/

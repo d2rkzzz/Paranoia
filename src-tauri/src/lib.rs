@@ -747,20 +747,12 @@ pub fn run() {
         .setup(move |app| {
             crash::init(portable::data_dir(app.handle()));
             if portable::is_portable() {
-                // Create data/clipboard and probe writability before
-                // registering the asset scope: allow_directory on a
-                // folder that does not exist yet left first-run
-                // thumbnails broken, and a read-only portable folder
-                // must say so instead of failing every save quietly.
+                // Create data/clipboard and probe writability: a
+                // read-only portable folder must say so instead of
+                // failing every save quietly.
                 if !portable::ensure_writable(app.handle()) {
                     crash::warn("Portable folder is read-only: settings and clipboard history cannot be saved. Move Paranoia to a writable folder.");
                 }
-                // Clipboard images live under the portable folder,
-                // outside the static $APPDATA asset scope.
-                let _ = app.asset_protocol_scope().allow_directory(
-                    portable::data_dir(app.handle()).join("clipboard"),
-                    true,
-                );
             }
             let handle = app.handle().clone();
             app.manage(kv::Kv::load(&handle));

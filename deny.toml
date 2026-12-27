@@ -4,10 +4,11 @@
 [advisories]
 version = 2
 # zbus is a Linux-only transitive dep (Tauri plugins, notify-rust); the
-# Windows build never compiles it. No patched 5.x exists (fix is >= 6.9.0),
-# so ignore until the Tauri plugins move to a patched zbus.
+# Windows build never compiles it (cargo tree --target windows has no
+# zbus). The 6.x copy is updated to the patched 6.9.0; the plugins pin
+# zbus ^5, which has no patched release, so ignore until they move.
 ignore = [
-  { id = "RUSTSEC-2026-0724", reason = "zbus Linux-only, not in Windows build; no patched 5.x" },
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5.x Linux-only, not in Windows build; no patched 5.x" },
 ]
 
 [licenses]
