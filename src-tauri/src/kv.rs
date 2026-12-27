@@ -231,15 +231,35 @@ impl Kv {
     }
 
     /// Internal write with broadcast (Rust-side shelf drops).
-    pub fn set_and_emit(&self, app: &AppHandle, key: &str, value: Value) {
-        let Ok(mut map) = self.data.lock() else { return };
+    /// False when the write did not reach disk (nothing broadcast).
+    pub fn set_and_emit(&self, app: &AppHandle, key: &str, value: Value) -> bool {
+        let Ok(mut map) = self.data.lock() else { return false };
         let prev = map.insert(key.to_string(), value.clone());
         if self.persist(&map).is_err() {
             restore(&mut map, key, prev);
-            return; // do not broadcast a value that was not saved
+            return false; // do not broadcast a value that was not saved
         }
         // Emit while holding the lock so broadcast order matches persist order.
         emit_change(app, key, &value, None);
+        true
+    }
+
+    /// Read-modify-write under one lock hold: concurrent updaters cannot
+    /// clobber each other with a stale copy. The closure returns the new
+    /// value, or None to leave the stored value untouched. False when
+    /// nothing was saved (no change, or persist failed and rolled back).
+    pub fn update_and_emit<F: FnOnce(Option<&Value>) -> Option<Value>>(
+        &self, app: &AppHandle, key: &str, f: F,
+    ) -> bool {
+        let Ok(mut map) = self.data.lock() else { return false };
+        let Some(value) = f(map.get(key)) else { return false };
+        let prev = map.insert(key.to_string(), value.clone());
+        if self.persist(&map).is_err() {
+            restore(&mut map, key, prev);
+            return false;
+        }
+        emit_change(app, key, &value, None);
+        true
     }
 
     fn persist(&self, map: &Map<String, Value>) -> Result<(), String> {
@@ -301,12 +321,47 @@ fn redacted(key: &str, value: &Value, label: &str) -> Value {
     v
 }
 
+/// Which windows may read/write which keys. Anything unlisted —
+/// including the parked "__sealed*" ciphertext — is Rust-only, so a
+/// stray window (OCR, Alarm, About) can never read todos/snippets/
+/// shelf paths or plant a sealed blob. Settings reads stay redacted
+/// per window (see redacted()).
+fn key_allowed(label: &str, key: &str, write: bool) -> bool {
+    match key {
+        // Every window renders from settings; only these three write it.
+        "settings" => !write || matches!(label, "notch" | "settings" | "ask"),
+        // About owns the badge claim; notch stamps first run too.
+        "badgeToken" => label == "about",
+        "firstRunUtc" => matches!(label, "notch" | "about"),
+        // Settings shows these two; writes stay with their owners.
+        "onboarded" => label == "settings",
+        "updateLaterVersion" => matches!(label, "notch" | "settings"),
+        "focus" | "water" | "todos" | "notifications" | "shelf" | "winNoteStatus"
+        | "lastUpdateCheck" | "notifiedUpdateVersion" => label == "notch",
+        _ if key.starts_with("meetingDismiss:") || key.starts_with("meetingSnooze:") => {
+            label == "notch"
+        }
+        _ => false,
+    }
+}
+
+/// Per-value size cap so one window cannot disk-fill data.json.
+/// Settings legitimately holds up to 6 custom fonts at 3 MB each
+/// (base64-inflated); every other value is small by design.
+fn value_fits(key: &str, value: &Value) -> bool {
+    let cap = if key == "settings" { 32 * 1024 * 1024 } else { 1024 * 1024 };
+    serde_json::to_string(value).map(|s| s.len() <= cap).unwrap_or(false)
+}
+
 fn emit_change(app: &AppHandle, key: &str, value: &Value, origin: Option<String>) {
     if key == "settings" {
         crate::sysmon::set_overlay_gates(value);
         crate::filecard::apply_settings(app, value);
     }
     for (label, _) in app.webview_windows() {
+        if !key_allowed(&label, key, false) {
+            continue; // never broadcast a key to a window that may not read it
+        }
         let _ = app.emit_to(
             label.as_str(),
             "kv-changed",
@@ -317,8 +372,7 @@ fn emit_change(app: &AppHandle, key: &str, value: &Value, origin: Option<String>
 
 #[tauri::command]
 pub fn kv_get(window: WebviewWindow, kv: State<'_, Kv>, key: String) -> Value {
-    // Parked ciphertext is Rust-only; no window ever reads it.
-    if key.starts_with("__sealed") {
+    if !key_allowed(window.label(), &key, false) {
         return Value::Null;
     }
     redacted(&key, &kv.get(&key).unwrap_or(Value::Null), window.label())
@@ -354,8 +408,9 @@ fn preserve_redacted(label: &str, prev: Option<&Value>, value: &mut Value) {
 
 #[tauri::command]
 pub fn kv_set(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: String, mut value: Value, origin: Option<String>) -> Result<(), String> {
-    if !matches!(window.label(), "notch" | "settings" | "ask") { return Err("not allowed".into()); }
+    if !key_allowed(window.label(), &key, true) { return Err("not allowed".into()); }
     if key == "settings" && value.is_null() && window.label() != "settings" { return Err("not allowed".into()); }
+    if !value_fits(&key, &value) { return Err("value too large".into()); }
     let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
     if key == "settings" { preserve_redacted(window.label(), map.get(&key), &mut value); drop_parked(&mut map, &value); }
     let prev = if value.is_null() {
@@ -379,7 +434,7 @@ pub fn kv_set(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: Str
 /// whole-blob write. Returns the merged object as stored.
 #[tauri::command]
 pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: String, patch: Value, origin: Option<String>) -> Result<Value, String> {
-    if !matches!(window.label(), "notch" | "settings" | "ask") { return Err("not allowed".into()); }
+    if !key_allowed(window.label(), &key, true) { return Err("not allowed".into()); }
     let mut patch = patch.as_object().ok_or("patch must be an object")?.clone();
     // Same redaction rule as kv_set: a window cannot blank (or replace)
     // fields it is never shown, including via a null-delete patch.
@@ -399,6 +454,7 @@ pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: S
         }
     }
     let merged = Value::Object(obj);
+    if !value_fits(&key, &merged) { return Err("value too large".into()); }
     map.insert(key.clone(), merged.clone());
     if let Err(e) = kv.persist(&map) {
         restore(&mut map, &key, prev);
@@ -411,8 +467,8 @@ pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: S
 
 #[cfg(test)]
 mod tests {
-    use super::{for_disk, redacted};
-    use serde_json::json;
+    use super::{for_disk, key_allowed, redacted, value_fits};
+    use serde_json::{json, Value};
 
     fn settings() -> serde_json::Value {
         json!({
@@ -452,6 +508,43 @@ mod tests {
         // Non-settings keys pass through unchanged for every window.
         let other = json!({ "geminiKey": "x" });
         assert_eq!(redacted("todos", &other, "ocr"), other);
+    }
+
+    #[test]
+    fn key_allowlist_table() {
+        // Settings: read everywhere, write only notch/settings/ask.
+        for label in ["notch", "settings", "ask", "ocr", "alarm", "about"] {
+            assert!(key_allowed(label, "settings", false), "{label} read settings");
+        }
+        for label in ["ocr", "alarm", "about"] {
+            assert!(!key_allowed(label, "settings", true), "{label} write settings");
+        }
+        // Private keys never reach stray windows, read or write.
+        for key in ["todos", "shelf", "notifications", "focus", "meetingDismiss:x@1"] {
+            assert!(key_allowed("notch", key, true), "notch {key}");
+            for label in ["ask", "ocr", "alarm", "about", "settings"] {
+                assert!(!key_allowed(label, key, false), "{label} read {key}");
+            }
+        }
+        // About owns its two keys (badge claim was silently refused before).
+        assert!(key_allowed("about", "badgeToken", true));
+        assert!(key_allowed("about", "firstRunUtc", true));
+        assert!(!key_allowed("notch", "badgeToken", false));
+        // Parked ciphertext and unknown keys are Rust-only for everyone.
+        for label in ["notch", "settings", "ask", "about"] {
+            assert!(!key_allowed(label, "__sealedGeminiKey", false));
+            assert!(!key_allowed(label, "__sealedGeminiKey", true));
+            assert!(!key_allowed(label, "anythingElse", true));
+        }
+    }
+
+    #[test]
+    fn value_size_caps() {
+        assert!(value_fits("todos", &json!([{ "text": "x" }])));
+        let big = Value::String("x".repeat(1024 * 1024 + 1));
+        assert!(!value_fits("todos", &big));
+        // Same blob fits settings (custom-font headroom).
+        assert!(value_fits("settings", &big));
     }
 
     #[test]

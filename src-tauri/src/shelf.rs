@@ -33,39 +33,55 @@ fn drop_empty(paths: &[std::path::PathBuf]) -> bool {
     paths.iter().all(|p| p.to_string_lossy().trim().is_empty())
 }
 
+/// Shelf size cap: oldest entries stay until removed; new drops past
+/// the cap are refused (added count says so) instead of growing forever.
+const SHELF_CAP: usize = 200;
+
 /// Add paths to the shelf kv (schema: [{path, name, added}], newest first).
-/// Returns how many were actually added (case-insensitive dedupe).
+/// Returns how many were actually added (case-insensitive dedupe, UNC
+/// refused, cap enforced). 0 also when the save failed: success is
+/// never reported for a write that did not reach disk.
 pub fn add_paths(app: &AppHandle, paths: &[std::path::PathBuf]) -> usize {
     let kv = app.state::<crate::kv::Kv>();
-    let mut list: Vec<serde_json::Value> = kv
-        .get("shelf")
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default();
-    let mut known: std::collections::HashSet<String> = list
-        .iter()
-        .filter_map(|i| i.get("path").and_then(|p| p.as_str()).map(|p| p.to_lowercase()))
-        .collect();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let mut add: Vec<serde_json::Value> = Vec::new();
-    for path in paths {
-        let s = path.to_string_lossy().trim().to_string();
-        if s.is_empty() || !known.insert(s.to_lowercase()) {
-            continue;
+    // Whole read-modify-write under the kv lock: a concurrent drop or
+    // picker add cannot clobber this one with a stale list.
+    let mut added = 0usize;
+    let saved = kv.update_and_emit(app, "shelf", |current| {
+        let mut list: Vec<serde_json::Value> = current
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let mut known: std::collections::HashSet<String> = list
+            .iter()
+            .filter_map(|i| i.get("path").and_then(|p| p.as_str()).map(|p| p.to_lowercase()))
+            .collect();
+        let mut add: Vec<serde_json::Value> = Vec::new();
+        for path in paths {
+            if list.len() + add.len() >= SHELF_CAP {
+                break;
+            }
+            let s = path.to_string_lossy().trim().to_string();
+            // UNC never enters the shelf: probing/opening it later would
+            // reach out to a network host the dropper chose.
+            if s.is_empty() || is_unc(&s) || !known.insert(s.to_lowercase()) {
+                continue;
+            }
+            // Full name kept; the tile strips the extension once for display
+            // (stripping here too ate "My.App" from "My.App.lnk").
+            let base = s.rsplit(['\\', '/']).next().unwrap_or(&s).to_string();
+            add.push(serde_json::json!({ "path": s, "name": base, "added": now }));
         }
-        // Full name kept; the tile strips the extension once for display
-        // (stripping here too ate "My.App" from "My.App.lnk").
-        let base = s.rsplit(['\\', '/']).next().unwrap_or(&s).to_string();
-        add.push(serde_json::json!({ "path": s, "name": base, "added": now }));
-    }
-    let added = add.len();
-    if added > 0 {
+        added = add.len();
+        if added == 0 {
+            return None;
+        }
         add.append(&mut list);
-        kv.set_and_emit(app, "shelf", serde_json::Value::Array(add));
-    }
-    added
+        Some(serde_json::Value::Array(add))
+    });
+    if saved { added } else { 0 }
 }
 
 pub fn on_drag_over(app: &AppHandle) {

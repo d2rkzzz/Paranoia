@@ -191,6 +191,10 @@ static FG_HWND: AtomicIsize = AtomicIsize::new(0);
 static FG_PID: AtomicIsize = AtomicIsize::new(0);
 static LOC_HOOK: AtomicIsize = AtomicIsize::new(0);
 static THREAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+/// Set by stop() before it looks for the window: if the thread has not
+/// published EVENT_HWND yet, it sees this right after publishing and
+/// exits instead of blocking in GetMessageW while stop() joins forever.
+static STOP: AtomicBool = AtomicBool::new(false);
 
 /// Current power-gate state, for the cursor poller / glass thaw checks.
 #[tauri::command]
@@ -355,6 +359,7 @@ unsafe extern "system" fn win_event(
 /// kinds arrive after 150ms quiet, power-gate flips immediately.
 /// Keep it cheap and non-blocking.
 pub fn start<F: Fn(SysEvent) + Send + 'static>(on_event: F) {
+    STOP.store(false, Ordering::SeqCst);
     let handle = std::thread::spawn(move || unsafe {
         let Ok(module) = GetModuleHandleW(None) else { return };
         let hinstance = windows::Win32::Foundation::HINSTANCE(module.0);
@@ -378,7 +383,14 @@ pub fn start<F: Fn(SysEvent) + Send + 'static>(on_event: F) {
             Some(hinstance),
             None,
         ) else { return };
-        EVENT_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+        EVENT_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+        if STOP.load(Ordering::SeqCst) {
+            // stop() ran before the window existed and found no HWND to
+            // post to; exit now so its join() returns.
+            let _ = DestroyWindow(hwnd);
+            EVENT_HWND.store(0, Ordering::SeqCst);
+            return;
+        }
         let taskbar_name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
         let taskbar = RegisterWindowMessageW(PCWSTR(taskbar_name.as_ptr()));
         if taskbar != 0 {
@@ -505,7 +517,8 @@ pub fn start<F: Fn(SysEvent) + Send + 'static>(on_event: F) {
 /// power/session notifications, unhook, destroy window, join.
 /// Safe to call when never started.
 pub fn stop() {
-    let hwnd = EVENT_HWND.load(Ordering::Relaxed);
+    STOP.store(true, Ordering::SeqCst);
+    let hwnd = EVENT_HWND.load(Ordering::SeqCst);
     if hwnd != 0 {
         unsafe {
             let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_STOP, WPARAM(0), LPARAM(0));
@@ -581,7 +594,6 @@ mod tests {
         assert_eq!(g.apply_lock(false), Some(false));
     }
 
-    #[test]
     #[test]
     fn location_filter_and_retarget() {
         // Matching top-level foreground window: accepted.
