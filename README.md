@@ -60,7 +60,12 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
   restart, with pinned clips kept.
 - **Smart OCR.** **Ctrl+Alt+O**, drag a box over anything on screen, the text is read
   offline by Windows OCR and copied.
-- **Tools.** Focus timer, water tracker, Smart OCR, Keep awake, and Wi-Fi and
+- **Command Bar.** **Ctrl+Alt+K**, type a few letters, Enter. Jump to a tab or a Settings page, paste a snippet, or paste a safe clipboard item into the app you were using. Secrets like tokens, card numbers and one-time codes are filtered out before the list is built, so they never show up in it.
+- **Snip & Redact.** **Ctrl+Alt+Shift+S**, drag over part of the screen, then draw, box, arrow, add text or blur. The blur is baked into the pixels before you copy, save or OCR the picture, so the covered part is not hiding underneath.
+- **Clipboard transforms and snippets.** Copied text gets small one-click fixes: clean a tracking link, pretty-print JSON, read a color or a timestamp, decode a JWT (signature not checked), or scrub secrets out before you share. Snippets you save in Settings paste with `{date}`, `{time}` or `{clipboard}` filled in, and your previous copy is put back afterwards.
+- **Meeting Radar and Live Activities.** Calendar events with a Meet, Zoom or Teams link get a heads-up before they start, with Join, Snooze and Dismiss in the pill, then a live timer while the call runs. Focus, music and meetings share the collapsed pill as small bubbles instead of fighting over it.
+- **Audio output switcher.** Home shows your current output device under the mic and output toggles. Click it to move sound to another device without opening Windows Settings.
+- **Tools.** Focus timer, water tracker, Smart OCR, Snip & Redact, Keep awake, and Wi-Fi and
   Bluetooth switches in one tab.
 - **Prayer times.** Worldwide via Aladhan, with the calculation method picked per
   country (or set manually), Standard or Hanafi Asr. City search or Windows location.
@@ -79,7 +84,7 @@ shrinks back to a clock, your album cover and a pair of beatwaves. Press
 
 The pill hides itself over full-screen games and videos (optional). Hold **Ctrl** with
 the pointer on it to fade it out and click what's behind it. Right-click the tray icon
-for Ask, Translate, Smart OCR, Minimize, Hide, Settings, Start with Windows, About and
+for Ask, Translate, Smart OCR, Snip & Redact, Minimize, Hide, Settings, Start with Windows, About and
 Exit.
 
 ## Three styles
@@ -100,7 +105,7 @@ notch from 80% to 150%.
 </p>
 
 **Ctrl+Alt+Space** opens Ask Paranoia, powered by Google Gemini with your own free
-key. Follow-ups, copy, new chat. Press **Tab** and it becomes a translator. End a sum
+key. Follow-ups, copy, new chat. Press **Ctrl+Tab** to cycle Ask, Translate and Command. End a sum
 with `=` (`1250*12/7=`) or type `100usd to idr =` for instant math and currency answers,
 no key needed.
 
@@ -185,7 +190,9 @@ anyone who has it can read that calendar.
 | Keys | Action |
 | --- | --- |
 | Ctrl+Alt+Space | Ask Paranoia (toggle) |
-| Ctrl+Tab / Ctrl+Shift+Tab (in Ask) | Switch Ask / Translate |
+| Ctrl+Tab / Ctrl+Shift+Tab (in Ask) | Switch Ask / Translate / Command |
+| Ctrl+Alt+K | Command Bar |
+| Ctrl+Alt+Shift+S | Snip & Redact |
 | Ctrl+Alt+O | Smart OCR |
 | Ctrl+Alt+V | Clipboard history |
 | Ctrl+Alt+D | Open the notch panel |
@@ -196,9 +203,9 @@ anyone who has it can read that calendar.
 | Ctrl+Alt+M | Mute or unmute the microphone |
 | Ctrl+Alt+Shift+M | Mute or unmute the output |
 | Hold Ctrl on the pill | Fade the notch to see and click behind it |
-| Esc | Close Ask, Translate or OCR |
+| Esc | Close Ask, Translate, Command, OCR or Snip |
 
-All ten global shortcuts can be rebound in **Settings → Shortcuts** (tray labels refresh
+All twelve global shortcuts can be rebound in **Settings → Shortcuts** (tray labels refresh
 after a restart). If another app already owns a combination, Paranoia tells you in that
 same page and keeps your old shortcut. Nothing is saved until Windows accepts the new one.
 
@@ -223,14 +230,7 @@ applies live:
 ## Privacy
 
 - No account, sign-in, analytics, telemetry, license server or backend. Nothing to unlock.
-- Local data lives in `%APPDATA%\com.paranoia.desktop\` as plain JSON files: settings
-  (including your Gemini key and your calendar links, which work like passwords), to-dos,
-  stored notification titles and bodies, clipboard history, clipboard images, and the
-  last OCR result (until you Clear it in Tools). None of
-  it is encrypted. Anyone who can read your Windows user folder can read it, so treat a
-  backup of that folder like a backup of the key itself. Clear clipboard history in
-  **Settings → Clipboard & OCR** if you copied something sensitive from an app that
-  doesn't mark it private.
+- Local data lives in `%APPDATA%\com.paranoia.desktop\`. Settings, to-dos, stored notification titles and bodies, and the last OCR result are plain JSON files. Your Gemini key, calendar links, clipboard history and clipboard images are sealed with Windows DPAPI for your user account, so another Windows user, or a copied folder on another PC, cannot read them. A portable folder moved to a new PC keeps the sealed copies safe, but you may need to re-enter your key and calendar links there. Clear clipboard history in **Settings → Clipboard & OCR** if you copied something sensitive from an app that doesn't mark it private.
 - Network calls go only to the free services you actually use: `lrclib.net`,
   `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `api.aladhan.com`,
   `open.er-api.com`, `generativelanguage.googleapis.com` (only with your key), your own
