@@ -225,7 +225,7 @@ export type SectionId = "home" | "calendar" | "tasks" | "tools" | "shelf";
 export const SECTION_IDS: SectionId[] = ["home", "calendar", "tasks", "tools", "shelf"];
 
 export type DockCat = "ai" | "pinned" | "recent" | "media" | "tray";
-export const DOCK_CATS: DockCat[] = ["ai", "pinned", "recent", "media", "tray"];
+export const DOCK_CATS: DockCat[] = ["ai", "recent", "pinned", "media", "tray"];
 export type DockPin = { name: string; path: string };
 export const DOCK_DEFAULT_PINS: DockPin[] = [
   { name: "Explorer", path: "C:\\Windows\\explorer.exe" },

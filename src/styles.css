@@ -3887,41 +3887,56 @@ html[data-reduce-gpu="1"] .awake-dur-ind { transition: none; }
 .cmd-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-reduce-gpu="1"] .cmd-row { transition: none; }
 
-/* Dock alpha: single floating HyperGlass (CSS frost) taskbar. */
+/* Dock: RustyFiles one-bar glass + Dark categories. CSS frost
+   default; transform/opacity only, no idle loops. */
 html[data-win="dock"], html[data-win="dock"] body, html[data-win="dock"] #root { background: transparent; }
-.dock-root { height: 100vh; display: flex; align-items: flex-end; justify-content: center; padding: 0 8px 4px; box-sizing: border-box; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f2f2f7; }
-.dock-bar { display: flex; align-items: stretch; gap: 2px; max-width: 100%; padding: 8px 10px; border-radius: 22px; background: rgba(24,25,34,.78); backdrop-filter: blur(18px) saturate(1.3); border: 1px solid rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 12px 32px rgba(0,0,0,.45); }
-.dock-cat { display: flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 16px; position: relative; }
-.dock-cat + .dock-cat { border-left: 1px solid rgba(255,255,255,.12); border-radius: 0 16px 16px 0; }
-.dock-root.editing .dock-cat { outline: 1px dashed rgba(255,255,255,.35); outline-offset: -1px; cursor: grab; }
+.dock-root { height: 100vh; display: flex; align-items: flex-end; justify-content: center; padding: 0 8px 6px; box-sizing: border-box; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f2f2f7; }
+.dock-bar { display: flex; align-items: stretch; gap: 2px; max-width: 100%; padding: 8px 12px 6px; border-radius: 26px; background: rgba(26,27,38,.72); backdrop-filter: blur(22px) saturate(1.45); border: 1px solid rgba(255,255,255,.18); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(0,0,0,.35), 0 14px 36px rgba(0,0,0,.5); transition: transform .18s cubic-bezier(.22,1,.36,1), opacity .18s; }
+.dock-root.smart-hidden .dock-bar { transform: translateY(calc(100% - 6px)); opacity: .25; }
+.dock-cat { display: flex; align-items: center; gap: 6px; padding: 2px 12px; position: relative; }
+.dock-cat + .dock-cat { border-left: 1px solid rgba(255,255,255,.13); }
+.dock-root.editing .dock-cat { outline: 1px dashed rgba(255,255,255,.4); outline-offset: -1px; border-radius: 16px; cursor: grab; }
 .dock-cat.dragging { opacity: .45; }
-.dock-handle { color: rgba(255,255,255,.55); font-size: 14px; cursor: grab; }
-.dock-tile { width: 42px; height: 42px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.09); color: #fff; font-weight: 650; font-size: 14px; cursor: pointer; transition: transform .16s cubic-bezier(.22,1,.36,1), background .12s; transform-origin: bottom center; }
-.dock-tile:hover { transform: scale(1.28) translateY(-5px); background: rgba(255,255,255,.18); }
+.dock-handle { display: flex; flex-direction: column; align-items: center; color: rgba(255,255,255,.6); font-size: 14px; cursor: grab; }
+.dock-handle small { font-size: 8px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.dock-pinrow { display: flex; align-items: flex-end; gap: 6px; padding-top: 14px; margin-top: -14px; }
+.dock-tile { width: 44px; height: 44px; border-radius: 13px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.08); color: #fff; font-weight: 650; font-size: 14px; cursor: pointer; transition: transform .14s cubic-bezier(.22,1,.36,1), background .12s; transform-origin: bottom center; display: grid; place-items: center; position: relative; }
+.dock-tile img { width: 32px; height: 32px; object-fit: contain; pointer-events: none; }
+.dock-tile:hover { background: rgba(255,255,255,.17); }
+.dock-tile:focus-visible, .dock-recent:focus-visible, .dock-media button:focus-visible, .dock-tray:focus-visible { outline: 2px solid #8ab8ff; outline-offset: 2px; }
+.dock-tile[data-tip]::after, .dock-recent[data-tip]::after, .dock-tray[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translate(-50%, 4px); background: rgba(16,17,24,.96); border: 1px solid rgba(255,255,255,.2); color: #fff; font-size: 11.5px; font-weight: 550; padding: 5px 10px; border-radius: 9px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .14s .18s, transform .14s .18s; z-index: 5; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.dock-tile[data-tip]:hover::after, .dock-recent[data-tip]:hover::after, .dock-tray[data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); }
+.dock-recent[data-tip]::after, .dock-tray[data-tip]::after { bottom: calc(100% + 22px); }
 .dock-pinwrap { position: relative; display: inline-flex; flex-direction: column; align-items: center; }
-.dock-dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.65); margin-top: 3px; }
+.dock-dot { width: 4px; height: 4px; border-radius: 50%; background: transparent; margin-top: 3px; }
+.dock-dot.on { background: rgba(255,255,255,.9); }
 .dock-x { position: absolute; top: -7px; right: -7px; width: 16px; height: 16px; border-radius: 50%; border: 0; background: #e5484d; color: #fff; font-size: 11px; line-height: 1; cursor: pointer; z-index: 2; }
-.dock-win { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 18px; margin: auto; }
-.dock-win i { height: 8px; background: #4cc2ff; border-radius: 1px; }
-@keyframes dock-bounce { 0%{transform:translateY(0)} 35%{transform:translateY(-14px)} 65%{transform:translateY(0)} 82%{transform:translateY(-6px)} 100%{transform:translateY(0)} }
+.dock-win { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 20px; }
+.dock-win i { height: 9px; background: #4cc2ff; border-radius: 1px; }
+@keyframes dock-bounce { 0%{translate:0 0} 35%{translate:0 -16px} 65%{translate:0 0} 82%{translate:0 -7px} 100%{translate:0 0} }
 .dock-bounce { animation: dock-bounce .65s cubic-bezier(.22,1,.36,1); }
 .dock-ai { display: flex; align-items: center; gap: 7px; font-size: 12px; line-height: 1.15; }
-.dock-ai small, .dock-track small, .dock-clock small, .dock-recent small { color: rgba(255,255,255,.58); }
+.dock-ai small, .dock-track small, .dock-clock small, .dock-recent small { color: rgba(255,255,255,.62); }
 .dock-ai-dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.35); }
-.dock-recent { width: 104px; height: 42px; text-align: left; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.07); color: #fff; cursor: pointer; padding: 5px 9px; overflow: hidden; transition: transform .14s, background .12s; }
+.dock-recent { width: 118px; height: 44px; display: flex; align-items: center; gap: 8px; text-align: left; border-radius: 13px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.07); color: #fff; cursor: pointer; padding: 5px 9px; overflow: hidden; transition: transform .14s, background .12s; position: relative; }
 .dock-recent:hover { background: rgba(255,255,255,.15); transform: translateY(-2px); }
+.dock-recent img { width: 26px; height: 26px; object-fit: contain; flex: none; }
+.dock-recent-ico { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; background: rgba(255,255,255,.12); font-weight: 700; font-size: 12px; }
+.dock-recent-txt { min-width: 0; }
 .dock-recent b, .dock-recent small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .dock-empty { color: rgba(255,255,255,.55); font-size: 12px; padding: 0 6px; }
 .dock-media { display: flex; align-items: center; gap: 7px; }
-.dock-media img, .dock-cover { width: 38px; height: 38px; border-radius: 10px; object-fit: cover; background: rgba(255,255,255,.1); display: grid; place-items: center; }
+.dock-media img, .dock-cover { width: 40px; height: 40px; border-radius: 11px; object-fit: cover; background: rgba(255,255,255,.1); display: grid; place-items: center; }
 .dock-track { width: 104px; line-height: 1.15; }
 .dock-track b, .dock-track small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
-.dock-media button, .dock-tray, .dock-done { border: 0; background: rgba(255,255,255,.09); color: #fff; border-radius: 10px; min-width: 30px; height: 32px; cursor: pointer; font-size: 13px; }
+.dock-media button, .dock-tray, .dock-done { border: 0; background: rgba(255,255,255,.09); color: #fff; border-radius: 10px; min-width: 30px; height: 32px; cursor: pointer; font-size: 13px; position: relative; }
 .dock-media button:hover, .dock-tray:hover, .dock-done:hover { background: rgba(255,255,255,.18); }
-.dock-clock { display: flex; flex-direction: column; align-items: center; line-height: 1.12; font-variant-numeric: tabular-nums; min-width: 58px; }
+.dock-clock { display: flex; flex-direction: column; align-items: center; line-height: 1.12; font-variant-numeric: tabular-nums; min-width: 60px; }
 .dock-clock b { font-size: 13px; } .dock-clock small { font-size: 10px; }
-.dock-note { position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%); background: rgba(20,20,28,.94); border: 1px solid rgba(255,255,255,.18); padding: 7px 12px; border-radius: 12px; font-size: 12px; white-space: nowrap; }
-html[data-reduce-gpu="1"] .dock-bar { backdrop-filter: none; background: rgba(24,25,34,.94); }
-html[data-reduce-gpu="1"] .dock-tile, html[data-reduce-gpu="1"] .dock-recent { transition: none; }
+.dock-sep { width: 1px; align-self: stretch; margin: 6px 2px; background: rgba(255,255,255,.16); }
+.dock-note { position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%); background: rgba(20,20,28,.94); border: 1px solid rgba(255,255,255,.18); padding: 7px 12px; border-radius: 12px; font-size: 12px; white-space: nowrap; }
+@media (max-width: 1100px) { .dock-recent { width: 88px; } .dock-track { width: 72px; } .dock-cat { padding: 2px 8px; } }
+html[data-reduce-gpu="1"] .dock-bar { backdrop-filter: none; background: rgba(24,25,34,.95); }
+html[data-reduce-gpu="1"] .dock-tile, html[data-reduce-gpu="1"] .dock-recent, html[data-reduce-gpu="1"] .dock-bar { transition: none; }
 html[data-reduce-gpu="1"] .dock-bounce { animation: none; }
-@media (prefers-reduced-motion: reduce) { .dock-tile, .dock-recent { transition: none; } .dock-bounce { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dock-tile, .dock-recent, .dock-bar { transition: none; } .dock-bounce { animation: none; } }

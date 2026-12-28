@@ -1,4 +1,9 @@
-//! Dock alpha: one floating bar at the bottom edge. ShellGuard owns
+//! Dock: one floating glass bar at the bottom edge, RustyFiles-style
+//! (one-bar glass, real app icons, running dots) with Dark's own
+//! categories. Dock mechanisms adapted from rustyfiles (MIT, see
+//! THIRD-PARTY-NOTICES.md); the bar itself is Paranoia code, since
+//! rustyfiles' dock is native GPUI and cannot drop into Tauri.
+//! ShellGuard owns
 //! hiding/restoring the Windows taskbar; this module only places the
 //! dock window and serves its small command set (recent windows,
 //! focus, launch, Start, Trash, tray reveal). No tray hosting, no
@@ -15,6 +20,16 @@ pub struct RecentWindow {
     pub hwnd: isize,
     pub title: String,
     pub app: String,
+    pub icon: Option<String>,
+}
+
+#[derive(Serialize, Clone, Default)]
+pub struct DockState {
+    pub recent: Vec<RecentWindow>,
+    /// Lowercase exe stems with a visible window (running dots).
+    pub running: Vec<String>,
+    /// Foreground window is maximized/fullscreen: smart-hide.
+    pub smart_hide: bool,
 }
 
 /// Dedupe recent windows by app, cap at 3 (pure, unit-tested).
@@ -78,7 +93,36 @@ pub fn dock_recent(window: tauri::WebviewWindow) -> Vec<RecentWindow> {
     if dock_only(&window).is_err() {
         return Vec::new();
     }
-    recent_windows()
+    windows_state().recent
+}
+
+#[tauri::command]
+pub fn dock_state(window: tauri::WebviewWindow) -> DockState {
+    if dock_only(&window).is_err() {
+        return DockState::default();
+    }
+    windows_state()
+}
+
+/// Real Explorer icons for pinned apps (same shell icon path the
+/// Shelf uses). Only .exe/.lnk, capped like the pin list.
+#[tauri::command]
+pub fn dock_icons(window: tauri::WebviewWindow, paths: Vec<String>) -> Vec<Option<String>> {
+    if dock_only(&window).is_err() {
+        return Vec::new();
+    }
+    paths
+        .iter()
+        .take(12)
+        .map(|path| {
+            let lower = path.to_lowercase();
+            if lower.ends_with(".exe") || lower.ends_with(".lnk") {
+                crate::shelf::icon_data_url(path)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -133,8 +177,8 @@ pub fn dock_tray_reveal(window: tauri::WebviewWindow, app: tauri::AppHandle) -> 
 }
 
 #[cfg(not(windows))]
-fn recent_windows() -> Vec<RecentWindow> {
-    Vec::new()
+fn windows_state() -> DockState {
+    DockState::default()
 }
 #[cfg(not(windows))]
 fn focus_window(_hwnd: isize) -> Result<(), String> {
@@ -146,7 +190,7 @@ fn press_start_key() -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn recent_windows() -> Vec<RecentWindow> {
+fn windows_state() -> DockState {
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::System::Threading::{
@@ -160,10 +204,11 @@ fn recent_windows() -> Vec<RecentWindow> {
     struct Ctx {
         own_pid: u32,
         out: Vec<RecentWindow>,
+        running: Vec<String>,
     }
     unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let ctx = &mut *(lparam.0 as *mut Ctx);
-        if ctx.out.len() >= 12 {
+        if ctx.out.len() >= 24 {
             return BOOL(0);
         }
         unsafe {
@@ -191,6 +236,7 @@ fn recent_windows() -> Vec<RecentWindow> {
             }
             // App name from the exe file name; unknown stays honest.
             let mut app = String::from("App");
+            let mut icon = None;
             if let Ok(proc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                 let mut path = vec![0u16; 1024];
                 let mut size = path.len() as u32;
@@ -206,16 +252,24 @@ fn recent_windows() -> Vec<RecentWindow> {
                     if let Some(stem) = std::path::Path::new(&full).file_stem() {
                         app = stem.to_string_lossy().into_owned();
                     }
+                    if ctx.out.len() < 12 {
+                        icon = crate::shelf::icon_data_url(&full);
+                    }
                 }
                 let _ = windows::Win32::Foundation::CloseHandle(proc);
             }
             if app.eq_ignore_ascii_case("explorer") && title.is_empty() {
                 return BOOL(1);
             }
+            let stem = app.to_lowercase();
+            if !ctx.running.contains(&stem) {
+                ctx.running.push(stem);
+            }
             ctx.out.push(RecentWindow {
                 hwnd: hwnd.0 as isize,
                 title,
                 app,
+                icon,
             });
         }
         BOOL(1)
@@ -223,11 +277,55 @@ fn recent_windows() -> Vec<RecentWindow> {
     let mut ctx = Ctx {
         own_pid: std::process::id(),
         out: Vec::new(),
+        running: Vec::new(),
     };
     unsafe {
         let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
     }
-    cap_recent(ctx.out)
+    DockState {
+        recent: cap_recent(ctx.out),
+        running: ctx.running,
+        smart_hide: foreground_covers_screen(ctx.own_pid),
+    }
+}
+
+/// Smart-hide signal: foreground window maximized or covering its
+/// monitor (fullscreen game/video). Own windows never trigger it.
+#[cfg(windows)]
+fn foreground_covers_screen(own_pid: u32) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
+    };
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() || !IsWindowVisible(fg).as_bool() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 || pid == own_pid {
+            return false;
+        }
+        if IsZoomed(fg).as_bool() {
+            return true;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(fg, &mut rect).is_err() {
+            return false;
+        }
+        let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(mon, &mut info).as_bool() {
+            return false;
+        }
+        let m = info.rcMonitor;
+        rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom
+    }
 }
 
 #[cfg(windows)]
@@ -284,7 +382,7 @@ mod tests {
     use super::*;
 
     fn w(app: &str) -> RecentWindow {
-        RecentWindow { hwnd: 1, title: app.into(), app: app.into() }
+        RecentWindow { hwnd: 1, title: app.into(), app: app.into(), icon: None }
     }
 
     #[test]

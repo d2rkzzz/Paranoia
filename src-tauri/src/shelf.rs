@@ -571,7 +571,7 @@ fn shget_icon_data_url(path: &str) -> Option<String> {
     }
 }
 
-fn icon_data_url(path: &str) -> Option<String> {
+pub(crate) fn icon_data_url(path: &str) -> Option<String> {
     let lower = path.to_lowercase();
     if lower.ends_with(".url") {
         // Asking the shell for a .url itself SUCCEEDS with a generic

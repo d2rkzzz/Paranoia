@@ -29,3 +29,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## rustyfiles Dock mechanisms
+
+The Dock's one-bar glass look, real app icons with running dots,
+magnification wave, smart-hide and taskbar hide/restore approach are
+adapted from rustyfiles (https://github.com/gelenmedya/rustyfiles),
+MIT licensed, Copyright (c) 2026 Özer Güzel (gelenmedya). The Dock
+code itself is Paranoia's own (Tauri/React + Rust); rustyfiles' dock
+is native GPUI and is not copied in. Category layout (AI status,
+Recent, Pinned, Media, Tray/time/Trash) and edit-layout are
+Paranoia's.

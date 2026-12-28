@@ -362,7 +362,7 @@ function DockSection() {
   return (
     <>
       <h1>Dock</h1>
-      <p className="hint">Alpha. One floating bar at the bottom: AI status, pinned apps, recent windows, media, tray and time. Turning it on hides the Windows taskbar; ShellGuard restores it if Paranoia is killed or crashes. Ctrl+Alt+Shift+T always brings the taskbar back.</p>
+      <p className="hint">One floating glass bar at the bottom, RustyFiles-style: AI status, recent windows (max 3), pinned apps with Start, media, tray, time and Trash. Hover the pinned apps for the magnification wave; the bar smart-hides over maximized windows and comes back at the bottom edge. Turning it on hides the Windows taskbar; ShellGuard restores it if Paranoia is killed or crashes. Ctrl+Alt+Shift+T always brings the taskbar back.</p>
       <Opt title="Dock" desc="Off by default. On hides the Windows taskbar and shows the floating Dock. Off restores the taskbar.">
         <Toggle on={s.dockEnabled} onChange={(v) => { patch({ dockEnabled: v, dockEdit: v ? s.dockEdit : false }); void invoke("dock_apply", { enabled: v }).catch(() => {}); }} />
       </Opt>
@@ -372,7 +372,7 @@ function DockSection() {
       <Opt title="Reset layout" desc="Category order and pinned apps back to the default.">
         <button className="btn" onClick={() => patch({ dockOrder: [...DOCK_CATS], dockPins: DOCK_DEFAULT_PINS })}>Reset</button>
       </Opt>
-      <p className="hint">AI status shows unknown until a source is configured. Tray » shows the real Windows taskbar and tray; toggle Dock off and on to hide it again.</p>
+      <p className="hint">Dock look and mechanisms adapted from rustyfiles (MIT) with Dark's categories; see THIRD-PARTY-NOTICES. AI status shows unknown until a source is configured. Tray » shows the real Windows taskbar and tray; toggle Dock off and on to hide it again.</p>
     </>
   );
 }

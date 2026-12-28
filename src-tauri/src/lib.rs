@@ -1128,6 +1128,8 @@ pub fn run() {
             alarm::alarm_stop,
             dock::dock_apply,
             dock::dock_recent,
+            dock::dock_state,
+            dock::dock_icons,
             dock::dock_focus,
             dock::dock_launch,
             dock::dock_start,
