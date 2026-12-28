@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { fmtTime, mediaControl, useMedia, useMinuteClock } from "../lib/hooks";
 import { DOCK_CATS, useSettings, type DockCat } from "../lib/store";
+import { magneticOffset, reorder, tooltipX, waveScale } from "../lib/dock-motion";
 
 type Recent = { hwnd: number; title: string; app: string; icon: string | null };
 type DockState = { recent: Recent[]; running: string[]; smart_hide: boolean };
@@ -12,14 +13,6 @@ const CAT_LABEL: Record<DockCat, string> = {
   media: "Media player",
   tray: "Tray and time",
 };
-
-/** macOS/RustyFiles magnification: raised-cosine wave, peak 1.55x
- *  at the cursor, ±110px influence, transform only. */
-export function waveScale(distance: number): number {
-  const R = 110;
-  if (distance >= R) return 1;
-  return 1 + 0.45 * 0.5 * (1 + Math.cos((Math.PI * distance) / R));
-}
 
 export function Dock() {
   const [s, patch] = useSettings();
@@ -33,6 +26,13 @@ export function Dock() {
   const [scales, setScales] = useState<number[]>([]);
   const [dragCat, setDragCat] = useState<DockCat | null>(null);
   const [dragPin, setDragPin] = useState<number | null>(null);
+  const [gapCat, setGapCat] = useState<DockCat | null>(null);
+  const [gapPin, setGapPin] = useState<number | null>(null);
+  const [offsets, setOffsets] = useState<number[]>([]);
+  const [tip, setTip] = useState<{ text: string; x: number; w: number; show: boolean; snap: boolean }>(
+    { text: "", x: 0, w: 0, show: false, snap: true });
+  const [noteOpen, setNoteOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [bounce, setBounce] = useState("");
   const [note, setNote] = useState("");
   const pinRow = useRef<HTMLDivElement>(null);
@@ -61,7 +61,7 @@ export function Dock() {
     // Rust smart-hide must never hide the bar mid-edit, and drag
     // state must not stick after edit ends.
     void invoke("dock_edit_state", { editing: s.dockEdit }).catch(() => {});
-    if (!s.dockEdit) { setDragCat(null); setDragPin(null); }
+    if (!s.dockEdit) { setDragCat(null); setDragPin(null); setGapCat(null); setGapPin(null); }
   }, [s.dockEdit]);
 
   useEffect(() => {
@@ -79,9 +79,24 @@ export function Dock() {
   void smartHide; void hover;
   const say = (m: string) => {
     setNote(m);
+    setNoteOpen(true);
     window.clearTimeout(noteTimer.current);
-    noteTimer.current = window.setTimeout(() => setNote(""), 2600);
+    // Fast exit: close clock is quicker than the enter clock.
+    noteTimer.current = window.setTimeout(() => setNoteOpen(false), 2400);
   };
+  // One traveling tooltip for the whole bar: it tweens x/width
+  // between triggers instead of popping a new bubble per tile, and
+  // exits in 50ms (enter carries the delay, exit never does).
+  const showTip = (e: React.MouseEvent<HTMLElement>, text: string) => {
+    if (edit || !rootRef.current) return;
+    const root = rootRef.current.getBoundingClientRect();
+    const r = e.currentTarget.getBoundingClientRect();
+    const w = Math.min(260, Math.ceil(text.length * 6.8) + 20);
+    const x = tooltipX(r.left - root.left + r.width / 2, w, root.width);
+    setTip((t) => ({ text, x, w, show: t.show, snap: !t.show }));
+    requestAnimationFrame(() => setTip((t) => ({ ...t, show: true, snap: false })));
+  };
+  const hideTip = () => setTip((t) => ({ ...t, show: false }));
   const launch = (name: string, path: string) => {
     setBounce(name);
     window.clearTimeout(bounceTimer.current);
@@ -89,18 +104,16 @@ export function Dock() {
     void invoke("dock_launch", { path }).catch((e) => say(String(e)));
   };
   const dropCat = (target: DockCat) => {
+    setGapCat(null);
     if (!dragCat || dragCat === target) { setDragCat(null); return; }
-    const order = s.dockOrder.filter((c) => c !== dragCat);
-    order.splice(order.indexOf(target), 0, dragCat);
-    patch({ dockOrder: order });
+    const order = s.dockOrder.length ? s.dockOrder : DOCK_CATS;
+    patch({ dockOrder: reorder(order, order.indexOf(dragCat), order.indexOf(target)) });
     setDragCat(null);
   };
   const dropPin = (target: number) => {
+    setGapPin(null);
     if (dragPin === null || dragPin === target) { setDragPin(null); return; }
-    const pins = [...s.dockPins];
-    const [moved] = pins.splice(dragPin, 1);
-    pins.splice(target, 0, moved);
-    patch({ dockPins: pins });
+    patch({ dockPins: reorder(s.dockPins, dragPin, target) });
     setDragPin(null);
   };
   const wave = (e: React.MouseEvent) => {
@@ -110,9 +123,15 @@ export function Dock() {
     raf.current = requestAnimationFrame(() => {
       const tiles = pinRow.current?.querySelectorAll<HTMLElement>(".dock-tile");
       if (!tiles) return;
-      setScales([...tiles].map((el) => {
+      const list = [...tiles];
+      setScales(list.map((el) => {
         const r = el.getBoundingClientRect();
-        return waveScale(Math.abs(x - (r.left + r.width / 2)));
+        return waveScale(x - (r.left + r.width / 2));
+      }));
+      // Magnetic pull: tiles lean a few px toward the cursor.
+      setOffsets(list.map((el) => {
+        const r = el.getBoundingClientRect();
+        return magneticOffset(x - (r.left + r.width / 2));
       }));
     });
   };
@@ -135,22 +154,25 @@ export function Dock() {
       body = (
         <div className="dock-pinrow" ref={pinRow}
           onMouseMove={wave}
-          onMouseLeave={() => { cancelAnimationFrame(raf.current); setScales([]); }}>
-          <button className="dock-tile dock-start" data-tip="Start" aria-label="Start"
-            style={{ transform: `scale(${scales[0] ?? 1})` }}
+          onMouseLeave={() => { cancelAnimationFrame(raf.current); setScales([]); setOffsets([]); hideTip(); }}>
+          <button className="dock-tile dock-start" aria-label="Start"
+            onMouseEnter={(e) => showTip(e, "Start")} onMouseLeave={hideTip}
+            style={{ transform: `translateX(${offsets[0] ?? 0}px) scale(${scales[0] ?? 1})` }}
             onClick={() => !edit && void invoke("dock_start").catch((e) => say(String(e)))}>
             <span className="dock-win"><i /><i /><i /><i /></span>
           </button>
           {s.dockPins.map((pin, i) => (
-            <span key={pin.path + i} className="dock-pinwrap"
+            <span key={pin.path + i} className={`dock-pinwrap ${gapPin === i && dragPin !== null && dragPin !== i ? "drop-gap" : ""}`}
               draggable={edit}
               onDragStart={(e) => { e.stopPropagation(); setDragPin(i); }}
-              onDragOver={(e) => { e.stopPropagation(); if (edit) e.preventDefault(); }}
+              onDragOver={(e) => { e.stopPropagation(); if (edit) { e.preventDefault(); setGapPin(i); } }}
+              onDragLeave={() => setGapPin((g) => (g === i ? null : g))}
               onDrop={(e) => { e.stopPropagation(); dropPin(i); }}
-              onDragEnd={() => setDragPin(null)}>
+              onDragEnd={() => { setDragPin(null); setGapPin(null); }}>
               <button className={`dock-tile ${bounce === pin.name ? "dock-bounce" : ""}`}
-                data-tip={pin.name} aria-label={pin.name}
-                style={{ transform: `scale(${scales[i + 1] ?? 1})` }}
+                aria-label={pin.name}
+                onMouseEnter={(e) => showTip(e, pin.name)} onMouseLeave={hideTip}
+                style={{ transform: `translateX(${offsets[i + 1] ?? 0}px) scale(${scales[i + 1] ?? 1})` }}
                 onClick={() => !edit && launch(pin.name, pin.path)}>
                 {icons[i] ? <img src={icons[i]!} alt="" draggable={false} /> : pin.name.slice(0, 2)}
               </button>
@@ -165,7 +187,8 @@ export function Dock() {
       );
     } else if (id === "recent") {
       body = recent.length ? recent.map((w) => (
-        <button key={w.hwnd} className="dock-recent" data-tip={`${w.app} — ${w.title}`}
+        <button key={w.hwnd} className="dock-recent"
+          onMouseEnter={(e) => showTip(e, `${w.app} — ${w.title}`)} onMouseLeave={hideTip}
           onClick={() => !edit && void invoke("dock_focus", { hwnd: w.hwnd }).catch((e) => say(String(e)))}>
           {w.icon ? <img src={w.icon} alt="" draggable={false} /> : <span className="dock-recent-ico">{w.app.slice(0, 1)}</span>}
           <span className="dock-recent-txt"><b>{w.app}</b><small>{w.title}</small></span>
@@ -191,7 +214,8 @@ export function Dock() {
     } else {
       body = (
         <>
-          <button className="dock-tray" data-tip="Show the real Windows taskbar and tray"
+          <button className="dock-tray"
+            onMouseEnter={(e) => showTip(e, "Show the real Windows taskbar and tray")} onMouseLeave={hideTip}
             onClick={() => !edit && void invoke("dock_tray_reveal").then(() => say("Taskbar back. Toggle Dock off/on to hide it again.")).catch((e) => say(String(e)))}>
             Tray »
           </button>
@@ -200,7 +224,8 @@ export function Dock() {
             <small>{now.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small>
           </span>
           <span className="dock-sep" aria-hidden="true" />
-          <button className="dock-tile dock-trash" data-tip="Recycle Bin" aria-label="Recycle Bin"
+          <button className="dock-tile dock-trash" aria-label="Recycle Bin"
+            onMouseEnter={(e) => showTip(e, "Recycle Bin")} onMouseLeave={hideTip}
             onClick={() => !edit && void invoke("dock_trash").catch((e) => say(String(e)))}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6M14 11v6" /></svg>
           </button>
@@ -208,13 +233,14 @@ export function Dock() {
       );
     }
     return (
-      <section key={id} className={`dock-cat ${dragCat === id ? "dragging" : ""}`}
+      <section key={id} className={`dock-cat ${dragCat === id ? "dragging" : ""} ${gapCat === id && dragCat !== null && dragCat !== id ? "drop-gap" : ""}`}
         aria-label={CAT_LABEL[id]}
         draggable={edit}
         onDragStart={() => setDragCat(id)}
-        onDragOver={(e) => edit && e.preventDefault()}
+        onDragOver={(e) => { if (edit) { e.preventDefault(); setGapCat(id); } }}
+        onDragLeave={() => setGapCat((g) => (g === id ? null : g))}
         onDrop={() => dropCat(id)}
-        onDragEnd={() => { setDragCat(null); setDragPin(null); }}>
+        onDragEnd={() => { setDragCat(null); setDragPin(null); setGapCat(null); setGapPin(null); }}>
         {edit && <span className="dock-handle" title={`Drag ${CAT_LABEL[id]}`}>⠿<small>{CAT_LABEL[id]}</small></span>}
         {body}
       </section>
@@ -222,9 +248,14 @@ export function Dock() {
   };
 
   return (
-    <div className={`dock-root ${edit ? "editing" : ""}`}
-      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      {note && <div className="dock-note" role="status">{note}</div>}
+    <div ref={rootRef} className={`dock-root ${edit ? "editing" : ""}`}
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => { setHover(false); hideTip(); }}>
+      <div className={`dock-tip ${tip.snap ? "snap" : ""}`} role="tooltip" aria-hidden={!tip.show}
+        data-show={tip.show}
+        style={{ width: tip.w, transform: `translateX(${tip.x}px)` }}>
+        <span>{tip.text}</span>
+      </div>
+      {note && <div className={`dock-note ${noteOpen ? "open" : ""}`} role="status">{note}</div>}
       <div className="dock-bar" role="toolbar" aria-label="Paranoia Dock">
         {(s.dockOrder.length ? s.dockOrder : DOCK_CATS).map(cat)}
         {edit && (

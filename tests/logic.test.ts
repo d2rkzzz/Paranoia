@@ -17,6 +17,7 @@ import { awakeLabel, awakeLeftText, sanitizeAwakeMinutes, sanitizeAwakeStatus } 
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, sanitizeGlass } from "../src/lib/glass";
 import { radioCanToggle, radioStatusText, radioTarget, sanitizeRadioStatus, sanitizeRadioTile } from "../src/lib/radio";
 import { pillDisplay, formatFocusRemaining, focusProgress, liveActivities } from "../src/lib/focus-pill";
+import { waveScale, magneticOffset, reorder, tooltipX } from "../src/lib/dock-motion";
 import { enqueueFileCard, fileCardCopyLabel, fileCardExtLabel, fileCardMeta, fileCardTitle, formatFileSize, type FileCard } from "../src/lib/filecard";
 
 let fail = 0;
@@ -25,6 +26,34 @@ const eq = (name: string, got: unknown, want: unknown) => {
   if (!ok) fail++;
   console.log(`${ok ? "PASS" : "FAIL"} ${name}: got ${JSON.stringify(got)}${ok ? "" : ` want ${JSON.stringify(want)}`}`);
 };
+
+// Dock motion invariants, 100 deterministic rounds: reorder is a
+// permutation, wave/magnetic stay bounded, tooltip stays clamped.
+// A planted drop/duplicate in reorder fails the sorted compare.
+{
+  let seed = 42;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  let ok = true;
+  for (let i = 0; i < 100; i++) {
+    const list = Array.from({ length: 2 + Math.floor(rnd() * 10) }, (_, k) => k);
+    const from = Math.floor(rnd() * list.length);
+    const to = Math.floor(rnd() * list.length);
+    const out = reorder(list, from, to);
+    if (JSON.stringify([...out].sort((a, b) => a - b)) !== JSON.stringify(list)) ok = false;
+    if (out[to] !== list[from]) ok = false;
+    const d = rnd() * 400 - 200;
+    const w = waveScale(d);
+    if (w < 1 || w > 1.45) ok = false;
+    const m = magneticOffset(d);
+    if (Math.abs(m) > 5 || (Math.abs(d) >= 110 && m !== 0)) ok = false;
+    const x = tooltipX(rnd() * 1400 - 100, 120, 1180);
+    if (x < 0 || x > 1060) ok = false;
+  }
+  eq("dock motion invariants x100", ok, true);
+  eq("waveScale centre", waveScale(0), 1.45);
+  eq("waveScale far", waveScale(500), 1);
+  eq("reorder noop out of range", reorder([1, 2], 5, 0), [1, 2]);
+}
 
 eq("1+2*3", evaluate("1+2*3"), 7);
 eq("(1+2)*3", evaluate("(1+2)*3"), 9);

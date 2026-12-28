@@ -3904,9 +3904,6 @@ html[data-win="dock"], html[data-win="dock"] body, html[data-win="dock"] #root {
 .dock-tile img { width: 32px; height: 32px; object-fit: contain; pointer-events: none; }
 .dock-tile:hover { background: rgba(255,255,255,.17); }
 .dock-tile:focus-visible, .dock-recent:focus-visible, .dock-media button:focus-visible, .dock-tray:focus-visible { outline: 2px solid #8ab8ff; outline-offset: 2px; }
-.dock-tile[data-tip]::after, .dock-recent[data-tip]::after, .dock-tray[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translate(-50%, 4px); background: rgba(16,17,24,.96); border: 1px solid rgba(255,255,255,.2); color: #fff; font-size: 11.5px; font-weight: 550; padding: 5px 10px; border-radius: 9px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .14s .18s, transform .14s .18s; z-index: 5; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-.dock-tile[data-tip]:hover::after, .dock-recent[data-tip]:hover::after, .dock-tray[data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); }
-.dock-recent[data-tip]::after, .dock-tray[data-tip]::after { bottom: calc(100% + 22px); }
 .dock-pinwrap { position: relative; display: inline-flex; flex-direction: column; align-items: center; }
 .dock-dot { width: 4px; height: 4px; border-radius: 50%; background: transparent; margin-top: 3px; }
 .dock-dot.on { background: rgba(255,255,255,.9); }
@@ -3934,9 +3931,17 @@ html[data-win="dock"], html[data-win="dock"] body, html[data-win="dock"] #root {
 .dock-clock { display: flex; flex-direction: column; align-items: center; line-height: 1.12; font-variant-numeric: tabular-nums; min-width: 60px; }
 .dock-clock b { font-size: 13px; } .dock-clock small { font-size: 10px; }
 .dock-sep { width: 1px; align-self: stretch; margin: 6px 2px; background: rgba(255,255,255,.16); }
-.dock-note { position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%); background: rgba(20,20,28,.94); border: 1px solid rgba(255,255,255,.18); padding: 7px 12px; border-radius: 12px; font-size: 12px; white-space: nowrap; }
+.dock-tip { position: fixed; bottom: 88px; left: 0; box-sizing: border-box; display: flex; justify-content: center; padding: 5px 10px; border-radius: 9px; background: rgba(16,17,24,.96); border: 1px solid rgba(255,255,255,.2); color: #fff; font-size: 11.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; scale: .98; transform-origin: 50% 100%; pointer-events: none; z-index: 6; transition: opacity 50ms ease-out, scale 50ms ease-out, transform 160ms cubic-bezier(.22,1,.36,1), width 160ms cubic-bezier(.22,1,.36,1); }
+.dock-tip[data-show="true"] { opacity: 1; scale: 1; transition: opacity 150ms ease-out 80ms, scale 150ms ease-out 80ms, transform 160ms cubic-bezier(.22,1,.36,1), width 160ms cubic-bezier(.22,1,.36,1); }
+.dock-tip.snap { transition: none; }
+.dock-cat, .dock-pinwrap { transition: margin 200ms cubic-bezier(.22,1,.36,1); }
+.dock-cat.drop-gap { margin-left: 26px; }
+.dock-pinwrap.drop-gap { margin-left: 22px; }
+.dock-note { position: fixed; bottom: 84px; opacity: 0; translate: 0 10px; scale: .97; transition: opacity 120ms cubic-bezier(.22,1,.36,1), translate 120ms cubic-bezier(.22,1,.36,1), scale 120ms cubic-bezier(.22,1,.36,1); }
+.dock-note.open { opacity: 1; translate: 0 0; scale: 1; transition: opacity 260ms cubic-bezier(.22,1,.36,1), translate 260ms cubic-bezier(.22,1,.36,1), scale 260ms cubic-bezier(.22,1,.36,1); }
+.dock-note-x { position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%); background: rgba(20,20,28,.94); border: 1px solid rgba(255,255,255,.18); padding: 7px 12px; border-radius: 12px; font-size: 12px; white-space: nowrap; }
 @media (max-width: 1100px) { .dock-recent { width: 88px; } .dock-track { width: 72px; } .dock-cat { padding: 2px 8px; } }
 html[data-reduce-gpu="1"] .dock-bar { backdrop-filter: none; background: rgba(24,25,34,.95); }
-html[data-reduce-gpu="1"] .dock-tile, html[data-reduce-gpu="1"] .dock-recent, html[data-reduce-gpu="1"] .dock-bar { transition: none; }
+html[data-reduce-gpu="1"] .dock-tile, html[data-reduce-gpu="1"] .dock-recent, html[data-reduce-gpu="1"] .dock-bar, html[data-reduce-gpu="1"] .dock-tip, html[data-reduce-gpu="1"] .dock-note, html[data-reduce-gpu="1"] .dock-cat, html[data-reduce-gpu="1"] .dock-pinwrap { transition: none; }
 html[data-reduce-gpu="1"] .dock-bounce { animation: none; }
-@media (prefers-reduced-motion: reduce) { .dock-tile, .dock-recent, .dock-bar { transition: none; } .dock-bounce { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dock-tile, .dock-recent, .dock-bar, .dock-tip, .dock-note, .dock-cat, .dock-pinwrap { transition: none; } .dock-bounce { animation: none; } }
