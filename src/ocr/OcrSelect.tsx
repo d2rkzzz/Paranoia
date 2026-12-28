@@ -10,14 +10,14 @@ import { useSettings } from "../lib/store";
 
 type Pt = { x: number; y: number };
 type Rect = { x: number; y: number; w: number; h: number };
-type Tool = "pen" | "box" | "arrow" | "text" | "blur";
+type Tool = "pen" | "box" | "arrow" | "text" | "blur" | "fill";
 type Shape =
   | { kind: "pen"; color: string; pts: Pt[] }
-  | { kind: "box" | "arrow" | "blur"; color: string; a: Pt; b: Pt }
+  | { kind: "box" | "arrow" | "blur" | "fill"; color: string; a: Pt; b: Pt }
   | { kind: "text"; color: string; at: Pt; text: string };
 
 const COLORS = ["#8a7dff", "#f5b921", "#ffffff", "#111111", "#ff4d4d"];
-const TOOLS: [Tool, string][] = [["pen", "Pen"], ["box", "Box"], ["arrow", "Arrow"], ["text", "Text"], ["blur", "Blur"]];
+const TOOLS: [Tool, string][] = [["pen", "Pen"], ["box", "Box"], ["arrow", "Arrow"], ["text", "Text"], ["blur", "Blur"], ["fill", "Fill"]];
 
 export function OcrSelect() {
   const [s] = useSettings();
@@ -104,6 +104,10 @@ export function OcrSelect() {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(tmp, 0, 0, tw, th, x, y, w, h);
         ctx.imageSmoothingEnabled = true;
+      } else if (sh.kind === "fill") {
+        // Solid fill for secrets: pixelated blur blocks on small
+        // text can be depixelated, a flat colour cannot.
+        ctx.fillRect(Math.min(sh.a.x, sh.b.x) * dpr, Math.min(sh.a.y, sh.b.y) * dpr, Math.abs(sh.a.x - sh.b.x) * dpr, Math.abs(sh.a.y - sh.b.y) * dpr);
       } else if (sh.kind === "text") {
         ctx.font = `600 ${Math.round(18 * dpr)}px system-ui, sans-serif`;
         ctx.textBaseline = "top";
@@ -241,7 +245,7 @@ export function OcrSelect() {
       {crop ? (
         <div className="snip-bar" style={{ left: barLeft, top: barTop }} onMouseDown={(e) => e.stopPropagation()}>
           {TOOLS.map(([t, label]) => (
-            <button key={t} className={`btn sm ${tool === t ? "primary" : ""}`} aria-pressed={tool === t} onClick={() => setTool(t)}>{label}</button>
+            <button key={t} className={`btn sm ${tool === t ? "primary" : ""}`} aria-pressed={tool === t} title={t === "fill" ? "Solid fill: hide secrets so they cannot be recovered" : t === "blur" ? "Pixelate: for faces and big text, not secrets" : undefined} onClick={() => setTool(t)}>{label}</button>
           ))}
           <span className="snip-sep" />
           {COLORS.map((c) => (

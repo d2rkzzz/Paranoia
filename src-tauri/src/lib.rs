@@ -942,7 +942,7 @@ pub fn run() {
                 let kv = app.state::<kv::Kv>();
                 if kv.get("defaultsV2").is_none() {
                     let mut settings = kv.get("settings").and_then(|v| v.as_object().cloned()).unwrap_or_default();
-                    for k in ["winNotifications", "autoUpdateCheck", "spotlight"] {
+                    for k in ["autoUpdateCheck", "spotlight"] {
                         settings.insert(k.into(), serde_json::Value::Bool(true));
                     }
                     let mut idle = settings.get("idleRotation").and_then(|v| v.as_object().cloned()).unwrap_or_default();
@@ -973,6 +973,23 @@ pub fn run() {
                         kv.set_and_emit(&handle, "settings", serde_json::Value::Object(settings));
                     }
                     let _ = kv.set("defaultsV3", serde_json::Value::Bool(true));
+                }
+            }
+
+            // Notification mirroring is opt-in (README/PRIVACY), but
+            // the defaultsV2 pass forced it on and could re-force it
+            // on every launch while autostart kept failing. Turn it
+            // back off once for those installs; the user can enable
+            // it themselves in Settings > General.
+            {
+                let kv = app.state::<kv::Kv>();
+                if kv.get("defaultsV4").is_none() {
+                    if kv.get("defaultsV2").is_some() {
+                        let mut settings = kv.get("settings").and_then(|v| v.as_object().cloned()).unwrap_or_default();
+                        settings.insert("winNotifications".into(), serde_json::Value::Bool(false));
+                        kv.set_and_emit(&handle, "settings", serde_json::Value::Object(settings));
+                    }
+                    let _ = kv.set("defaultsV4", serde_json::Value::Bool(true));
                 }
             }
 

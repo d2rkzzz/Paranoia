@@ -428,7 +428,9 @@ export const DEFAULT_SETTINGS: Settings = {
   widgetGradients: false,
   spotlight: true,
   reduceGpu: false,
-  winNotifications: true,
+  // Off by default, as README/PRIVACY promise: mirroring only
+  // runs after the user enables it in Settings.
+  winNotifications: false,
   clipboardHistory: true,
   clipboardClearOnRestart: true,
   waterReminder: false,

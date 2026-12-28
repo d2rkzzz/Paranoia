@@ -156,7 +156,7 @@ function OverlayView({ ov, onDismiss, onHold, closing }: { ov: Ov; onDismiss: ()
       return (
         <>
           <span className="ov-ico" key={o.on ? "muted" : "on"}><Icon name="mic" size={16} className={o.on ? "" : "grad-icon"} /></span>
-          <span className="ov-text ov-swap" key={o.on ? "muted" : "on"}>Microphone {o.on ? "muted" : "on"}</span>
+          <span className="ov-text ov-swap" key={o.label || (o.on ? "muted" : "on")}>{o.label || `Microphone ${o.on ? "muted" : "on"}`}</span>
         </>
       );
     }

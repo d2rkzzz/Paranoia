@@ -161,9 +161,16 @@ fn endpoint() -> Option<IAudioEndpointVolume> {
 }
 
 fn endpoint_for(flow: windows::Win32::Media::Audio::EDataFlow) -> Option<IAudioEndpointVolume> {
+    endpoint_for_role(flow, eConsole)
+}
+
+fn endpoint_for_role(
+    flow: windows::Win32::Media::Audio::EDataFlow,
+    role: ERole,
+) -> Option<IAudioEndpointVolume> {
     unsafe {
         let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        let dev = en.GetDefaultAudioEndpoint(flow, eConsole).ok()?;
+        let dev = en.GetDefaultAudioEndpoint(flow, role).ok()?;
         dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
     }
 }
@@ -249,39 +256,97 @@ fn volume_set_mute_inner(muted: bool) {
     }
 }
 
-/// Microphone mute state of the default capture device. No mic -> false,
-/// and the toggle then simply does nothing.
+/// Default capture endpoints for both roles: a call app can sit
+/// on the communications default while the console default is a
+/// different mic, and muting only one left the other live.
+fn mic_endpoints() -> Vec<IAudioEndpointVolume> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+    [eConsole, eCommunications]
+        .iter()
+        .filter_map(|role| endpoint_for_role(eCapture, *role))
+        .collect()
+}
+
+/// Honest microphone state: Some(true) only when every default
+/// capture endpoint reads back muted, Some(false) when any is
+/// live, None when there is no microphone to read. The notch
+/// must never say "muted" on intent alone.
+fn mic_get_inner() -> Option<bool> {
+    let eps = mic_endpoints();
+    if eps.is_empty() {
+        return None;
+    }
+    let mut all_muted = true;
+    for ep in &eps {
+        match unsafe { ep.GetMute() } {
+            Ok(b) => all_muted &= b.as_bool(),
+            Err(_) => return None,
+        }
+    }
+    Some(all_muted)
+}
+
 #[tauri::command]
-pub fn mic_get(window: tauri::WebviewWindow) -> bool {
-    if window.label() != "notch" { return false; }
+pub fn mic_get(window: tauri::WebviewWindow) -> Option<bool> {
+    if window.label() != "notch" { return None; }
     mic_get_inner()
 }
 
-fn mic_get_inner() -> bool {
-    let Some(ep) = command_endpoint_for(eCapture) else { return false };
-    unsafe { ep.GetMute() }.map(|b| b.as_bool()).unwrap_or(false)
-}
-
-#[tauri::command]
-pub fn mic_set_mute(window: tauri::WebviewWindow, muted: bool) {
-    if window.label() != "notch" { return; }
-    mic_set_mute_inner(muted);
-}
-
-fn mic_set_mute_inner(muted: bool) {
-    if let Some(ep) = command_endpoint_for(eCapture) {
+/// Set mute on every default capture endpoint, then read it back.
+/// Ok(actual) only when the readback matches; Err carries the
+/// actual state so callers show the truth, not the intent.
+fn mic_set_mute_inner(muted: bool) -> Result<bool, Option<bool>> {
+    let eps = mic_endpoints();
+    if eps.is_empty() {
+        return Err(None);
+    }
+    for ep in &eps {
         if unsafe { ep.SetMute(muted, std::ptr::null()) }.is_err() {
             drop_cached_endpoint(eCapture);
         }
     }
+    match mic_get_inner() {
+        Some(actual) if actual == muted => Ok(actual),
+        actual => Err(actual),
+    }
 }
 
-/// Toggle microphone mute (global shortcut). Broadcasts a "mic" overlay so
-/// the notch shows feedback and the Home toggle stays in sync.
+#[tauri::command]
+pub fn mic_set_mute(window: tauri::WebviewWindow, muted: bool) -> Result<bool, String> {
+    if window.label() != "notch" { return Err("not allowed".into()); }
+    mic_set_mute_inner(muted).map_err(|actual| match actual {
+        None => "No microphone".to_string(),
+        Some(true) => "Microphone is still muted".to_string(),
+        Some(false) => "Mute failed: microphone is on".to_string(),
+    })
+}
+
+/// Toggle microphone mute (global shortcut). Broadcasts a "mic"
+/// overlay with the read-back state so the notch shows feedback
+/// and the Home toggle stays in sync; no mic and failed mutes
+/// say so instead of showing the intended state.
 pub fn mic_toggle(app: &AppHandle) {
-    let muted = !mic_get_inner();
-    mic_set_mute_inner(muted);
-    emit(app, "mic", 0.0, muted, String::new());
+    let Some(current) = mic_get_inner() else {
+        emit(app, "note", 0.0, true, "No microphone".into());
+        return;
+    };
+    match mic_set_mute_inner(!current) {
+        Ok(actual) => emit(app, "mic", 0.0, actual, String::new()),
+        Err(None) => emit(app, "note", 0.0, true, "No microphone".into()),
+        Err(Some(actual)) => emit(
+            app,
+            "mic",
+            0.0,
+            actual,
+            if actual {
+                "Microphone is still muted".into()
+            } else {
+                "Mute failed: microphone is on".into()
+            },
+        ),
+    }
 }
 
 /// Toggle output mute (global shortcut). The sysmon poller would broadcast

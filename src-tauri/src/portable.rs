@@ -198,7 +198,19 @@ fn download(url: &str, cap: u64) -> Result<Vec<u8>, String> {
     }
 }
 
-fn verify_signed(zip: &[u8], sig_b64: &[u8]) -> Result<(), String> {
+/// The file name inside the signed trusted comment
+/// ("timestamp:...\tfile:Paranoia_0.5.3_x64-portable.zip\t...").
+/// The comment is covered by the global signature, so unlike the
+/// URL it cannot be renamed: an old signed zip offered under a
+/// newer name (downgrade) fails this match.
+fn trusted_file_name(comment: &str) -> Option<&str> {
+    comment
+        .split('\t')
+        .find_map(|field| field.strip_prefix("file:"))
+        .filter(|name| !name.is_empty())
+}
+
+fn verify_signed(zip: &[u8], sig_b64: &[u8], expected_file: &str) -> Result<(), String> {
     use base64::Engine;
     let dec = |b: &[u8]| base64::engine::general_purpose::STANDARD
         .decode(String::from_utf8_lossy(b).trim())
@@ -212,7 +224,13 @@ fn verify_signed(zip: &[u8], sig_b64: &[u8]) -> Result<(), String> {
     let sig = minisign_verify::Signature::decode(&sig_text)
         .map_err(|_| "update signature is damaged".to_string())?;
     pk.verify(zip, &sig, false)
-        .map_err(|_| "portable zip signature mismatch; nothing was changed".to_string())
+        .map_err(|_| "portable zip signature mismatch; nothing was changed".to_string())?;
+    if trusted_file_name(sig.trusted_comment()) != Some(expected_file) {
+        return Err(
+            "portable zip was signed under a different file name; nothing was changed".into(),
+        );
+    }
+    Ok(())
 }
 
 /// One entry pulled out of a portable update zip.
@@ -394,10 +412,15 @@ pub async fn portable_update_apply(
     if !update_version_ok(&zip_url, env!("CARGO_PKG_VERSION")) {
         return Err("that update is not newer than this version; nothing was changed".into());
     }
+    let expected_file = zip_url
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_string();
     let zip = tauri::async_runtime::spawn_blocking(move || {
         let zip = download(&zip_url, 32 * 1024 * 1024)?;
         let sig = download(&sig_url, 64 * 1024)?;
-        verify_signed(&zip, &sig)?;
+        verify_signed(&zip, &sig, &expected_file)?;
         Ok::<Vec<u8>, String>(zip)
     }).await.map_err(|e| e.to_string())??;
     let exe_bytes = zip_entry(&zip, "Paranoia.exe")?.ok_or("update zip has no Paranoia.exe")?;
@@ -436,7 +459,7 @@ pub async fn portable_update_apply(
 
 #[cfg(test)]
 mod zip_tests {
-    use super::{crc32, update_version_ok, version_is_newer, zip_entry};
+    use super::{crc32, trusted_file_name, update_version_ok, version_is_newer, zip_entry};
 
     fn stored_zip(name: &str, data: &[u8]) -> Vec<u8> {
         let mut z = Vec::new();
@@ -478,6 +501,20 @@ mod zip_tests {
         let z = stored_zip("Paranoia.exe", b"MZhello");
         assert_eq!(zip_entry(&z, "Paranoia.exe").unwrap().unwrap(), b"MZhello");
         assert!(zip_entry(&z, "portable.txt").unwrap().is_none());
+    }
+
+    #[test]
+    fn trusted_comment_file_name() {
+        assert_eq!(
+            trusted_file_name("timestamp:123\tfile:Paranoia_0.5.3_x64-portable.zip\tprehashed"),
+            Some("Paranoia_0.5.3_x64-portable.zip")
+        );
+        assert_ne!(
+            trusted_file_name("timestamp:123\tfile:Paranoia_0.5.2_x64-portable.zip"),
+            Some("Paranoia_0.5.3_x64-portable.zip")
+        );
+        assert_eq!(trusted_file_name("timestamp:123"), None);
+        assert_eq!(trusted_file_name("file:"), None);
     }
 
     #[test]

@@ -148,7 +148,7 @@ function AudioToggles() {
   const [mic, setMic] = useState<boolean | null>(null);
   const [out, setOut] = useState<boolean | null>(null);
   useEffect(() => {
-    invoke<boolean>("mic_get").then(setMic).catch(() => { /* unknown: stays disabled */ });
+    invoke<boolean | null>("mic_get").then(setMic).catch(() => { /* unknown: stays disabled */ });
     invoke<[number, boolean]>("volume_get").then(([, m]) => setOut(m)).catch(() => { /* unknown: stays disabled */ });
     const switched = () => {
       invoke<[number, boolean]>("volume_get").then(([, m]) => setOut(m)).catch(() => {});
@@ -180,7 +180,7 @@ function AudioToggles() {
   );
   return (
     <span className="audio-toggles">
-      {btn(mic, "mic", "microphone", (m) => { setMic(m); void invoke("mic_set_mute", { muted: m }).catch(() => setMic(!m)); })}
+      {btn(mic, "mic", "microphone", (m) => { setMic(m); void invoke<boolean>("mic_set_mute", { muted: m }).then(setMic).catch(() => { void invoke<boolean | null>("mic_get").then(setMic).catch(() => setMic(!m)); }); })}
       {btn(out, "headset", "output", (m) => { setOut(m); void invoke("volume_set_mute", { muted: m }).catch(() => setOut(!m)); })}
     </span>
   );
