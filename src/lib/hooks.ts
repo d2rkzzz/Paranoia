@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { mediaEqual } from "./media-equal";
 
@@ -48,7 +49,13 @@ export function useEvent<T>(name: string, fn: (payload: T) => void) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
-    const un = listen<T>(name, (e) => ref.current(e.payload));
+    // Own window only: an untargeted listener also receives events
+    // addressed to other windows (media cover to notch AND dock,
+    // per-window kv copies), duplicating work and mixing payloads.
+    // Broadcast events still arrive.
+    const un = listen<T>(name, (e) => ref.current(e.payload), {
+      target: { kind: "WebviewWindow", label: getCurrentWindow().label },
+    });
     return () => {
       un.then((f) => f());
     };

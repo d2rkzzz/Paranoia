@@ -9,7 +9,7 @@ import { LANGUAGES, KeySetup } from "../ask/Ask";
 import { testKey } from "../lib/gemini";
 import { loadCalendars } from "../lib/ical";
 import { fmtTime, useEvent, useHotkeys } from "../lib/hooks";
-import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, uid, useKv, useSettings, type IdleItemId, type IdleTransition, type Place, type Settings as S, type WidgetId } from "../lib/store";
+import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, settingsListOp, uid, useKv, useSettings, type IdleItemId, type IdleTransition, type Place, type Settings as S, type WidgetId } from "../lib/store";
 import { METHODS, methodFor, myLocation, prayerToday, searchPlaces, type PrayerDay } from "../lib/world";
 import { DOCK_CATS, DOCK_DEFAULT_PINS } from "../lib/store";
 import { WIDGETS } from "../widgets/Widgets";
@@ -872,7 +872,7 @@ function Appearance() {
     if (!entry.dataUrl.startsWith("data:font/") || !(await registerCustomFont(entry))) {
       return setFontErr("That file could not be loaded as a font. Try another one.");
     }
-    patch({ customFonts: [...s.customFonts, entry], font: `custom:${entry.id}` });
+    void settingsListOp("customFonts", "add", entry, { select: true }).catch(() => setFontErr("That font could not be saved."));
   };
   const theme = (p: Partial<S["theme"]>) => patch({ theme: { ...s.theme, ...p } });
   const modes = [
@@ -1029,10 +1029,7 @@ function Appearance() {
               style={{ marginLeft: "auto", opacity: 0.7 }}
               onClick={() => {
                 setRemovedFont({ ...f, wasActive: s.font === `custom:${f.id}` });
-                patch({
-                  customFonts: s.customFonts.filter((x) => x.id !== f.id),
-                  ...(s.font === `custom:${f.id}` ? { font: "segoe" } : {}),
-                });
+                void settingsListOp("customFonts", "remove", f.id).catch(() => setFontErr("That font could not be removed."));
               }}
             >
               <Icon name="x" size={12} />
@@ -1060,7 +1057,7 @@ function Appearance() {
             if (s.customFonts.length >= 6) { setFontErr("You already have 6 custom fonts. Remove one first."); return; }
             const { wasActive, ...font } = removedFont;
             if (!(await registerCustomFont(font))) { setFontErr("That font could not be loaded again."); return; }
-            patch({ customFonts: [...s.customFonts, font], ...(wasActive ? { font: `custom:${font.id}` } : {}) });
+            void settingsListOp("customFonts", "add", font, { select: wasActive }).catch(() => setFontErr("That font could not be saved."));
             setRemovedFont(null);
           }}>Undo</button>
         </div>
@@ -1193,7 +1190,7 @@ const maskCal = (u: string) => u
   .replace(/private-[^/]+/gi, "private-•••");
 
 function Calendar() {
-  const [s, patch] = useSettings();
+  const [s] = useSettings();
   const [url, setUrl] = useState("");
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [removed, setRemoved] = useState<{ url: string; index: number }[]>([]);
@@ -1219,12 +1216,14 @@ function Calendar() {
       const r = await loadCalendars([u], from, to);
       if (r.errors.length) setMsg({ text: r.errors[0], ok: false });
       else {
-        if (!urlsRef.current.includes(u)) patch({ icalUrls: [...urlsRef.current, u] });
+        await settingsListOp("icalUrls", "add", u);
         clearCache();
         setUrl("");
         setTouched(false);
         setMsg({ text: `Connected. ${r.events.length} event${r.events.length === 1 ? "" : "s"} in the next 30 days.`, ok: true });
       }
+    } catch {
+      setMsg({ text: "That calendar could not be saved. Try again.", ok: false });
     } finally {
       setBusy(false);
     }
@@ -1267,11 +1266,8 @@ function Calendar() {
             <button className="btn sm" onClick={() => {
               const last = removed[removed.length - 1];
               setRemoved(removed.slice(0, -1));
-              if (!urlsRef.current.includes(last.url)) {
-                const next = [...urlsRef.current];
-                next.splice(Math.min(last.index, next.length), 0, last.url);
-                patch({ icalUrls: next });
-              }
+              if (!urlsRef.current.includes(last.url))
+                void settingsListOp("icalUrls", "add", last.url, { index: last.index }).catch(() => {});
               clearCache();
             }}>Undo</button>
           </div>
@@ -1280,7 +1276,7 @@ function Calendar() {
           <div key={u} className="item">
             <Icon name="today" size={15} />
             <span className="grow ellipsis faint">{calKind(u)} {i + 1} · {maskCal(u)}</span>
-            <button className="btn sm ghost" aria-label={`Remove ${calKind(u)} calendar ${i + 1}`} onClick={() => { setRemoved((l) => [...l, { url: u, index: i }]); patch({ icalUrls: urlsRef.current.filter((x) => x !== u) }); clearCache(); }}>Remove</button>
+            <button className="btn sm ghost" aria-label={`Remove ${calKind(u)} calendar ${i + 1}`} onClick={() => { setRemoved((l) => [...l, { url: u, index: i }]); void settingsListOp("icalUrls", "remove", u).catch(() => {}); clearCache(); }}>Remove</button>
           </div>
         ))}
       </div>

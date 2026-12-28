@@ -2,6 +2,7 @@
 // data folder (see src-tauri/src/kv.rs) and every change is broadcast to all windows.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GLASS_DEFAULT, sanitizeGlass } from "./glass";
 import { sanitizeSnippets, type Snippet } from "./snippets";
@@ -32,6 +33,10 @@ const notify = (key: string, v: unknown) => subs.get(key)?.forEach((f) => f(v));
 function ensureListener() {
   if (listening) return;
   listening = true;
+  // Targeted at this window only: Rust sends each window its own
+  // redacted copy, and an untargeted listener receives every copy
+  // (blanked calendars/key included), last one wins.
+  const target = { kind: "WebviewWindow", label: getCurrentWindow().label } as const;
   listen<{ key: string; value: unknown; origin?: string }>("kv-changed", (e) => {
     const { key, value, origin } = e.payload;
     persisted.set(key, value);
@@ -42,11 +47,11 @@ function ensureListener() {
     bump(key);
     cache.set(key, value);
     notify(key, value);
-  });
+  }, { target });
   listen<boolean>("power-gate", (e) => {
     powerGate = e.payload === true;
     syncReduceGpu();
-  });
+  }, { target });
   // Baseline may have fired before this window listened; read it back.
   invoke<boolean>("power_gate_get").then((g) => { powerGate = g === true; syncReduceGpu(); }).catch(() => {});
 }
@@ -156,6 +161,40 @@ export async function kvPatch(key: string, patch: Record<string, unknown>): Prom
         .then(() => waiters.forEach((w) => w.ok()), (e) => waiters.forEach((w) => w.bad(e)));
     }, 250);
   });
+}
+
+/** Add/remove one calendar link or custom font in Rust, which edits
+ *  the stored list under its lock. Rewriting the whole list from this
+ *  window's copy lost entries whenever that copy was stale. The
+ *  optimistic value is display-only; Rust's merged reply replaces it. */
+export async function settingsListOp(
+  field: "icalUrls" | "customFonts",
+  op: "add" | "remove",
+  item: unknown,
+  opts: { index?: number; select?: boolean } = {},
+): Promise<void> {
+  if (!cache.has("settings")) await kvGet("settings", {}).catch(() => {});
+  const base = cache.get("settings");
+  const obj = base && typeof base === "object" ? { ...(base as Record<string, unknown>) } : {};
+  const list = Array.isArray(obj[field]) ? [...(obj[field] as unknown[])] : [];
+  const keyOf = (v: unknown) =>
+    field === "icalUrls" ? v : (v as { id?: unknown } | null)?.id;
+  if (op === "add") {
+    if (!list.some((v) => keyOf(v) === keyOf(item)))
+      list.splice(Math.min(opts.index ?? list.length, list.length), 0, item);
+    if (field === "customFonts" && opts.select)
+      obj.font = `custom:${String(keyOf(item))}`;
+  } else {
+    const next = list.filter((v) => keyOf(v) !== item);
+    list.length = 0;
+    list.push(...next);
+    if (field === "customFonts" && obj.font === `custom:${String(item)}`) obj.font = "segoe";
+  }
+  obj[field] = list;
+  await enqueueWrite("settings", obj, (origin) =>
+    invoke<unknown>("settings_list_op", {
+      field, op, item, index: opts.index ?? null, select: opts.select ?? null, origin,
+    }));
 }
 
 /** React state backed by the shared store. */

@@ -41,6 +41,16 @@ pub struct GuardState {
     pub abm_state: u32,
     pub primary_was_visible: bool,
     pub secondary_was_visible: bool,
+    /// False when Ctrl+Alt+Shift+T was already owned by another app:
+    /// the main process reads this and tells the user, instead of
+    /// the rescue shortcut silently not existing. Old state files
+    /// predate the field and read as true.
+    #[serde(default = "default_true")]
+    pub hotkey_ok: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +168,7 @@ fn default_state() -> GuardState {
         abm_state: 0,
         primary_was_visible: true,
         secondary_was_visible: true,
+        hotkey_ok: true,
     }
 }
 
@@ -272,6 +283,14 @@ pub fn set_enabled(app: &tauri::AppHandle, enabled: bool) {
     }
 }
 
+/// Live guard state, if a guard process is actually running.
+/// The Dock watchdog/reconciler confirm against this, not against
+/// having merely spawned or signalled something.
+pub fn running_state(app: &tauri::AppHandle) -> Option<GuardState> {
+    let state = read_state(&state_path(app))?;
+    guard_process_alive(state.guard_pid).then_some(state)
+}
+
 /// Startup stale sweep: a previous guard that was killed leaves the
 /// taskbar hidden and this file behind. Restore and clear it. A
 /// live guard is left alone; it restores on its own.
@@ -316,6 +335,9 @@ pub fn guard_restore_wait(window: tauri::WebviewWindow, app: tauri::AppHandle) -
     if !matches!(window.label(), "notch" | "settings" | "dock") {
         return false;
     }
+    // Wanted off first, or the Dock watchdog would respawn the
+    // guard mid-update and strand the taskbar hidden.
+    crate::dock::guard_wanted_off(&app);
     signal_own_restore();
     let path = state_path(&app);
     for _ in 0..20 {
@@ -547,6 +569,7 @@ mod win {
             secondary_was_visible: secondaries
                 .iter()
                 .any(|h| unsafe { IsWindowVisible(*h).as_bool() }),
+            hotkey_ok: true,
         };
         if !write_state(state_path, &state) {
             return None;
@@ -589,7 +612,37 @@ mod win {
         primary.is_some()
     }
 
+    // Set by wndproc: Explorer's TaskbarCreated and WM_ENDSESSION
+    // are SENT straight to the window procedure, never queued, so
+    // looking for them in the PeekMessage drain missed both.
+    static TASKBAR_CREATED: std::sync::atomic::AtomicU32 =
+        std::sync::atomic::AtomicU32::new(0);
+    static END_SESSION: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        use std::sync::atomic::Ordering;
+        let taskbar_created = TASKBAR_CREATED.load(Ordering::Relaxed);
+        if taskbar_created != 0 && msg == taskbar_created {
+            // Explorer made a fresh visible taskbar. Hide now and
+            // once more shortly after, in case secondary trays
+            // appear late.
+            rehide();
+            let _ = SetTimer(Some(hwnd), REHIDE_TIMER, 500, None);
+            return LRESULT(0);
+        }
+        if msg == WM_TIMER && w.0 == REHIDE_TIMER {
+            let _ = KillTimer(Some(hwnd), REHIDE_TIMER);
+            rehide();
+            return LRESULT(0);
+        }
+        if msg == WM_ENDSESSION && w.0 != 0 {
+            // Shutdown/logoff: the wait loop restores before
+            // Windows kills us, or autohide stays stuck when
+            // autostart is off.
+            END_SESSION.store(true, Ordering::Relaxed);
+            return LRESULT(0);
+        }
         DefWindowProcW(hwnd, msg, w, l)
     }
 
@@ -721,6 +774,16 @@ mod win {
             let name = wide("TaskbarCreated");
             RegisterWindowMessageW(PCWSTR(name.as_ptr()))
         };
+        TASKBAR_CREATED.store(taskbar_created, std::sync::atomic::Ordering::Relaxed);
+        if taskbar_created != 0 {
+            // Let the broadcast through UIPI if we run elevated.
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    ChangeWindowMessageFilterEx, MSGFLT_ALLOW,
+                };
+                let _ = ChangeWindowMessageFilterEx(hwnd, taskbar_created, MSGFLT_ALLOW, None);
+            }
+        }
         // Recovery hotkey, owned by the guard so it works even when
         // the main process is hung. If another app owns the combo,
         // parent-death and toggle restore still cover recovery.
@@ -733,6 +796,13 @@ mod win {
             )
             .is_ok()
         };
+        if !hotkey {
+            // Another app owns the rescue combo. Record it where
+            // the main process can see and tell the user.
+            let mut recorded = state.clone();
+            recorded.hotkey_ok = false;
+            let _ = write_state(&args.state_path, &recorded);
+        }
 
         // Block with zero idle wakeups until the parent dies, the
         // restore event fires, or a window message arrives.
@@ -747,29 +817,19 @@ mod win {
                 // Messages are queued: drain them.
                 3 => unsafe {
                     let mut msg = MSG::default();
+                    // PeekMessage also delivers sent messages to
+                    // wndproc (TaskbarCreated, WM_ENDSESSION);
+                    // queued ones dispatch there too. Only the
+                    // hotkey is handled here.
                     while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                         if msg.message == WM_HOTKEY && msg.wParam.0 == HOTKEY_ID as usize {
                             break 'wait;
                         }
-                        // Shutdown/logoff: restore before Windows
-                        // kills us, or autohide stays stuck when
-                        // autostart is off.
-                        if msg.message == WM_ENDSESSION && msg.wParam.0 != 0 {
-                            break 'wait;
-                        }
-                        if taskbar_created != 0 && msg.message == taskbar_created {
-                            // Explorer made a fresh visible taskbar.
-                            // Hide now and once more shortly after,
-                            // in case secondary trays appear late.
-                            rehide();
-                            SetTimer(Some(hwnd), REHIDE_TIMER, 500, None);
-                        }
-                        if msg.message == WM_TIMER && msg.wParam.0 == REHIDE_TIMER {
-                            let _ = KillTimer(Some(hwnd), REHIDE_TIMER);
-                            rehide();
-                        }
                         let _ = TranslateMessage(&msg);
                         DispatchMessageW(&msg);
+                    }
+                    if END_SESSION.load(std::sync::atomic::Ordering::Relaxed) {
+                        break 'wait;
                     }
                 },
                 // WAIT_FAILED or anything unexpected: fail open by
@@ -845,6 +905,7 @@ mod tests {
             abm_state: 2,
             primary_was_visible: true,
             secondary_was_visible: false,
+            hotkey_ok: true,
         }
     }
 

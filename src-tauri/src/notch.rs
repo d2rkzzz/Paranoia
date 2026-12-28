@@ -24,7 +24,7 @@ use windows::Win32::{
         GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
         GetWindowThreadProcessId, IsIconic, IsWindow, IsZoomed, SetForegroundWindow,
         SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, SWP_NOACTIVATE,
-        SWP_NOZORDER, SW_SHOWNOACTIVATE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        SWP_NOZORDER, SW_SHOWNOACTIVATE, WS_CAPTION, WS_EX_APPWINDOW,
         WS_EX_TOOLWINDOW,
     },
 };
@@ -250,24 +250,29 @@ pub fn make_tool_window(win: &WebviewWindow) {
     }
 }
 
-/// Toggle WS_EX_NOACTIVATE: on = clicks dispatch to the WebView but the
+/// Toggle no-activate (WS_EX_NOACTIVATE via focusable): on = clicks
+/// dispatch to the WebView but the
 /// window never becomes foreground (Windows answers WM_MOUSEACTIVATE
 /// with MA_NOACTIVATE for such windows, no subclass needed); off =
 /// normal activation so text fields get keyboard + IME. Shortcut: if
 /// WebView2 ever drops the first click under NOACTIVATE on Dark's
 /// screen, gate this behind a setting instead of removing text entry.
 pub fn set_no_activate(win: &WebviewWindow, on: bool) {
-    if let Some(h) = hwnd_of(win) {
-        unsafe {
-            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-            let ex = if on {
-                ex | WS_EX_NOACTIVATE.0 as isize
-            } else {
-                ex & !(WS_EX_NOACTIVATE.0 as isize)
-            };
-            SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
-        }
-    }
+    // Through the library, not by hand: tao rebuilds the whole
+    // extended style on the next show/hide/click-through change and
+    // dropped a hand-set WS_EX_NOACTIVATE, so clicks started taking
+    // keyboard focus from the app underneath. focusable(false) is
+    // tao's own record of that style, so rebuilds keep it.
+    let _ = win.set_focusable(!on);
+    // The rebuild also drops the hand-set tool-window style.
+    make_tool_window(win);
+}
+
+/// Click-through toggle that reapplies the tool-window style after
+/// tao rebuilds the extended style for WS_EX_TRANSPARENT.
+pub fn set_click_through(win: &WebviewWindow, ignore: bool) {
+    let _ = win.set_ignore_cursor_events(ignore);
+    make_tool_window(win);
 }
 
 /// Paste destination recorded at clipboard-hotkey time (0 = none).
@@ -312,14 +317,16 @@ pub fn collapse_and_restore(app: &AppHandle) {
 /// `focused(false)`, so showing it does not take focus from the app the user is in.
 pub fn show_no_activate(win: &WebviewWindow) {
     let _ = win.show();
+    make_tool_window(win);
     // Fresh glass frame on return from hidden, instead of the stale one
     // from before the hide. Routed through the glass owner thread (the
     // only engine caller); no-op when glass is off.
     request_glass_shown();
 }
 
-fn hide(win: &WebviewWindow) {
+pub fn hide_window(win: &WebviewWindow) {
     let _ = win.hide();
+    make_tool_window(win);
 }
 
 /// Stable id for a monitor: its device interface path (survives replug
@@ -533,8 +540,8 @@ fn apply_expanded(app: &AppHandle, win: &WebviewWindow, plan: Option<ExpandedPla
     let Some(plan) = plan else { return };
     let value = matches!(plan, ExpandedPlan::Expand { .. });
     match plan {
-        ExpandedPlan::Expand { scale, pill_bottom } => { set_height(win, true, scale, pill_bottom); let _ = win.set_ignore_cursor_events(false); }
-        ExpandedPlan::Collapse { hold_pill } => { set_no_activate(win, true); if !hold_pill && !left_button_down() { let _ = win.set_ignore_cursor_events(true); } }
+        ExpandedPlan::Expand { scale, pill_bottom } => { set_height(win, true, scale, pill_bottom); set_click_through(win, false); }
+        ExpandedPlan::Collapse { hold_pill } => { set_no_activate(win, true); if !hold_pill && !left_button_down() { set_click_through(win, true); } }
     }
     let _ = app.emit_to("notch", "notch-expanded", value);
     notify_glass();
@@ -910,7 +917,7 @@ pub fn start_poller(app: AppHandle) {
             }
             if want_ignore != ignore_applied {
                 if let Some(win) = app.get_webview_window("notch") {
-                    let _ = win.set_ignore_cursor_events(want_ignore);
+                    set_click_through(&win, want_ignore);
                     ignore_applied = want_ignore;
                 }
             }
@@ -938,7 +945,7 @@ pub fn start_poller(app: AppHandle) {
                 Act::Hide => {
                     set_no_activate(&win, true);
                     let _ = app.emit_to("notch", "notch-expanded", false);
-                    hide(&win);
+                    hide_window(&win);
                     shrink_later(&app);
                 }
                 Act::Show => show_no_activate(&win),
@@ -1139,10 +1146,10 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
         st.user_hidden
     };
     if hidden {
-        let _ = win.set_ignore_cursor_events(true);
+        set_click_through(&win, true);
         let _ = app.emit_to("notch", "notch-expanded", false);
         let _ = app.emit_to("notch", "notch-peek", false);
-        hide(&win);
+        hide_window(&win);
     } else {
         let fs_hidden = state.0.lock().map(|s| s.hidden_for_fullscreen).unwrap_or(false);
         if !fs_hidden {

@@ -444,6 +444,11 @@ pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: S
         if window.label() != "ask" && window.label() != "settings" { patch.remove("geminiKey"); }
         if window.label() != "notch" && window.label() != "settings" { patch.remove("icalUrls"); }
         if window.label() != "settings" { patch.remove("customFonts"); }
+        // Calendars/fonts change only via settings_list_op, which
+        // edits the stored list under the lock. A whole-list patch
+        // from a stale (or once-redacted) copy must never replace it.
+        patch.remove("icalUrls");
+        patch.remove("customFonts");
     }
     let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
     let prev = map.get(&key).cloned();
@@ -465,6 +470,106 @@ pub fn kv_patch(app: AppHandle, window: WebviewWindow, kv: State<'_, Kv>, key: S
     if key == "settings" { drop_parked(&mut map, &merged); }
     emit_change(&app, &key, &merged, origin);
     Ok(redacted(&key, &merged, window.label()))
+}
+
+/// Add/remove one calendar link or custom font in the stored
+/// settings, under the lock, instead of the frontend rewriting the
+/// whole list from its copy. Settings window only. `item` is the
+/// URL string (icalUrls add/remove), a font object (customFonts
+/// add) or a font id string (customFonts remove). `index` restores
+/// a removed calendar at its old position (Undo); `select` also
+/// makes an added font the active one. Removing the active font
+/// falls back to the default, matching the old UI behaviour.
+#[tauri::command]
+pub fn settings_list_op(
+    app: AppHandle,
+    window: WebviewWindow,
+    kv: State<'_, Kv>,
+    field: String,
+    op: String,
+    item: Value,
+    index: Option<usize>,
+    select: Option<bool>,
+    origin: Option<String>,
+) -> Result<Value, String> {
+    if window.label() != "settings" {
+        return Err("not allowed".into());
+    }
+    let cap = match field.as_str() {
+        "icalUrls" => 20,
+        "customFonts" => 6,
+        _ => return Err("unknown list".into()),
+    };
+    let mut map = kv.data.lock().map_err(|_| "data store unavailable".to_string())?;
+    let prev = map.get("settings").cloned();
+    let mut settings = prev
+        .as_ref()
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let mut list: Vec<Value> = settings
+        .get(&field)
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    let key_of = |v: &Value| -> Option<String> {
+        if field == "icalUrls" {
+            v.as_str().map(str::to_string)
+        } else {
+            v.get("id").and_then(|i| i.as_str()).map(str::to_string)
+        }
+    };
+    match op.as_str() {
+        "add" => {
+            let key = key_of(&item).ok_or("bad item")?;
+            if field == "icalUrls" && (key.is_empty() || key.len() > 2048) {
+                return Err("bad calendar link".into());
+            }
+            if field == "customFonts" {
+                let ok = item.get("name").and_then(|v| v.as_str()).is_some()
+                    && item
+                        .get("dataUrl")
+                        .and_then(|v| v.as_str())
+                        .map(|d| d.starts_with("data:font/") && d.len() < 4_500_000)
+                        .unwrap_or(false);
+                if !ok {
+                    return Err("bad font".into());
+                }
+            }
+            if !list.iter().any(|v| key_of(v).as_deref() == Some(key.as_str())) {
+                if list.len() >= cap {
+                    return Err("list is full".into());
+                }
+                let at = index.unwrap_or(list.len()).min(list.len());
+                list.insert(at, item);
+            }
+            if field == "customFonts" && select.unwrap_or(false) {
+                settings.insert("font".into(), Value::String(format!("custom:{key}")));
+            }
+        }
+        "remove" => {
+            let key = item.as_str().ok_or("bad item")?.to_string();
+            list.retain(|v| key_of(v).as_deref() != Some(key.as_str()));
+            if field == "customFonts"
+                && settings.get("font").and_then(|v| v.as_str())
+                    == Some(format!("custom:{key}").as_str())
+            {
+                settings.insert("font".into(), Value::String("segoe".into()));
+            }
+        }
+        _ => return Err("unknown op".into()),
+    }
+    settings.insert(field, Value::Array(list));
+    let merged = Value::Object(settings);
+    if !value_fits("settings", &merged) {
+        return Err("value too large".into());
+    }
+    map.insert("settings".into(), merged.clone());
+    if let Err(e) = kv.persist(&map) {
+        restore(&mut map, "settings", prev);
+        return Err(e);
+    }
+    drop_parked(&mut map, &merged);
+    emit_change(&app, "settings", &merged, origin);
+    Ok(redacted("settings", &merged, window.label()))
 }
 
 #[cfg(test)]

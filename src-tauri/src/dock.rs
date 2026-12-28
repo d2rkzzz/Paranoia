@@ -66,24 +66,127 @@ pub fn place(win: &tauri::WebviewWindow) {
 }
 
 /// Show/hide the dock and keep ShellGuard in step: dock on = guard
-/// hides the taskbar, dock off = taskbar restored first.
+/// hides the taskbar, dock off = taskbar restored.
+///
+/// One owner for the wanted guard state: apply()/tray-reveal only
+/// record what is wanted and kick the reconciler, which makes one
+/// change at a time and waits for the guard to confirm it (live
+/// process + state file, or both gone) before the next. Fast
+/// on/off toggles used to race spawn against restore and end with
+/// the taskbar hidden and no Dock, or both showing.
 static DOCK_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static DOCK_EDIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WATCHER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static GUARD_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RECONCILER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Last dock_state poll from the Dock window (its 2s heartbeat).
+static HEARTBEAT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static HOTKEY_NOTIFIED_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 pub fn apply(app: &tauri::AppHandle, enabled: bool) {
-    DOCK_ON.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    use std::sync::atomic::Ordering;
+    DOCK_ON.store(enabled, Ordering::Relaxed);
+    GUARD_WANTED.store(enabled, Ordering::Relaxed);
+    if enabled {
+        HEARTBEAT_MS.store(now_ms(), Ordering::Relaxed);
+    }
     if let Some(win) = app.get_webview_window("dock") {
         if enabled {
             place(&win);
-            let _ = win.set_ignore_cursor_events(false);
+            crate::notch::set_click_through(&win, false);
             crate::notch::show_no_activate(&win);
             start_smart_hide_watcher(app);
         } else {
-            let _ = win.hide();
+            crate::notch::hide_window(&win);
         }
     }
-    crate::guard::set_enabled(app, enabled);
+    kick_reconciler(app);
+}
+
+/// Tray reveal / update / exit: guard wanted off, Dock setting
+/// untouched. The watchdog must not re-hide the taskbar behind
+/// the user's back; toggling Dock off/on re-arms it.
+pub fn guard_wanted_off(app: &tauri::AppHandle) {
+    GUARD_WANTED.store(false, std::sync::atomic::Ordering::Relaxed);
+    kick_reconciler(app);
+}
+
+fn kick_reconciler(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    if RECONCILER.swap(true, Ordering::Relaxed) {
+        return; // running loop re-reads GUARD_WANTED each pass
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut fails = 0u32;
+        loop {
+            let wanted = GUARD_WANTED.load(Ordering::Relaxed);
+            let running = crate::guard::running_state(&app).is_some();
+            if wanted == running {
+                break;
+            }
+            crate::guard::set_enabled(&app, wanted);
+            // Wait for the guard to confirm, but bail early if the
+            // wanted state flips again (fast toggle): the next
+            // pass then drives to the newest wanted state.
+            let mut confirmed = false;
+            for _ in 0..40 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                if GUARD_WANTED.load(Ordering::Relaxed) != wanted {
+                    break;
+                }
+                if (crate::guard::running_state(&app).is_some()) == wanted {
+                    confirmed = true;
+                    break;
+                }
+            }
+            if GUARD_WANTED.load(Ordering::Relaxed) != wanted {
+                fails = 0;
+                continue;
+            }
+            if confirmed {
+                break;
+            }
+            fails += 1;
+            if fails >= 5 {
+                // Guard will not start/stop: fail open. Taskbar
+                // back, wanted off, user told once. Dock stays
+                // visible; toggling it off/on retries.
+                GUARD_WANTED.store(false, Ordering::Relaxed);
+                crate::guard::set_enabled(&app, false);
+                notify_note(
+                    &app,
+                    "Dock could not change the taskbar. Toggle Dock off and on to retry.",
+                );
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+        RECONCILER.store(false, Ordering::Relaxed);
+        // A toggle that landed after the last wanted read but
+        // before RECONCILER cleared would be lost without this.
+        let wanted = GUARD_WANTED.load(Ordering::Relaxed);
+        if wanted != crate::guard::running_state(&app).is_some() {
+            kick_reconciler(&app);
+        }
+    });
+}
+
+fn notify_note(app: &tauri::AppHandle, label: &str) {
+    use tauri::Emitter;
+    crate::crash::warn(label);
+    let _ = app.emit_to(
+        "notch",
+        "overlay",
+        serde_json::json!({ "kind": "note", "value": 0, "on": true, "label": label, "icon": "bell" }),
+    );
 }
 
 /// Edit mode must never smart-hide (dragging categories while the
@@ -96,7 +199,7 @@ pub fn dock_edit_state(window: tauri::WebviewWindow, app: tauri::AppHandle, edit
             refresh_smart_hide(&app);
         } else if let Some(win) = app.get_webview_window("dock") {
             if DOCK_ON.load(std::sync::atomic::Ordering::Relaxed) {
-                let _ = win.set_ignore_cursor_events(false);
+                crate::notch::set_click_through(&win, false);
                 crate::notch::show_no_activate(&win);
             }
         }
@@ -107,19 +210,99 @@ pub fn dock_edit_state(window: tauri::WebviewWindow, app: tauri::AppHandle, edit
 /// over fullscreen games stealing clicks. The real window hides;
 /// a bottom-edge cursor check reveals it over maximized windows.
 /// 200ms tick only while Dock is on; foreground events refresh
-/// instantly via refresh_smart_hide.
+/// instantly via refresh_smart_hide. The same tick is the guard /
+/// Dock watchdog (checked once a second).
 fn start_smart_hide_watcher(app: &tauri::AppHandle) {
     use std::sync::atomic::Ordering;
     if WATCHER.swap(true, Ordering::Relaxed) {
         return;
     }
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        if DOCK_ON.load(Ordering::Relaxed) {
-            refresh_smart_hide(&app);
+    std::thread::spawn(move || {
+        let mut tick = 0u64;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if DOCK_ON.load(Ordering::Relaxed) {
+                refresh_smart_hide(&app);
+                tick += 1;
+                if tick % 5 == 0 {
+                    watchdog(&app);
+                }
+            }
         }
     });
+}
+
+/// Nothing used to notice a dead guard or a crashed Dock window:
+/// the taskbar just stayed hidden (or came back with no Dock).
+fn watchdog(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    if !GUARD_WANTED.load(Ordering::Relaxed) {
+        return;
+    }
+    match crate::guard::running_state(app) {
+        None => kick_reconciler(app), // guard killed: bring it back
+        Some(state) if !state.hotkey_ok => {
+            if HOTKEY_NOTIFIED_PID.swap(state.guard_pid, Ordering::Relaxed) != state.guard_pid {
+                notify_note(
+                    app,
+                    "Ctrl+Alt+Shift+T is used by another app, so the taskbar rescue shortcut is off.",
+                );
+            }
+        }
+        Some(_) => {}
+    }
+    // Dock window stopped answering (webview crash): restore the
+    // taskbar instead of stranding it hidden. Only while the bar
+    // is meant to be visible; a smart-hidden window's timers may
+    // be throttled by the webview, which is not a crash.
+    let beat = HEARTBEAT_MS.load(Ordering::Relaxed);
+    let visible = app
+        .get_webview_window("dock")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if visible && beat != 0 && now_ms().saturating_sub(beat) > 15_000 {
+        GUARD_WANTED.store(false, Ordering::Relaxed);
+        kick_reconciler(app);
+        notify_note(
+            app,
+            "Dock stopped responding, so the taskbar is back. Toggle Dock off and on to retry.",
+        );
+    }
+}
+
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum SmartHide {
+    Show,
+    Hide,
+    Keep,
+}
+
+/// Reveal at the bottom edge, then stay while the cursor is
+/// anywhere over the bar, with a short grace after it leaves.
+/// Before, only the 4px edge strip kept it shown, so moving up
+/// to a button hid it within one tick: unusable over a
+/// maximized window.
+fn smart_hide_decision(
+    fg: Foreground,
+    visible: bool,
+    at_edge: bool,
+    over_bar: bool,
+    left_ms_ago: Option<u64>,
+) -> SmartHide {
+    match fg {
+        Foreground::Fullscreen => SmartHide::Hide,
+        Foreground::Normal => SmartHide::Show,
+        Foreground::Maximized => {
+            if at_edge || (visible && over_bar) {
+                SmartHide::Show
+            } else if visible && left_ms_ago.map(|ms| ms < 600).unwrap_or(false) {
+                SmartHide::Keep
+            } else {
+                SmartHide::Hide
+            }
+        }
+    }
 }
 
 pub fn refresh_smart_hide(app: &tauri::AppHandle) {
@@ -128,26 +311,40 @@ pub fn refresh_smart_hide(app: &tauri::AppHandle) {
         return;
     }
     let Some(win) = app.get_webview_window("dock") else { return };
-    match foreground_state() {
-        Foreground::Fullscreen => {
-            let _ = win.set_ignore_cursor_events(true);
-            let _ = win.hide();
+    static LEFT_AT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let visible = win.is_visible().unwrap_or(false);
+    let over = cursor_over_dock(&win);
+    if over {
+        LEFT_AT_MS.store(0, Ordering::Relaxed);
+    } else if visible && LEFT_AT_MS.load(Ordering::Relaxed) == 0 {
+        LEFT_AT_MS.store(now_ms(), Ordering::Relaxed);
+    }
+    let left = LEFT_AT_MS.load(Ordering::Relaxed);
+    let decision = smart_hide_decision(
+        foreground_state(),
+        visible,
+        cursor_at_bottom_edge(&win),
+        over,
+        (left != 0).then(|| now_ms().saturating_sub(left)),
+    );
+    match decision {
+        SmartHide::Hide => {
+            crate::notch::set_click_through(&win, true);
+            crate::notch::hide_window(&win);
+            LEFT_AT_MS.store(0, Ordering::Relaxed);
         }
-        Foreground::Maximized if !cursor_at_bottom_edge(&win) => {
-            let _ = win.set_ignore_cursor_events(true);
-            let _ = win.hide();
-        }
-        _ => {
-            if !win.is_visible().unwrap_or(false) {
+        SmartHide::Keep => {}
+        SmartHide::Show => {
+            if !visible {
                 place(&win);
                 crate::notch::show_no_activate(&win);
             }
-            let _ = win.set_ignore_cursor_events(false);
+            crate::notch::set_click_through(&win, false);
         }
     }
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone, Copy, Debug)]
 enum Foreground {
     Normal,
     Maximized,
@@ -160,6 +357,10 @@ fn foreground_state() -> Foreground {
 }
 #[cfg(not(windows))]
 fn cursor_at_bottom_edge(_win: &tauri::WebviewWindow) -> bool {
+    false
+}
+#[cfg(not(windows))]
+fn cursor_over_dock(_win: &tauri::WebviewWindow) -> bool {
     false
 }
 
@@ -196,6 +397,8 @@ pub async fn dock_state(window: tauri::WebviewWindow) -> DockState {
     if dock_only(&window).is_err() {
         return DockState::default();
     }
+    // The 2s poll doubles as the Dock window heartbeat.
+    HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
     tauri::async_runtime::spawn_blocking(windows_state)
         .await
         .unwrap_or_default()
@@ -333,7 +536,7 @@ pub fn dock_trash(window: tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub fn dock_tray_reveal(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
     dock_only(&window)?;
-    crate::guard::set_enabled(&app, false);
+    guard_wanted_off(&app);
     Ok(())
 }
 
@@ -568,6 +771,23 @@ fn cursor_at_bottom_edge(win: &tauri::WebviewWindow) -> bool {
 }
 
 #[cfg(windows)]
+fn cursor_over_dock(win: &tauri::WebviewWindow) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else {
+        return false;
+    };
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_err() {
+        return false;
+    }
+    pt.x >= pos.x
+        && pt.x <= pos.x + size.width as i32
+        && pt.y >= pos.y
+        && pt.y <= pos.y + size.height as i32
+}
+
+#[cfg(windows)]
 fn focus_window(hwnd: isize) -> Result<(), String> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -622,6 +842,25 @@ mod tests {
 
     fn w(app: &str) -> RecentWindow {
         RecentWindow { hwnd: 1, title: app.into(), app: app.into(), icon: None, path: String::new() }
+    }
+
+    #[test]
+    fn smart_hide_keeps_bar_reachable_over_maximized() {
+        use Foreground::*;
+        use SmartHide::*;
+        // Hidden: only the edge strip reveals.
+        assert_eq!(smart_hide_decision(Maximized, false, true, false, None), Show);
+        assert_eq!(smart_hide_decision(Maximized, false, false, true, None), Hide);
+        // Shown: anywhere over the bar keeps it (the old bug hid
+        // it as soon as the cursor left the 4px strip).
+        assert_eq!(smart_hide_decision(Maximized, true, false, true, None), Show);
+        // Just left: grace. Long gone: hide.
+        assert_eq!(smart_hide_decision(Maximized, true, false, false, Some(200)), Keep);
+        assert_eq!(smart_hide_decision(Maximized, true, false, false, Some(900)), Hide);
+        assert_eq!(smart_hide_decision(Maximized, true, false, false, None), Hide);
+        // Fullscreen always hides; normal always shows.
+        assert_eq!(smart_hide_decision(Fullscreen, true, true, true, None), Hide);
+        assert_eq!(smart_hide_decision(Normal, false, false, false, None), Show);
     }
 
     #[test]

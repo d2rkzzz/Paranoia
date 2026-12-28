@@ -8,7 +8,7 @@ import { sanitizeFocus, sanitizeWater } from "../src/lib/data";
 import { parseIcs } from "../src/lib/ical";
 import { extractJoinUrl, isMeetingUrl, meetingPhase } from "../src/lib/meeting";
 import { moon, methodFor, prayerInstant, prayerOffset, pickNextPrayer } from "../src/lib/world";
-import { isNewer } from "../src/lib/update";
+import { isNewer, releaseReady } from "../src/lib/update";
 import { springAt, springRetarget, springSettleMs } from "../src/lib/motion";
 import { ByteLru } from "../src/lib/lru";
 import { mediaEqual, type MediaLike } from "../src/lib/media-equal";
@@ -74,6 +74,9 @@ eq("isNewer release>prerelease", isNewer("0.3.4", "0.3.4-beta.1"), true);
 eq("isNewer prerelease<release", isNewer("0.3.4-beta.1", "0.3.4"), false);
 eq("isNewer prerelease order", isNewer("v0.3.4-beta.2", "0.3.4-beta.10"), false);
 eq("isNewer same", isNewer("0.3.3", "0.3.3"), false);
+eq("releaseReady with latest.json", releaseReady([{ name: "Paranoia_0.5.3_x64-setup.exe" }, { name: "latest.json" }]), true);
+eq("releaseReady without latest.json", releaseReady([{ name: "Paranoia_0.5.3_x64-setup.exe" }]), false);
+eq("releaseReady no assets", releaseReady(undefined), false);
 
 const lrc = parseLrc("[00:01.50]First\n[00:05.00]Second\n[01:02.25][01:10.00]Chorus\nnoise");
 eq("lrc count", lrc.length, 4);

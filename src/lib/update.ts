@@ -39,6 +39,13 @@ export function isNewer(remote: string, local: string): boolean {
   return false;
 }
 
+/** A release is only offerable once its updater metadata exists.
+ *  Releases used to go public minutes before latest.json landed,
+ *  so the app offered an update that could only fail. */
+export function releaseReady(assets: { name: string }[] | undefined): boolean {
+  return (assets ?? []).some((a) => a.name === "latest.json");
+}
+
 export async function checkForUpdate(): Promise<UpdateResult> {
   try {
     const r = await getJson<{ tag_name?: string; html_url?: string; assets?: { name: string; browser_download_url: string }[] }>(
@@ -47,6 +54,7 @@ export async function checkForUpdate(): Promise<UpdateResult> {
     );
     if (!r.tag_name) return { state: "none" };
     if (!isNewer(r.tag_name, CURRENT_VERSION)) return { state: "current" };
+    if (!releaseReady(r.assets)) return { state: "none" };
     const assets = r.assets ?? [];
     return {
       state: "update",
@@ -123,12 +131,26 @@ export async function installPortableUpdate(
 /** One entry for every update surface: portable builds swap the exe
  *  from the verified zip, installed builds use the signed updater. */
 export async function installAnyUpdate(onProgress: (pct: number | null) => void): Promise<void> {
-  if (await isPortableBuild()) {
-    const r = await checkForUpdate();
-    if (r.state !== "update" || !r.portableZip || !r.portableSig)
-      throw new Error("signed portable zip not found on the latest release; download it manually");
-    await installPortableUpdate(r.portableZip, r.portableSig, onProgress);
-    return;
+  try {
+    if (await isPortableBuild()) {
+      const r = await checkForUpdate();
+      if (r.state !== "update" || !r.portableZip || !r.portableSig)
+        throw new Error("signed portable zip not found on the latest release; download it manually");
+      await installPortableUpdate(r.portableZip, r.portableSig, onProgress);
+      return;
+    }
+    await installUpdate(onProgress);
+  } catch (e) {
+    // The install restored the taskbar first; a failed/cancelled
+    // update must not leave Dock and taskbar both showing.
+    try {
+      const { kvGet } = await import("./store");
+      const s = await kvGet<{ dockEnabled?: boolean }>("settings", {});
+      if (s.dockEnabled) {
+        const { invoke } = await import("@tauri-apps/api/core");
+        await invoke("dock_apply", { enabled: true });
+      }
+    } catch { /* original error still throws */ }
+    throw e;
   }
-  await installUpdate(onProgress);
 }

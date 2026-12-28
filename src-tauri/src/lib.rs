@@ -800,13 +800,14 @@ pub fn run() {
                 .visible(true)
                 .position(-10000.0, -10000.0)
                 .focused(false)
+                .focusable(false)
                 .drag_and_drop(true)
                 .inner_size(notch::NOTCH_W, notch::NOTCH_H))
                 .build()?;
             notch::make_tool_window(&notch);
             // Browsing clicks never steal foreground; text entry lifts it.
             notch::set_no_activate(&notch, true);
-            let _ = notch.set_ignore_cursor_events(true);
+            notch::set_click_through(&notch, true);
             {
                 let state = app.state::<notch::NotchState>();
                 let hide_fs = app
@@ -862,6 +863,7 @@ pub fn run() {
                 .skip_taskbar(true)
                 .visible(false)
                 .focused(false)
+                .focusable(false)
                 .inner_size(dock::DOCK_W, dock::DOCK_H))
                 .build()?;
             notch::make_tool_window(&dock_win);
@@ -1162,6 +1164,7 @@ pub fn run() {
             dock::dock_tray_reveal,
             guard::guard_restore_wait,
             dock::dock_edit_state,
+            kv::settings_list_op,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Paranoia")
@@ -1173,6 +1176,7 @@ pub fn run() {
                 }
             }
             if let RunEvent::Exit = event {
+                dock::guard_wanted_off(app);
                 guard::signal_own_restore();
                 awake::stop(&app.state::<awake::Awake>());
                 radio::stop(&app.state::<radio::Radios>());
