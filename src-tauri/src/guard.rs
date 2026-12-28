@@ -180,6 +180,32 @@ pub fn toggle(app: &tauri::AppHandle) {
     }
 }
 
+/// Dock integration: enabled = a guard owns the hidden taskbar,
+/// disabled = restore it. Unlike the dev toggle this is the real
+/// product switch, so no Developer-mode gate.
+pub fn set_enabled(app: &tauri::AppHandle, enabled: bool) {
+    let path = state_path(app);
+    let state = read_state(&path);
+    let alive = state.as_ref().map(|s| guard_process_alive(s.guard_pid)).unwrap_or(false);
+    match (enabled, toggle_decision(state.as_ref(), alive)) {
+        (true, Toggle::SignalRestore) => {} // already hidden under a live guard
+        (true, Toggle::SweepThenSpawn) => {
+            if let Some(s) = &state { restore_taskbar(s); }
+            let _ = std::fs::remove_file(&path);
+            spawn_guard(&path);
+        }
+        (true, Toggle::Spawn) => spawn_guard(&path),
+        (false, Toggle::SignalRestore) => {
+            if let Some(s) = &state { signal_restore(s.parent_pid); }
+        }
+        (false, Toggle::SweepThenSpawn) => {
+            if let Some(s) = &state { restore_taskbar(s); }
+            let _ = std::fs::remove_file(&path);
+        }
+        (false, Toggle::Spawn) => {}
+    }
+}
+
 /// Startup stale sweep: a previous guard that was killed leaves the
 /// taskbar hidden and this file behind. Restore and clear it. A
 /// live guard is left alone; it restores on its own.

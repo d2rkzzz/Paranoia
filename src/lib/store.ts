@@ -224,7 +224,21 @@ export const IDLE_ITEMS: IdleItemId[] = ["time", "prayer", "weather", "moon", "w
 export type SectionId = "home" | "calendar" | "tasks" | "tools" | "shelf";
 export const SECTION_IDS: SectionId[] = ["home", "calendar", "tasks", "tools", "shelf"];
 
+export type DockCat = "ai" | "pinned" | "recent" | "media" | "tray";
+export const DOCK_CATS: DockCat[] = ["ai", "pinned", "recent", "media", "tray"];
+export type DockPin = { name: string; path: string };
+export const DOCK_DEFAULT_PINS: DockPin[] = [
+  { name: "Explorer", path: "C:\\Windows\\explorer.exe" },
+  { name: "Notepad", path: "C:\\Windows\\System32\\notepad.exe" },
+  { name: "Calculator", path: "C:\\Windows\\System32\\calc.exe" },
+];
+
 export type Settings = {
+  /** Dock alpha: single floating bar, taskbar hidden by ShellGuard. Off by default. */
+  dockEnabled: boolean;
+  dockEdit: boolean;
+  dockOrder: DockCat[];
+  dockPins: DockPin[];
   notchStyle: "classic" | "floating" | "glass";
   /** Glass look, 0..100 each (see lib/glass.ts). Only used by the Glass style. */
   glassFrost: number;
@@ -315,6 +329,10 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
+  dockEnabled: false,
+  dockEdit: false,
+  dockOrder: [...DOCK_CATS],
+  dockPins: DOCK_DEFAULT_PINS,
   notchStyle: "classic",
   glassFrost: GLASS_DEFAULT.frost,
   glassTint: GLASS_DEFAULT.tint,
@@ -485,8 +503,19 @@ export function sanitizeSettings(raw: unknown): Settings {
   const rawOverlays = (s.overlays && typeof s.overlays === "object" ? s.overlays : {}) as Partial<Settings["overlays"]>;
   const rawCountdown = (s.countdown && typeof s.countdown === "object" ? s.countdown : {}) as Partial<Settings["countdown"]>;
   const idle = sanitizeIdleRotation(s.idleRotation);
+  const rawDockOrder = Array.isArray(s.dockOrder) ? s.dockOrder : [];
+  const dockOrder: DockCat[] = [...new Set(rawDockOrder.filter((id): id is DockCat => DOCK_CATS.includes(id as DockCat)))];
+  for (const id of DOCK_CATS) if (!dockOrder.includes(id)) dockOrder.push(id);
+  const dockPins: DockPin[] = (Array.isArray(s.dockPins) ? s.dockPins : d.dockPins)
+    .filter((x): x is DockPin => !!x && typeof x.name === "string" && typeof x.path === "string" && /\.(exe|lnk)$/i.test(x.path))
+    .slice(0, 12)
+    .map((x) => ({ name: x.name.slice(0, 40), path: x.path.slice(0, 512) }));
   const glass = sanitizeGlass({ frost: s.glassFrost, tint: s.glassTint, opacity: s.glassOpacity });
   return {
+    dockEnabled: bool(s.dockEnabled, d.dockEnabled),
+    dockEdit: bool(s.dockEdit, d.dockEdit),
+    dockOrder,
+    dockPins,
     notchStyle: oneOf(s.notchStyle, ["classic", "floating", "glass"] as const, d.notchStyle),
     glassFrost: glass.frost,
     glassTint: glass.tint,

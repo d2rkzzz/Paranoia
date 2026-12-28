@@ -329,7 +329,7 @@ fn redacted(key: &str, value: &Value, label: &str) -> Value {
 fn key_allowed(label: &str, key: &str, write: bool) -> bool {
     match key {
         // Every window renders from settings; only these three write it.
-        "settings" => !write || matches!(label, "notch" | "settings" | "ask"),
+        "settings" => !write || matches!(label, "notch" | "settings" | "ask" | "dock"),
         // The About page renders inside the settings window (the "about"
         // window is only the tray dialog), so settings owns the badge
         // claim; notch stamps first run too.

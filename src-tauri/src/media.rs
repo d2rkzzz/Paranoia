@@ -462,13 +462,13 @@ pub fn start(app: AppHandle) {
                     if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
                         *c = cover.clone();
                     }
-                    let _ = app.emit_to("notch", "media-cover", cover);
+                    let _ = app.emit_to("notch", "media-cover", cover.clone()); let _ = app.emit_to("dock", "media-cover", cover);
                 } else if first && cover.is_none() {
                     // Clear the previous song's art/colors immediately.
                     if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
                         *c = None;
                     }
-                    let _ = app.emit_to("notch", "media-cover", Option::<String>::None);
+                    let _ = app.emit_to("notch", "media-cover", Option::<String>::None); let _ = app.emit_to("dock", "media-cover", Option::<String>::None);
                 }
                 if !cover_done && cover_tries <= COVER_RETRY_MS.len() {
                     cover_next = Instant::now() + Duration::from_millis(COVER_RETRY_MS[cover_tries - 1]);
@@ -482,7 +482,7 @@ pub fn start(app: AppHandle) {
                 if let Ok(mut c) = app.state::<MediaCtl>().cover.lock() {
                     *c = None;
                 }
-                let _ = app.emit_to("notch", "media-cover", Option::<String>::None);
+                let _ = app.emit_to("notch", "media-cover", Option::<String>::None); let _ = app.emit_to("dock", "media-cover", Option::<String>::None);
             }
 
             let changed = {
@@ -500,7 +500,7 @@ pub fn start(app: AppHandle) {
                 *l = state.clone();
             }
             if changed {
-                let _ = app.emit_to("notch", "media", state.clone());
+                let _ = app.emit_to("notch", "media", state.clone()); let _ = app.emit_to("dock", "media", state.clone());
                 last_emitted = state;
             }
         }
@@ -509,7 +509,7 @@ pub fn start(app: AppHandle) {
 
 #[tauri::command]
 pub fn media_get(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>) -> (MediaState, Option<String>) {
-    if window.label() != "notch" { return Default::default(); }
+    if !matches!(window.label(), "notch" | "dock") { return Default::default(); }
     let s = ctl.last.lock().map(|s| s.clone()).unwrap_or_default();
     let c = ctl.cover.lock().map(|c| c.clone()).unwrap_or_default();
     (s, c)
@@ -517,7 +517,7 @@ pub fn media_get(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>) -> (Med
 
 #[tauri::command]
 pub fn media_control(window: tauri::WebviewWindow, ctl: State<'_, MediaCtl>, action: String, value: Option<f64>) {
-    if !matches!(window.label(), "notch" | "ask") { return; }
+    if !matches!(window.label(), "notch" | "ask" | "dock") { return; }
     let cmd = match action.as_str() {
         "toggle" => Cmd::Toggle,
         "play" => Cmd::Play,

@@ -13,7 +13,7 @@ const label = getCurrentWindow().label;
 const syncVisibility = () =>
   document.documentElement.classList.toggle(
     "doc-hidden",
-    label !== "notch" && document.visibilityState !== "visible",
+    label !== "notch" && label !== "dock" && document.visibilityState !== "visible",
   );
 document.addEventListener("visibilitychange", syncVisibility);
 syncVisibility();
@@ -40,6 +40,7 @@ const views = {
   ocr: lazy(() => import("./ocr/OcrSelect").then((m) => ({ default: m.OcrSelect }))),
   alarm: lazy(() => import("./alarm/Alarm").then((m) => ({ default: m.Alarm }))),
   about: lazy(() => import("./about/About").then((m) => ({ default: m.AboutDialog }))),
+  dock: lazy(() => import("./dock/Dock").then((m) => ({ default: m.Dock }))),
 };
 const View = views[label as keyof typeof views] ?? views.settings;
 

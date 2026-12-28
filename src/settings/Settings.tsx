@@ -11,6 +11,7 @@ import { loadCalendars } from "../lib/ical";
 import { fmtTime, useEvent, useHotkeys } from "../lib/hooks";
 import { FONTS, THEME_PRESETS, customFontFamily, kvSet, registerCustomFont, uid, useKv, useSettings, type IdleItemId, type IdleTransition, type Place, type Settings as S, type WidgetId } from "../lib/store";
 import { METHODS, methodFor, myLocation, prayerToday, searchPlaces, type PrayerDay } from "../lib/world";
+import { DOCK_CATS, DOCK_DEFAULT_PINS } from "../lib/store";
 import { WIDGETS } from "../widgets/Widgets";
 import { GLASS_DEFAULT, GLASS_PRESETS, glassSendDue, sameGlass, type GlassLook } from "../lib/glass";
 import { checkForUpdate, CURRENT_VERSION, installAnyUpdate, isNewer, isPortableBuild, type UpdateResult } from "../lib/update";
@@ -32,6 +33,7 @@ const SECTIONS = [
   { id: "prayer", name: "Location & prayer", icon: "location", kw: "location city my location calculation method asr prayer times" },
   { id: "tools", name: "Clipboard & OCR", icon: "clip", kw: "clipboard history keep clear ocr language smart ocr snippets quick paste token" },
   { id: "shortcuts", name: "Shortcuts", icon: "key", kw: "hotkeys keys rebind ask command bar ocr clipboard panel hide mic mute shelf calendar to-do" },
+  { id: "dock", name: "Dock", icon: "home", kw: "dock taskbar hyperglass pinned recent media tray trash edit layout guard" },
   { id: "about", name: "About", icon: "info", kw: "version coffee exit quit" },
 ];
 
@@ -351,6 +353,26 @@ function General() {
       <Opt title="Screenshot and download cards" desc="Show a card in the pill when a screenshot or download finishes, with Open, Copy and Reveal. Off by default; nothing is watched while it is off. Programs, scripts and shortcuts never open from the card, and no card shows while the PC is locked, the display is off, or a game or video is full screen.">
         <Toggle on={s.fileCards} onChange={(v) => patch({ fileCards: v })} />
       </Opt>
+    </>
+  );
+}
+
+function DockSection() {
+  const [s, patch] = useSettings();
+  return (
+    <>
+      <h1>Dock</h1>
+      <p className="hint">Alpha. One floating bar at the bottom: AI status, pinned apps, recent windows, media, tray and time. Turning it on hides the Windows taskbar; ShellGuard restores it if Paranoia is killed or crashes. Ctrl+Alt+Shift+T always brings the taskbar back.</p>
+      <Opt title="Dock" desc="Off by default. On hides the Windows taskbar and shows the floating Dock. Off restores the taskbar.">
+        <Toggle on={s.dockEnabled} onChange={(v) => { patch({ dockEnabled: v, dockEdit: v ? s.dockEdit : false }); void invoke("dock_apply", { enabled: v }).catch(() => {}); }} />
+      </Opt>
+      <Opt title="Edit layout" desc="Drag handles appear on the Dock. Drag a whole category to move it; neighbours shift. Pinned apps reorder inside their category. Esc or Done exits.">
+        <Toggle on={s.dockEdit} onChange={(v) => patch({ dockEdit: v })} />
+      </Opt>
+      <Opt title="Reset layout" desc="Category order and pinned apps back to the default.">
+        <button className="btn" onClick={() => patch({ dockOrder: [...DOCK_CATS], dockPins: DOCK_DEFAULT_PINS })}>Reset</button>
+      </Opt>
+      <p className="hint">AI status shows unknown until a source is configured. Tray » shows the real Windows taskbar and tray; toggle Dock off and on to hide it again.</p>
     </>
   );
 }
@@ -1771,6 +1793,7 @@ export function Settings() {
         {sec === "prayer" && <Prayer />}
         {sec === "tools" && <Tools />}
         {sec === "shortcuts" && <Shortcuts />}
+        {sec === "dock" && <DockSection />}
         {sec === "about" && <About />}
         </div>
       </main>

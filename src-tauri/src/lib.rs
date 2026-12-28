@@ -4,6 +4,7 @@ mod clip;
 mod filecard;
 mod crash;
 mod export;
+mod dock;
 mod guard;
 mod kv;
 mod media;
@@ -847,6 +848,32 @@ pub fn run() {
                 notch::place(&notch, &picked, false, scale, pill_bottom);
             }
             notch::show_no_activate(&notch);
+
+            // Dock alpha window: created hidden; shown only when the
+            // user turns Dock on (Settings > Dock). Guard hides the
+            // taskbar in step via dock::apply.
+            let dock_win = portable::apply(WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("index.html".into()))
+                .title("Paranoia Dock")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .resizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .focused(false)
+                .inner_size(dock::DOCK_W, dock::DOCK_H))
+                .build()?;
+            notch::make_tool_window(&dock_win);
+            notch::set_no_activate(&dock_win, true);
+            {
+                let enabled = app.state::<kv::Kv>().get("settings")
+                    .and_then(|s| s.get("dockEnabled").and_then(|v| v.as_bool()))
+                    .unwrap_or(false);
+                if enabled {
+                    dock::apply(&handle, true);
+                }
+            }
             // Re-center when the display layout or scaling changes.
             let n2 = notch.clone();
             let h2 = handle.clone();
@@ -1099,6 +1126,13 @@ pub fn run() {
             alarm::alarm_info,
             alarm::alarm_silence,
             alarm::alarm_stop,
+            dock::dock_apply,
+            dock::dock_recent,
+            dock::dock_focus,
+            dock::dock_launch,
+            dock::dock_start,
+            dock::dock_trash,
+            dock::dock_tray_reveal,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Paranoia")
