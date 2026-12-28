@@ -866,6 +866,18 @@ pub fn run() {
                 .build()?;
             notch::make_tool_window(&dock_win);
             notch::set_no_activate(&dock_win, true);
+            // Re-place the Dock on DPI/scale changes too, not just
+            // the notch: stale coordinates clipped it off-screen.
+            {
+                let dw = dock_win.clone();
+                dock_win.on_window_event(move |e| {
+                    if matches!(e, tauri::WindowEvent::ScaleFactorChanged { .. })
+                        && dw.is_visible().unwrap_or(false)
+                    {
+                        dock::place(&dw);
+                    }
+                });
+            }
             {
                 let enabled = app.state::<kv::Kv>().get("settings")
                     .and_then(|s| s.get("dockEnabled").and_then(|v| v.as_bool()))
@@ -997,7 +1009,11 @@ pub fn run() {
                 sysevents::start(move |ev| {
                     use sysevents::SysEvent::*;
                     match ev {
-                        Foreground => notch::request_fs_recheck(),
+                        Foreground => {
+                            notch::request_fs_recheck();
+                            // Instant smart-hide, not up to 2s late.
+                            dock::refresh_smart_hide(&h);
+                        }
                         PowerGate(gated) => {
                             // Runtime overlay only; stored motion untouched.
                             let _ = h.emit("power-gate", gated);
@@ -1023,6 +1039,15 @@ pub fn run() {
                                 }
                             }
                             notch::request_fs_recheck();
+                            // Dock re-place + re-raise on layout,
+                            // wake and Explorer restart (the
+                            // recreated taskbar can cover it).
+                            if let Some(dw) = h.get_webview_window("dock") {
+                                if dw.is_visible().unwrap_or(false) {
+                                    dock::place(&dw);
+                                    notch::show_no_activate(&dw);
+                                }
+                            }
                         }
                     }
                 });
@@ -1136,6 +1161,7 @@ pub fn run() {
             dock::dock_trash,
             dock::dock_tray_reveal,
             guard::guard_restore_wait,
+            dock::dock_edit_state,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Paranoia")

@@ -18,7 +18,7 @@ const CAT_LABEL: Record<DockCat, string> = {
 export function waveScale(distance: number): number {
   const R = 110;
   if (distance >= R) return 1;
-  return 1 + 0.55 * 0.5 * (1 + Math.cos((Math.PI * distance) / R));
+  return 1 + 0.45 * 0.5 * (1 + Math.cos((Math.PI * distance) / R));
 }
 
 export function Dock() {
@@ -37,6 +37,8 @@ export function Dock() {
   const [note, setNote] = useState("");
   const pinRow = useRef<HTMLDivElement>(null);
   const raf = useRef(0);
+  const noteTimer = useRef(0);
+  const bounceTimer = useRef(0);
 
   useEffect(() => {
     if (!s.dockEnabled) return;
@@ -56,6 +58,13 @@ export function Dock() {
   }, [s.dockEnabled, s.dockPins]);
 
   useEffect(() => {
+    // Rust smart-hide must never hide the bar mid-edit, and drag
+    // state must not stick after edit ends.
+    void invoke("dock_edit_state", { editing: s.dockEdit }).catch(() => {});
+    if (!s.dockEdit) { setDragCat(null); setDragPin(null); }
+  }, [s.dockEdit]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && s.dockEdit) patch({ dockEdit: false });
     };
@@ -65,22 +74,29 @@ export function Dock() {
 
   if (!s.dockEnabled) return null;
   const edit = s.dockEdit;
-  const hidden = smartHide && !hover && !edit;
-  const say = (m: string) => { setNote(m); window.setTimeout(() => setNote(""), 2600); };
+  // Smart-hide is Rust-side now (real window hide + click-through);
+  // CSS-only hiding left an always-on-top window over games.
+  void smartHide; void hover;
+  const say = (m: string) => {
+    setNote(m);
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(""), 2600);
+  };
   const launch = (name: string, path: string) => {
     setBounce(name);
-    window.setTimeout(() => setBounce(""), 700);
+    window.clearTimeout(bounceTimer.current);
+    bounceTimer.current = window.setTimeout(() => setBounce(""), 700);
     void invoke("dock_launch", { path }).catch((e) => say(String(e)));
   };
   const dropCat = (target: DockCat) => {
-    if (!dragCat || dragCat === target) return;
+    if (!dragCat || dragCat === target) { setDragCat(null); return; }
     const order = s.dockOrder.filter((c) => c !== dragCat);
     order.splice(order.indexOf(target), 0, dragCat);
     patch({ dockOrder: order });
     setDragCat(null);
   };
   const dropPin = (target: number) => {
-    if (dragPin === null || dragPin === target) return;
+    if (dragPin === null || dragPin === target) { setDragPin(null); return; }
     const pins = [...s.dockPins];
     const [moved] = pins.splice(dragPin, 1);
     pins.splice(target, 0, moved);
@@ -118,7 +134,8 @@ export function Dock() {
     } else if (id === "pinned") {
       body = (
         <div className="dock-pinrow" ref={pinRow}
-          onMouseMove={wave} onMouseLeave={() => setScales([])}>
+          onMouseMove={wave}
+          onMouseLeave={() => { cancelAnimationFrame(raf.current); setScales([]); }}>
           <button className="dock-tile dock-start" data-tip="Start" aria-label="Start"
             style={{ transform: `scale(${scales[0] ?? 1})` }}
             onClick={() => !edit && void invoke("dock_start").catch((e) => say(String(e)))}>
@@ -127,9 +144,10 @@ export function Dock() {
           {s.dockPins.map((pin, i) => (
             <span key={pin.path + i} className="dock-pinwrap"
               draggable={edit}
-              onDragStart={() => setDragPin(i)}
-              onDragOver={(e) => edit && e.preventDefault()}
-              onDrop={() => dropPin(i)}>
+              onDragStart={(e) => { e.stopPropagation(); setDragPin(i); }}
+              onDragOver={(e) => { e.stopPropagation(); if (edit) e.preventDefault(); }}
+              onDrop={(e) => { e.stopPropagation(); dropPin(i); }}
+              onDragEnd={() => setDragPin(null)}>
               <button className={`dock-tile ${bounce === pin.name ? "dock-bounce" : ""}`}
                 data-tip={pin.name} aria-label={pin.name}
                 style={{ transform: `scale(${scales[i + 1] ?? 1})` }}
@@ -195,7 +213,8 @@ export function Dock() {
         draggable={edit}
         onDragStart={() => setDragCat(id)}
         onDragOver={(e) => edit && e.preventDefault()}
-        onDrop={() => dropCat(id)}>
+        onDrop={() => dropCat(id)}
+        onDragEnd={() => { setDragCat(null); setDragPin(null); }}>
         {edit && <span className="dock-handle" title={`Drag ${CAT_LABEL[id]}`}>⠿<small>{CAT_LABEL[id]}</small></span>}
         {body}
       </section>
@@ -203,7 +222,7 @@ export function Dock() {
   };
 
   return (
-    <div className={`dock-root ${edit ? "editing" : ""} ${hidden ? "smart-hidden" : ""}`}
+    <div className={`dock-root ${edit ? "editing" : ""}`}
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       {note && <div className="dock-note" role="status">{note}</div>}
       <div className="dock-bar" role="toolbar" aria-label="Paranoia Dock">

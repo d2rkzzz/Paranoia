@@ -13,7 +13,9 @@ use serde::Serialize;
 use tauri::Manager;
 
 pub const DOCK_W: f64 = 1180.0;
-pub const DOCK_H: f64 = 96.0;
+/// Taller than the bar: tooltips, the note toast and the bounce +
+/// magnification peak live above the tiles and clipped at 96px.
+pub const DOCK_H: f64 = 136.0;
 
 #[derive(Serialize, Clone)]
 pub struct RecentWindow {
@@ -21,6 +23,9 @@ pub struct RecentWindow {
     pub title: String,
     pub app: String,
     pub icon: Option<String>,
+    /// Exe path for icon extraction after capping; never sent out.
+    #[serde(skip)]
+    pub path: String,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -48,7 +53,10 @@ pub fn place(win: &tauri::WebviewWindow) {
         .or_else(|| win.current_monitor().ok().flatten());
     if let Some(m) = mon {
         let s = m.scale_factor();
-        let w = (DOCK_W * s).round() as i32;
+        // Clamp to the monitor: at 175-200% DPI the fixed 1180
+        // logical width overflowed both screen edges.
+        let max_w = (m.size().width as i32 - (16.0 * s).round() as i32).max(320);
+        let w = ((DOCK_W * s).round() as i32).min(max_w);
         let h = (DOCK_H * s).round() as i32;
         let x = m.position().x + (m.size().width as i32 - w) / 2;
         let y = m.position().y + m.size().height as i32 - h - (6.0 * s).round() as i32;
@@ -59,16 +67,100 @@ pub fn place(win: &tauri::WebviewWindow) {
 
 /// Show/hide the dock and keep ShellGuard in step: dock on = guard
 /// hides the taskbar, dock off = taskbar restored first.
+static DOCK_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DOCK_EDIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WATCHER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn apply(app: &tauri::AppHandle, enabled: bool) {
+    DOCK_ON.store(enabled, std::sync::atomic::Ordering::Relaxed);
     if let Some(win) = app.get_webview_window("dock") {
         if enabled {
             place(&win);
+            let _ = win.set_ignore_cursor_events(false);
             crate::notch::show_no_activate(&win);
+            start_smart_hide_watcher(app);
         } else {
             let _ = win.hide();
         }
     }
     crate::guard::set_enabled(app, enabled);
+}
+
+/// Edit mode must never smart-hide (dragging categories while the
+/// bar vanishes is unusable); the frontend reports it here.
+#[tauri::command]
+pub fn dock_edit_state(window: tauri::WebviewWindow, app: tauri::AppHandle, editing: bool) {
+    if dock_only(&window).is_ok() {
+        DOCK_EDIT.store(editing, std::sync::atomic::Ordering::Relaxed);
+        if !editing {
+            refresh_smart_hide(&app);
+        } else if let Some(win) = app.get_webview_window("dock") {
+            if DOCK_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = win.set_ignore_cursor_events(false);
+                crate::notch::show_no_activate(&win);
+            }
+        }
+    }
+}
+
+/// Smart-hide watcher: CSS alone left a 1180px always-on-top window
+/// over fullscreen games stealing clicks. The real window hides;
+/// a bottom-edge cursor check reveals it over maximized windows.
+/// 200ms tick only while Dock is on; foreground events refresh
+/// instantly via refresh_smart_hide.
+fn start_smart_hide_watcher(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    if WATCHER.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if DOCK_ON.load(Ordering::Relaxed) {
+            refresh_smart_hide(&app);
+        }
+    });
+}
+
+pub fn refresh_smart_hide(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    if !DOCK_ON.load(Ordering::Relaxed) || DOCK_EDIT.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(win) = app.get_webview_window("dock") else { return };
+    match foreground_state() {
+        Foreground::Fullscreen => {
+            let _ = win.set_ignore_cursor_events(true);
+            let _ = win.hide();
+        }
+        Foreground::Maximized if !cursor_at_bottom_edge(&win) => {
+            let _ = win.set_ignore_cursor_events(true);
+            let _ = win.hide();
+        }
+        _ => {
+            if !win.is_visible().unwrap_or(false) {
+                place(&win);
+                crate::notch::show_no_activate(&win);
+            }
+            let _ = win.set_ignore_cursor_events(false);
+        }
+    }
+}
+
+#[derive(PartialEq)]
+enum Foreground {
+    Normal,
+    Maximized,
+    Fullscreen,
+}
+
+#[cfg(not(windows))]
+fn foreground_state() -> Foreground {
+    Foreground::Normal
+}
+#[cfg(not(windows))]
+fn cursor_at_bottom_edge(_win: &tauri::WebviewWindow) -> bool {
+    false
 }
 
 fn dock_only(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -89,40 +181,75 @@ pub fn dock_apply(window: tauri::WebviewWindow, app: tauri::AppHandle, enabled: 
 }
 
 #[tauri::command]
-pub fn dock_recent(window: tauri::WebviewWindow) -> Vec<RecentWindow> {
+pub async fn dock_recent(window: tauri::WebviewWindow) -> Vec<RecentWindow> {
     if dock_only(&window).is_err() {
         return Vec::new();
     }
-    windows_state().recent
+    // Off the UI thread: icon extraction is synchronous shell work.
+    tauri::async_runtime::spawn_blocking(|| windows_state().recent)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
-pub fn dock_state(window: tauri::WebviewWindow) -> DockState {
+pub async fn dock_state(window: tauri::WebviewWindow) -> DockState {
     if dock_only(&window).is_err() {
         return DockState::default();
     }
-    windows_state()
+    tauri::async_runtime::spawn_blocking(windows_state)
+        .await
+        .unwrap_or_default()
+}
+
+/// path -> icon cache: extraction every 2s poll was the Dock's main
+/// idle cost. Cleared wholesale past 64 entries (pins + recents are
+/// a handful of paths).
+fn cached_icon(path: &str) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+    let key = path.to_lowercase();
+    if let Ok(mut guard) = CACHE.lock() {
+        let map = guard.get_or_insert_with(HashMap::new);
+        if let Some(hit) = map.get(&key) {
+            return hit.clone();
+        }
+        if map.len() > 64 {
+            map.clear();
+        }
+    }
+    let icon = crate::shelf::icon_data_url(path);
+    if let Ok(mut guard) = CACHE.lock() {
+        if let Some(map) = guard.as_mut() {
+            map.insert(key, icon.clone());
+        }
+    }
+    icon
 }
 
 /// Real Explorer icons for pinned apps (same shell icon path the
 /// Shelf uses). Only .exe/.lnk, capped like the pin list.
 #[tauri::command]
-pub fn dock_icons(window: tauri::WebviewWindow, paths: Vec<String>) -> Vec<Option<String>> {
+pub async fn dock_icons(window: tauri::WebviewWindow, paths: Vec<String>) -> Vec<Option<String>> {
     if dock_only(&window).is_err() {
         return Vec::new();
     }
-    paths
-        .iter()
-        .take(12)
-        .map(|path| {
-            let lower = path.to_lowercase();
-            if lower.ends_with(".exe") || lower.ends_with(".lnk") {
-                crate::shelf::icon_data_url(path)
-            } else {
-                None
-            }
-        })
-        .collect()
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .iter()
+            .take(12)
+            .map(|path| {
+                let lower = path.to_lowercase();
+                if lower.ends_with(".exe") || lower.ends_with(".lnk") {
+                    cached_icon(path)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -134,7 +261,7 @@ pub fn dock_focus(window: tauri::WebviewWindow, hwnd: isize) -> Result<(), Strin
 #[tauri::command]
 pub fn dock_launch(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
     dock_only(&window)?;
-    if path.starts_with("\\\\") {
+    if crate::sys::is_unc(&path) {
         return Err("Network paths cannot launch from the Dock.".into());
     }
     let ext = std::path::Path::new(&path)
@@ -145,10 +272,44 @@ pub fn dock_launch(window: tauri::WebviewWindow, path: String) -> Result<(), Str
     if !matches!(ext.as_str(), "exe" | "lnk") {
         return Err("Only apps (.exe) and shortcuts (.lnk) launch from the Dock.".into());
     }
+    if ext == "lnk" {
+        // CreateProcess cannot launch shortcuts (error 193); the
+        // shell resolves the target.
+        return shell_open(&path);
+    }
     std::process::Command::new(&path)
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn shell_open(_path: &str) -> Result<(), String> {
+    Err("Windows only".into())
+}
+
+#[cfg(windows)]
+fn shell_open(path: &str) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let file: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err("That shortcut would not open.".into())
+    }
 }
 
 #[tauri::command]
@@ -197,9 +358,11 @@ fn windows_state() -> DockState {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+        EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+        GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER, GWL_EXSTYLE,
+        WS_EX_TOOLWINDOW,
     };
     struct Ctx {
         own_pid: u32,
@@ -208,12 +371,40 @@ fn windows_state() -> DockState {
     }
     unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let ctx = &mut *(lparam.0 as *mut Ctx);
-        if ctx.out.len() >= 24 {
+        if ctx.out.len() >= 256 {
             return BOOL(0);
         }
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() {
                 return BOOL(1);
+            }
+            // Cloaked = suspended UWP / other virtual desktop: not
+            // a running window the user can switch to.
+            let mut cloaked = 0u32;
+            if DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut core::ffi::c_void,
+                4,
+            )
+            .is_ok()
+                && cloaked != 0
+            {
+                return BOOL(1);
+            }
+            // Owned windows are dialogs/popups of a main window.
+            if GetWindow(hwnd, GW_OWNER).map(|h| !h.0.is_null()).unwrap_or(false) {
+                return BOOL(1);
+            }
+            // Desktop shell windows: Progman made Explorer look
+            // permanently running and leaked into Recent.
+            let mut class = [0u16; 64];
+            let cn = GetClassNameW(hwnd, &mut class);
+            if cn > 0 {
+                let class = String::from_utf16_lossy(&class[..cn as usize]);
+                if class == "Progman" || class == "WorkerW" {
+                    return BOOL(1);
+                }
             }
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             if ex & WS_EX_TOOLWINDOW.0 as isize != 0 {
@@ -236,7 +427,7 @@ fn windows_state() -> DockState {
             }
             // App name from the exe file name; unknown stays honest.
             let mut app = String::from("App");
-            let mut icon = None;
+            let mut exe_path = String::new();
             if let Ok(proc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                 let mut path = vec![0u16; 1024];
                 let mut size = path.len() as u32;
@@ -252,14 +443,9 @@ fn windows_state() -> DockState {
                     if let Some(stem) = std::path::Path::new(&full).file_stem() {
                         app = stem.to_string_lossy().into_owned();
                     }
-                    if ctx.out.len() < 12 {
-                        icon = crate::shelf::icon_data_url(&full);
-                    }
+                    exe_path = full;
                 }
                 let _ = windows::Win32::Foundation::CloseHandle(proc);
-            }
-            if app.eq_ignore_ascii_case("explorer") && title.is_empty() {
-                return BOOL(1);
             }
             let stem = app.to_lowercase();
             if !ctx.running.contains(&stem) {
@@ -269,7 +455,8 @@ fn windows_state() -> DockState {
                 hwnd: hwnd.0 as isize,
                 title,
                 app,
-                icon,
+                icon: None,
+                path: exe_path,
             });
         }
         BOOL(1)
@@ -282,50 +469,102 @@ fn windows_state() -> DockState {
     unsafe {
         let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
     }
+    // Cap first, extract icons only for the 3 shown (cached).
+    let mut recent = cap_recent(ctx.out);
+    for w in &mut recent {
+        if !w.path.is_empty() {
+            w.icon = cached_icon(&w.path);
+        }
+    }
     DockState {
-        recent: cap_recent(ctx.out),
+        recent,
         running: ctx.running,
-        smart_hide: foreground_covers_screen(ctx.own_pid),
+        smart_hide: foreground_state() != Foreground::Normal,
     }
 }
 
-/// Smart-hide signal: foreground window maximized or covering its
-/// monitor (fullscreen game/video). Own windows never trigger it.
+/// Smart-hide signal, corrected: the empty Desktop (Progman covers
+/// the monitor) never hides the Dock, a maximized window on another
+/// monitor never hides this monitor's Dock, and a D3D fullscreen
+/// app hides it outright.
 #[cfg(windows)]
-fn foreground_covers_screen(own_pid: u32) -> bool {
+fn foreground_state() -> Foreground {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
+        GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+        IsWindowVisible, IsZoomed,
     };
     unsafe {
+        if SHQueryUserNotificationState()
+            .map(|q| q == QUNS_RUNNING_D3D_FULL_SCREEN)
+            .unwrap_or(false)
+        {
+            return Foreground::Fullscreen;
+        }
         let fg = GetForegroundWindow();
         if fg.is_invalid() || !IsWindowVisible(fg).as_bool() {
-            return false;
+            return Foreground::Normal;
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(fg, Some(&mut pid));
-        if pid == 0 || pid == own_pid {
-            return false;
+        if pid == 0 || pid == std::process::id() {
+            return Foreground::Normal;
         }
-        if IsZoomed(fg).as_bool() {
-            return true;
+        let mut class = [0u16; 64];
+        let cn = GetClassNameW(fg, &mut class);
+        if cn > 0 {
+            let class = String::from_utf16_lossy(&class[..cn as usize]);
+            if class == "Progman" || class == "WorkerW" {
+                return Foreground::Normal;
+            }
         }
-        let mut rect = RECT::default();
-        if GetWindowRect(fg, &mut rect).is_err() {
-            return false;
-        }
-        let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        // Only the Dock's own monitor counts. The dock window is on
+        // the primary monitor (place()); compare against it.
+        let fg_mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
-        if !GetMonitorInfoW(mon, &mut info).as_bool() {
-            return false;
+        if !GetMonitorInfoW(fg_mon, &mut info).as_bool() {
+            return Foreground::Normal;
+        }
+        if info.dwFlags & 1 == 0 {
+            // MONITORINFOF_PRIMARY: not the Dock's monitor.
+            return Foreground::Normal;
+        }
+        if IsZoomed(fg).as_bool() {
+            return Foreground::Maximized;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(fg, &mut rect).is_err() {
+            return Foreground::Normal;
         }
         let m = info.rcMonitor;
-        rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom
+        if rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom {
+            Foreground::Fullscreen
+        } else {
+            Foreground::Normal
+        }
     }
+}
+
+#[cfg(windows)]
+fn cursor_at_bottom_edge(win: &tauri::WebviewWindow) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else {
+        return false;
+    };
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_err() {
+        return false;
+    }
+    // Bottom 4 physical px of the dock window's span reveals it.
+    pt.y >= pos.y + size.height as i32 - 4
+        && pt.x >= pos.x
+        && pt.x <= pos.x + size.width as i32
 }
 
 #[cfg(windows)]
@@ -382,7 +621,7 @@ mod tests {
     use super::*;
 
     fn w(app: &str) -> RecentWindow {
-        RecentWindow { hwnd: 1, title: app.into(), app: app.into(), icon: None }
+        RecentWindow { hwnd: 1, title: app.into(), app: app.into(), icon: None, path: String::new() }
     }
 
     #[test]

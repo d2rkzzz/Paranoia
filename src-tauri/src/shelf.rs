@@ -316,7 +316,10 @@ fn shell_item_image(path: &str, thumbnail_only: bool) -> Option<String> {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
     use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY};
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        // Only uninitialize when init succeeded (S_OK/S_FALSE): on
+        // RPC_E_CHANGED_MODE this thread is STA and an unconditional
+        // CoUninitialize decremented the UI thread's COM refcount.
+        let com_ok = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
         let factory: windows::core::Result<IShellItemImageFactory> =
             SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None);
@@ -327,7 +330,9 @@ fn shell_item_image(path: &str, thumbnail_only: bool) -> Option<String> {
             let _ = DeleteObject(hbm.into());
             url
         });
-        CoUninitialize();
+        if com_ok {
+            CoUninitialize();
+        }
         out
     }
 }
