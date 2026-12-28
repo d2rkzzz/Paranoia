@@ -4,6 +4,7 @@ mod clip;
 mod filecard;
 mod crash;
 mod export;
+mod guard;
 mod kv;
 mod media;
 mod notch;
@@ -179,7 +180,7 @@ pub struct ShortcutMap(pub std::sync::Mutex<Vec<(Shortcut, String)>>);
 /// shipped with; a custom combo from settings replaces the default for that
 /// action, with the default (and its old fallbacks) as backup if the custom
 /// combo is invalid or already taken by another app.
-const SHORTCUT_ACTIONS: [(&str, &str); 13] = [
+const SHORTCUT_ACTIONS: [(&str, &str); 14] = [
     ("ask", "Ctrl+Alt+Space"),
     ("ocr", "Ctrl+Alt+O"),
     ("clipboard", "Ctrl+Alt+V"),
@@ -193,6 +194,8 @@ const SHORTCUT_ACTIONS: [(&str, &str); 13] = [
     ("export", "Ctrl+Alt+P"),
     ("command", "Ctrl+Alt+K"),
     ("snip", "Ctrl+Alt+Shift+S"),
+    // Developer-mode only, like export: ShellGuard kill-test toggle.
+    ("guard", "Ctrl+Alt+Shift+G"),
 ];
 
 /// Default combo plus the pre-existing fallbacks for an action, in order.
@@ -247,6 +250,9 @@ fn fallback_choices(action: &str) -> Vec<(Shortcut, String)> {
         "snip" => vec![
             (Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::KeyS), "Ctrl+Alt+Shift+S".to_string()),
             (Shortcut::new(cs, Code::KeyX), "Ctrl+Shift+X".to_string()),
+        ],
+        "guard" => vec![
+            (Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::KeyG), "Ctrl+Alt+Shift+G".to_string()),
         ],
         _ => Vec::new(),
     }
@@ -451,7 +457,7 @@ fn register_shortcuts(
     let mut active: Vec<(String, String)> = Vec::new();
     let mut new_map: Vec<(Shortcut, String)> = Vec::new();
     for (action, _default) in SHORTCUT_ACTIONS {
-        if action == "export" && !developer {
+        if matches!(action, "export" | "guard") && !developer {
             active.push((action.to_string(), String::new()));
             continue;
         }
@@ -688,6 +694,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // ShellGuard re-invokes this exe; that process never starts Tauri.
+    if guard::maybe_run_guard() {
+        return;
+    }
     portable::wait_after_pid();
     crash::init_early();
     tauri::Builder::default()
@@ -723,6 +733,7 @@ pub fn run() {
                         Some("tasks") => notch::open_panel(app, "tasks"),
                         Some("export") => export::export_peek(app),
                         Some("command") => { notch::record_paste_target(app); toggle_ask(app, "command-toggle"); }
+                        Some("guard") => guard::toggle(app),
                         _ => {}
                     }
                 })
@@ -755,6 +766,9 @@ pub fn run() {
                 }
             }
             let handle = app.handle().clone();
+            // A killed ShellGuard leaves the taskbar hidden; put it
+            // back before anything else touches the desktop.
+            guard::sweep_stale(&handle);
             app.manage(kv::Kv::load(&handle));
             // Keep awake boots Off; only the preferred duration persists.
             awake::start(
@@ -1096,6 +1110,7 @@ pub fn run() {
                 }
             }
             if let RunEvent::Exit = event {
+                guard::signal_own_restore();
                 awake::stop(&app.state::<awake::Awake>());
                 radio::stop(&app.state::<radio::Radios>());
                 filecard::stop(&app.state::<filecard::FileCards>());

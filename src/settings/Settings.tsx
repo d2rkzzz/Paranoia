@@ -1459,6 +1459,7 @@ const SHORTCUT_DEFAULTS: Record<string, string> = {
   export: "Ctrl+Alt+P",
   command: "Ctrl+Alt+K",
   snip: "Ctrl+Alt+Shift+S",
+  guard: "Ctrl+Alt+Shift+G",
 };
 
 const SHORTCUT_GROUPS: [string, [string, string][]][] = [
@@ -1470,6 +1471,7 @@ const SHORTCUT_GROUPS: [string, [string, string][]][] = [
     ["panel", "Open the notch panel"],
     ["hide", "Hide or show the notch"],
     ["export", "Export screenshot PNG"],
+    ["guard", "ShellGuard test: hide / restore taskbar"],
   ]],
   ["Sections", [
     ["clipboard", "Clipboard history"],
@@ -1578,7 +1580,7 @@ function Shortcuts() {
         // fallback means another app owns one, so save nothing and roll back.
         // Export only registers in Developer mode; off, its empty
         // active entry is expected, not a failed registration.
-        const ok = SHORTCUT_ACTIONS.every(([a]) => (a === "export" && !s.developerMode) || norm(active.find(([x]) => x === a)?.[1] ?? "") === norm(shortcuts[a] ?? ""));
+        const ok = SHORTCUT_ACTIONS.every(([a]) => ((a === "export" || a === "guard") && !s.developerMode) || norm(active.find(([x]) => x === a)?.[1] ?? "") === norm(shortcuts[a] ?? ""));
         if (!ok) {
           setDupMsg("Some shortcuts could not be registered (another app probably owns one), so nothing was saved.");
           return invoke<[string, string][]>("set_shortcuts", { shortcuts: prev, developerMode: s.developerMode }).then(refresh).catch(() => {});
@@ -1607,7 +1609,7 @@ function Shortcuts() {
   ];
   const normCombo = (v: string) => v.replace(/Super/i, "Win").toLowerCase();
   const moved = Object.keys(defaults).filter(
-    (a) => (s.developerMode || a !== "export") && normCombo(keys[a] ?? "") !== normCombo(s.shortcuts[a] ?? defaults[a]),
+    (a) => (s.developerMode || (a !== "export" && a !== "guard")) && normCombo(keys[a] ?? "") !== normCombo(s.shortcuts[a] ?? defaults[a]),
   );
   return (
     <>
@@ -1625,7 +1627,7 @@ function Shortcuts() {
         <div key={group}>
           <h2>{group}</h2>
           <div className="list">
-            {rows.filter(([action]) => s.developerMode || action !== "export").map(([action, label]) => (
+            {rows.filter(([action]) => s.developerMode || (action !== "export" && action !== "guard")).map(([action, label]) => (
               <div key={action} className="item">
                 <span className="grow">{label}</span>
                 <kbd>{capturing === action ? "Press keys…" : s.shortcuts[action] ?? SHORTCUT_DEFAULTS[action]}</kbd>
