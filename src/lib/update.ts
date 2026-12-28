@@ -80,6 +80,10 @@ export async function installUpdate(onProgress: (pct: number | null) => void): P
   if (await isPortableBuild()) {
     throw new Error("portable build: download the new zip and replace this folder");
   }
+  // Restore the taskbar before the installer replaces the exe: a
+  // force-killed ShellGuard never runs its restore.
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("guard_restore_wait").catch(() => {});
   const { check } = await import("@tauri-apps/plugin-updater");
   const update = await check();
   if (!update) throw new Error("no pending update");
@@ -111,6 +115,7 @@ export async function installPortableUpdate(
 ): Promise<void> {
   onProgress(null);
   const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("guard_restore_wait").catch(() => {});
   await invoke("portable_update_apply", { zipUrl, sigUrl });
   onProgress(100);
 }

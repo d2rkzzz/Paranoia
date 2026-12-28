@@ -1135,6 +1135,7 @@ pub fn run() {
             dock::dock_start,
             dock::dock_trash,
             dock::dock_tray_reveal,
+            guard::guard_restore_wait,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Paranoia")

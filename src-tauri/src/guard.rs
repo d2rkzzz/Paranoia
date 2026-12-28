@@ -123,9 +123,42 @@ fn state_path(app: &tauri::AppHandle) -> PathBuf {
     crate::portable::data_dir(app).join("shell-guard.json")
 }
 
+/// Missing vs corrupt matters: a torn state file (power loss after
+/// hiding) must still trigger a restore, not read as "never hidden".
+enum StateRead {
+    Missing,
+    Valid(GuardState),
+    Corrupt,
+}
+
+fn read_state_full(path: &Path) -> StateRead {
+    match std::fs::read_to_string(path) {
+        Err(_) => StateRead::Missing,
+        Ok(raw) => match serde_json::from_str(&raw) {
+            Ok(state) => StateRead::Valid(state),
+            Err(_) => StateRead::Corrupt,
+        },
+    }
+}
+
 fn read_state(path: &Path) -> Option<GuardState> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+    match read_state_full(path) {
+        StateRead::Valid(state) => Some(state),
+        _ => None,
+    }
+}
+
+/// Fallback restore for a corrupt state file: show every tray and
+/// clear autohide. The user's exact flags are lost, but a visible
+/// taskbar beats a permanently hidden one.
+fn default_state() -> GuardState {
+    GuardState {
+        parent_pid: 0,
+        guard_pid: 0,
+        abm_state: 0,
+        primary_was_visible: true,
+        secondary_was_visible: true,
+    }
 }
 
 fn write_state(path: &Path, state: &GuardState) -> bool {
@@ -135,12 +168,26 @@ fn write_state(path: &Path, state: &GuardState) -> bool {
     if std::fs::create_dir_all(parent).is_err() {
         return false;
     }
-    let tmp = path.with_extension("json.tmp");
+    // Per-process tmp: two racing guards must not share one file.
+    let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
     let Ok(raw) = serde_json::to_string(state) else { return false };
-    if std::fs::write(&tmp, raw).is_err() {
+    // Sync before rename: NTFS can commit the rename before the data
+    // pages flush on power loss, leaving a 0-byte state file while
+    // autohide is already persisted.
+    let synced = std::fs::File::create(&tmp).and_then(|mut f| {
+        use std::io::Write;
+        f.write_all(raw.as_bytes())?;
+        f.sync_all()
+    });
+    if synced.is_err() {
+        let _ = std::fs::remove_file(&tmp);
         return false;
     }
-    std::fs::rename(&tmp, path).is_ok()
+    let ok = std::fs::rename(&tmp, path).is_ok();
+    if !ok {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    ok
 }
 
 /// Entry point checked before Tauri starts. Returns true when this
@@ -161,6 +208,13 @@ pub fn toggle(app: &tauri::AppHandle) {
         return;
     }
     let path = state_path(app);
+    if matches!(read_state_full(&path), StateRead::Corrupt) {
+        if restore_taskbar(&default_state()) {
+            let _ = std::fs::remove_file(&path);
+        }
+        spawn_guard(&path);
+        return;
+    }
     let state = read_state(&path);
     let alive = state.as_ref().map(|s| guard_process_alive(s.guard_pid)).unwrap_or(false);
     match toggle_decision(state.as_ref(), alive) {
@@ -170,11 +224,12 @@ pub fn toggle(app: &tauri::AppHandle) {
             }
         }
         Toggle::SweepThenSpawn => {
-            if let Some(s) = &state {
-                restore_taskbar(s);
+            // Only spawn over a restored taskbar; if Explorer is
+            // absent the state file stays for the next sweep.
+            if state.as_ref().map(restore_taskbar).unwrap_or(true) {
+                let _ = std::fs::remove_file(&path);
+                spawn_guard(&path);
             }
-            let _ = std::fs::remove_file(&path);
-            spawn_guard(&path);
         }
         Toggle::Spawn => spawn_guard(&path),
     }
@@ -185,22 +240,33 @@ pub fn toggle(app: &tauri::AppHandle) {
 /// product switch, so no Developer-mode gate.
 pub fn set_enabled(app: &tauri::AppHandle, enabled: bool) {
     let path = state_path(app);
+    if matches!(read_state_full(&path), StateRead::Corrupt) {
+        if restore_taskbar(&default_state()) {
+            let _ = std::fs::remove_file(&path);
+        }
+        if enabled {
+            spawn_guard(&path);
+        }
+        return;
+    }
     let state = read_state(&path);
     let alive = state.as_ref().map(|s| guard_process_alive(s.guard_pid)).unwrap_or(false);
     match (enabled, toggle_decision(state.as_ref(), alive)) {
         (true, Toggle::SignalRestore) => {} // already hidden under a live guard
         (true, Toggle::SweepThenSpawn) => {
-            if let Some(s) = &state { restore_taskbar(s); }
-            let _ = std::fs::remove_file(&path);
-            spawn_guard(&path);
+            if state.as_ref().map(restore_taskbar).unwrap_or(true) {
+                let _ = std::fs::remove_file(&path);
+                spawn_guard(&path);
+            }
         }
         (true, Toggle::Spawn) => spawn_guard(&path),
         (false, Toggle::SignalRestore) => {
             if let Some(s) = &state { signal_restore(s.parent_pid); }
         }
         (false, Toggle::SweepThenSpawn) => {
-            if let Some(s) = &state { restore_taskbar(s); }
-            let _ = std::fs::remove_file(&path);
+            if state.as_ref().map(restore_taskbar).unwrap_or(true) {
+                let _ = std::fs::remove_file(&path);
+            }
         }
         (false, Toggle::Spawn) => {}
     }
@@ -211,12 +277,17 @@ pub fn set_enabled(app: &tauri::AppHandle, enabled: bool) {
 /// live guard is left alone; it restores on its own.
 pub fn sweep_stale(app: &tauri::AppHandle) {
     let path = state_path(app);
+    if matches!(read_state_full(&path), StateRead::Corrupt) {
+        if restore_taskbar(&default_state()) {
+            let _ = std::fs::remove_file(&path);
+        }
+        return;
+    }
     let state = read_state(&path);
     let alive = state.as_ref().map(|s| guard_process_alive(s.guard_pid)).unwrap_or(false);
-    if sweep_decision(state.as_ref(), alive) == Sweep::RestoreAndClear {
-        if let Some(s) = &state {
-            restore_taskbar(s);
-        }
+    if sweep_decision(state.as_ref(), alive) == Sweep::RestoreAndClear
+        && state.as_ref().map(restore_taskbar).unwrap_or(true)
+    {
         let _ = std::fs::remove_file(&path);
     }
 }
@@ -225,6 +296,36 @@ pub fn sweep_stale(app: &tauri::AppHandle) {
 /// the PID wait covers every unclean one.
 pub fn signal_own_restore() {
     signal_restore(std::process::id());
+    signal_fixed_restore();
+}
+
+/// Fixed-name restore event (no pid) so the NSIS installer,
+/// Chocolatey scripts and the in-app updater can ask the guard to
+/// restore before Paranoia.exe is replaced or removed. The guard
+/// waits on it alongside the per-parent event.
+pub const FIXED_RESTORE_EVENT: &str = "Local\\ParanoiaShellGuardRestore";
+
+#[cfg(not(windows))]
+fn signal_fixed_restore() {}
+
+/// Restore the taskbar and wait (max ~2s) for the guard to exit.
+/// Called before an update replaces Paranoia.exe: a force-killed
+/// guard never runs its restore, stranding the taskbar hidden.
+#[tauri::command]
+pub fn guard_restore_wait(window: tauri::WebviewWindow, app: tauri::AppHandle) -> bool {
+    if !matches!(window.label(), "notch" | "settings" | "dock") {
+        return false;
+    }
+    signal_own_restore();
+    let path = state_path(&app);
+    for _ in 0..20 {
+        match read_state(&path) {
+            None => return true,
+            Some(s) if !guard_process_alive(s.guard_pid) => return true,
+            _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
+    false
 }
 
 fn spawn_guard(state_path: &Path) {
@@ -262,7 +363,9 @@ fn guard_process_alive(_pid: u32) -> bool {
     false
 }
 #[cfg(not(windows))]
-fn restore_taskbar(_state: &GuardState) {}
+fn restore_taskbar(_state: &GuardState) -> bool {
+    true
+}
 #[cfg(not(windows))]
 fn signal_restore(_parent_pid: u32) {}
 
@@ -280,7 +383,9 @@ fn guard_process_alive(pid: u32) -> bool {
         GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    if pid == 0 {
+    if pid == 0 || pid == std::process::id() {
+        // A recycled guard pid can land on the new main process;
+        // we are never our own guard.
         return false;
     }
     unsafe {
@@ -328,6 +433,20 @@ fn signal_restore(parent_pid: u32) {
 }
 
 #[cfg(windows)]
+fn signal_fixed_restore() {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+    let name = wide(FIXED_RESTORE_EVENT);
+    unsafe {
+        if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(name.as_ptr())) {
+            let _ = SetEvent(ev);
+            let _ = CloseHandle(ev);
+        }
+    }
+}
+
+#[cfg(windows)]
 mod win {
     use super::*;
     use windows::core::PCWSTR;
@@ -344,7 +463,7 @@ mod win {
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW,
         FindWindowW, IsWindowVisible, KillTimer, MsgWaitForMultipleObjects, PeekMessageW,
         RegisterClassW, RegisterWindowMessageW, SetTimer, ShowWindow, TranslateMessage, MSG,
-        PM_REMOVE, QS_ALLINPUT, SW_HIDE, SW_SHOW, WM_HOTKEY, WM_TIMER, WNDCLASSW,
+        PM_REMOVE, QS_ALLINPUT, SW_HIDE, SW_SHOW, WM_ENDSESSION, WM_HOTKEY, WM_TIMER, WNDCLASSW,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
     };
 
@@ -356,13 +475,17 @@ mod win {
     const VK_T: u32 = 0x54;
     const REHIDE_TIMER: usize = 1;
 
-    fn trays() -> Vec<HWND> {
-        let mut out = Vec::new();
+    /// (primary, secondaries): index-based branching once applied
+    /// the primary's recorded state to a secondary tray when the
+    /// primary was transiently missing.
+    fn trays() -> (Option<HWND>, Vec<HWND>) {
+        let mut primary = None;
+        let mut secondaries = Vec::new();
         unsafe {
-            let primary = wide("Shell_TrayWnd");
-            if let Ok(hwnd) = FindWindowW(PCWSTR(primary.as_ptr()), PCWSTR::null()) {
+            let name = wide("Shell_TrayWnd");
+            if let Ok(hwnd) = FindWindowW(PCWSTR(name.as_ptr()), PCWSTR::null()) {
                 if !hwnd.0.is_null() {
-                    out.push(hwnd);
+                    primary = Some(hwnd);
                 }
             }
             let secondary = wide("Shell_SecondaryTrayWnd");
@@ -370,14 +493,19 @@ mod win {
             loop {
                 match FindWindowExW(None, after, PCWSTR(secondary.as_ptr()), PCWSTR::null()) {
                     Ok(hwnd) if !hwnd.0.is_null() => {
-                        out.push(hwnd);
+                        secondaries.push(hwnd);
                         after = Some(hwnd);
                     }
                     _ => break,
                 }
             }
         }
-        out
+        (primary, secondaries)
+    }
+
+    fn all_trays() -> Vec<HWND> {
+        let (primary, secondaries) = trays();
+        primary.into_iter().chain(secondaries).collect()
     }
 
     fn abm_state(hwnd: HWND) -> u32 {
@@ -408,14 +536,15 @@ mod win {
     /// the state file cannot be written: hiding without a recorded
     /// way back is the one thing this module must never do.
     pub fn hide_taskbar(parent_pid: u32, state_path: &Path) -> Option<GuardState> {
-        let all = trays();
-        let primary = *all.first()?;
+        let (primary, secondaries) = trays();
+        let primary = primary?;
+        let all: Vec<HWND> = std::iter::once(primary).chain(secondaries.iter().copied()).collect();
         let state = GuardState {
             parent_pid,
             guard_pid: std::process::id(),
             abm_state: abm_state(primary),
             primary_was_visible: unsafe { IsWindowVisible(primary).as_bool() },
-            secondary_was_visible: all[1..]
+            secondary_was_visible: secondaries
                 .iter()
                 .any(|h| unsafe { IsWindowVisible(*h).as_bool() }),
         };
@@ -440,23 +569,24 @@ mod win {
     /// Explorer restarted and made fresh, visible taskbars while we
     /// own the hidden state: hide the new ones too.
     pub fn rehide() {
-        hide_windows(&trays());
+        hide_windows(&all_trays());
     }
 
-    pub fn restore(state: &GuardState) {
-        for (i, hwnd) in trays().iter().enumerate() {
-            let was_visible = if i == 0 {
-                state.primary_was_visible
-            } else {
-                state.secondary_was_visible
-            };
+    /// Restore, returning whether the primary taskbar was found.
+    /// Always SW_SHOW: recorded invisibility can be stale (a second
+    /// monitor plugged in while hidden, or the primary covered by a
+    /// fullscreen app at hide time), and SW_HIDE here stranded that
+    /// taskbar hidden. Autohide flags still restore exactly, so an
+    /// autohide user's taskbar stays autohide.
+    pub fn restore(state: &GuardState) -> bool {
+        let (primary, secondaries) = trays();
+        for hwnd in primary.iter().chain(secondaries.iter()) {
             unsafe {
-                let _ = ShowWindow(*hwnd, if was_visible { SW_SHOW } else { SW_HIDE });
+                let _ = ShowWindow(*hwnd, SW_SHOW);
             }
-            // Exact original flags: a user who already had autohide
-            // on gets autohide back, not a pinned taskbar.
             abm_set_state(*hwnd, state.abm_state);
         }
+        primary.is_some()
     }
 
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -464,9 +594,37 @@ mod win {
     }
 
     pub fn run(args: &GuardArgs) {
+        // Single-instance mutex before anything else: two guards
+        // spawned in a double-tap race once both hid the taskbar,
+        // the second recording the hidden state as "original" and
+        // restoring to hidden forever. The loser exits untouched.
+        let mutex = unsafe {
+            use windows::Win32::Foundation::GetLastError;
+            use windows::Win32::System::Threading::CreateMutexW;
+            let name = wide("Local\\ParanoiaShellGuardMutex");
+            match CreateMutexW(None, false, PCWSTR(name.as_ptr())) {
+                Ok(h) => {
+                    // ERROR_ALREADY_EXISTS
+                    if GetLastError().0 == 183 {
+                        let _ = CloseHandle(h);
+                        return;
+                    }
+                    h
+                }
+                Err(_) => return,
+            }
+        };
+        // Corrupt state from a power loss: restore to visible
+        // before recording anything new.
+        if matches!(read_state_full(&args.state_path), StateRead::Corrupt) {
+            if restore(&default_state()) {
+                let _ = std::fs::remove_file(&args.state_path);
+            }
+        }
         // Another live guard already owns the taskbar: do nothing.
         if let Some(old) = read_state(&args.state_path) {
             if old.guard_pid != std::process::id() && guard_process_alive(old.guard_pid) {
+                unsafe { let _ = CloseHandle(mutex); }
                 return;
             }
             // Stale file from a dead guard: put the taskbar back to
@@ -481,7 +639,10 @@ mod win {
         let parent: HANDLE = unsafe {
             match OpenProcess(PROCESS_SYNCHRONIZE, false, args.parent_pid) {
                 Ok(h) => h,
-                Err(_) => return,
+                Err(_) => {
+                    unsafe { let _ = CloseHandle(mutex); }
+                    return;
+                }
             }
         };
         let event_name = wide(&restore_event_name(args.parent_pid));
@@ -490,6 +651,20 @@ mod win {
                 Ok(h) => h,
                 Err(_) => {
                     let _ = CloseHandle(parent);
+                    let _ = CloseHandle(mutex);
+                    return;
+                }
+            }
+        };
+        // Fixed-name event for installer/updater restore signals.
+        let fixed_name = wide(FIXED_RESTORE_EVENT);
+        let fixed_event: HANDLE = unsafe {
+            match CreateEventW(None, true, false, PCWSTR(fixed_name.as_ptr())) {
+                Ok(h) => h,
+                Err(_) => {
+                    let _ = CloseHandle(restore_event);
+                    let _ = CloseHandle(parent);
+                    let _ = CloseHandle(mutex);
                     return;
                 }
             }
@@ -497,8 +672,10 @@ mod win {
 
         let Some(state) = hide_taskbar(args.parent_pid, &args.state_path) else {
             unsafe {
+                let _ = CloseHandle(fixed_event);
                 let _ = CloseHandle(restore_event);
                 let _ = CloseHandle(parent);
+                let _ = CloseHandle(mutex);
             }
             return;
         };
@@ -508,7 +685,7 @@ mod win {
         // message-only windows. Never shown, tool + no-activate.
         let hwnd = unsafe {
             let Ok(module) = GetModuleHandleW(None) else {
-                finish(&state, &args.state_path, parent, restore_event, None);
+                finish(&state, &args.state_path, parent, restore_event, fixed_event, mutex, None);
                 return;
             };
             let hinstance = windows::Win32::Foundation::HINSTANCE(module.0);
@@ -520,7 +697,7 @@ mod win {
                 ..Default::default()
             };
             if RegisterClassW(&class) == 0 {
-                finish(&state, &args.state_path, parent, restore_event, None);
+                finish(&state, &args.state_path, parent, restore_event, fixed_event, mutex, None);
                 return;
             }
             match CreateWindowExW(
@@ -535,7 +712,7 @@ mod win {
             ) {
                 Ok(h) => h,
                 Err(_) => {
-                    finish(&state, &args.state_path, parent, restore_event, None);
+                    finish(&state, &args.state_path, parent, restore_event, fixed_event, mutex, None);
                     return;
                 }
             }
@@ -559,19 +736,25 @@ mod win {
 
         // Block with zero idle wakeups until the parent dies, the
         // restore event fires, or a window message arrives.
-        let handles = [parent, restore_event];
+        let handles = [parent, restore_event, fixed_event];
         'wait: loop {
             let waited = unsafe {
                 MsgWaitForMultipleObjects(Some(&handles), false, INFINITE, QS_ALLINPUT)
             };
             match waited.0 {
                 // Parent died or restore was signalled.
-                0 | 1 => break 'wait,
+                0 | 1 | 2 => break 'wait,
                 // Messages are queued: drain them.
-                2 => unsafe {
+                3 => unsafe {
                     let mut msg = MSG::default();
                     while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                         if msg.message == WM_HOTKEY && msg.wParam.0 == HOTKEY_ID as usize {
+                            break 'wait;
+                        }
+                        // Shutdown/logoff: restore before Windows
+                        // kills us, or autohide stays stuck when
+                        // autostart is off.
+                        if msg.message == WM_ENDSESSION && msg.wParam.0 != 0 {
                             break 'wait;
                         }
                         if taskbar_created != 0 && msg.message == taskbar_created {
@@ -600,7 +783,7 @@ mod win {
                 let _ = UnregisterHotKey(Some(hwnd), HOTKEY_ID);
             }
         }
-        finish(&state, &args.state_path, parent, restore_event, Some(hwnd));
+        finish(&state, &args.state_path, parent, restore_event, fixed_event, mutex, Some(hwnd));
     }
 
     /// Every guard exit goes through here: taskbar back first,
@@ -610,16 +793,33 @@ mod win {
         state_path: &Path,
         parent: HANDLE,
         restore_event: HANDLE,
+        fixed_event: HANDLE,
+        mutex: HANDLE,
         hwnd: Option<HWND>,
     ) {
-        restore(state);
-        let _ = std::fs::remove_file(state_path);
+        // Explorer may be mid-restart with no Shell_TrayWnd: retry
+        // briefly, and if it never appears keep the state file so
+        // the next Paranoia start sweeps and restores autohide
+        // instead of stranding it.
+        let mut restored = restore(state);
+        for _ in 0..15 {
+            if restored {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            restored = restore(state);
+        }
+        if restored {
+            let _ = std::fs::remove_file(state_path);
+        }
         unsafe {
             if let Some(hwnd) = hwnd {
                 let _ = DestroyWindow(hwnd);
             }
+            let _ = CloseHandle(fixed_event);
             let _ = CloseHandle(restore_event);
             let _ = CloseHandle(parent);
+            let _ = CloseHandle(mutex);
         }
     }
 }
@@ -630,8 +830,8 @@ fn run_guard(args: &GuardArgs) {
 }
 
 #[cfg(windows)]
-fn restore_taskbar(state: &GuardState) {
-    win::restore(state);
+fn restore_taskbar(state: &GuardState) -> bool {
+    win::restore(state)
 }
 
 #[cfg(test)]
@@ -702,9 +902,15 @@ mod tests {
         let s = state();
         assert!(write_state(&path, &s));
         assert_eq!(read_state(&path), Some(s));
-        // Torn or foreign content reads as no state, never a panic.
+        // Torn content reads as corrupt (restore-to-visible), a
+        // missing file as missing; neither panics.
         std::fs::write(&path, "{nope").unwrap();
         assert_eq!(read_state(&path), None);
+        assert!(matches!(read_state_full(&path), StateRead::Corrupt));
+        std::fs::write(&path, "").unwrap();
+        assert!(matches!(read_state_full(&path), StateRead::Corrupt));
+        let _ = std::fs::remove_file(&path);
+        assert!(matches!(read_state_full(&path), StateRead::Missing));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
