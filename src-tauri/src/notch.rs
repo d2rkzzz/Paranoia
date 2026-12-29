@@ -781,9 +781,10 @@ pub fn start_poller(app: AppHandle) {
                 let mut act = Act::None;
                 if let Some(fs) = fs {
                     let fs = fs && st.hide_fullscreen;
-                    if fs && !st.hidden_for_fullscreen && !st.dragging {
-                        // Hide even if the panel is open: the setting means
-                        // no notch over a fullscreen app, open or collapsed.
+                    if fs && !st.hidden_for_fullscreen && !st.dragging && !(st.forced && st.expanded) {
+                        // Hide over a fullscreen app, unless the user just
+                        // opened the panel on purpose (hotkey/tray): that
+                        // explicit open wins until it collapses.
                         st.expanded = false;
                         st.forced = false;
                         st.pinned = false;
