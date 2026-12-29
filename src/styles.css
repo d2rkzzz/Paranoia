@@ -3945,3 +3945,44 @@ html[data-reduce-gpu="1"] .dock-bar { backdrop-filter: none; background: rgba(24
 html[data-reduce-gpu="1"] .dock-tile, html[data-reduce-gpu="1"] .dock-recent, html[data-reduce-gpu="1"] .dock-bar, html[data-reduce-gpu="1"] .dock-tip, html[data-reduce-gpu="1"] .dock-note, html[data-reduce-gpu="1"] .dock-cat, html[data-reduce-gpu="1"] .dock-pinwrap { transition: none; }
 html[data-reduce-gpu="1"] .dock-bounce { animation: none; }
 @media (prefers-reduced-motion: reduce) { .dock-tile, .dock-recent, .dock-bar, .dock-tip, .dock-note, .dock-cat, .dock-pinwrap { transition: none; } .dock-bounce { animation: none; } }
+
+/* Dock redo: each category is its own floating glass pill
+   (screenshot-2 style), not one bar with hairlines. */
+.dock-bar { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; gap: 10px; padding: 0; align-items: flex-end; }
+.dock-cat { background: rgba(22,23,34,.78); backdrop-filter: blur(22px) saturate(1.5); border: 1px solid rgba(255,255,255,.18); border-radius: 24px; box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 12px 32px rgba(0,0,0,.5); padding: 8px 14px; min-height: 60px; box-sizing: border-box; }
+.dock-cat + .dock-cat { border-left: 1px solid rgba(255,255,255,.18); }
+.dock-clickable { cursor: pointer; }
+button.dock-ai, button.dock-clock { border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+.dock-ai-dot.on { background: #4ade80; box-shadow: 0 0 8px rgba(74,222,128,.8); }
+.dock-recent-tile { width: 44px; }
+.dock-sys { border: 0; background: transparent; color: #fff; cursor: pointer; font-size: 15px; display: inline-flex; align-items: center; gap: 3px; padding: 6px 4px; border-radius: 10px; }
+.dock-sys:hover { background: rgba(255,255,255,.14); }
+.dock-sys small { font-size: 10px; color: rgba(255,255,255,.75); }
+.dock-wx { font-size: 12px; font-weight: 650; }
+.dock-preview { position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%); width: 320px; background: rgba(18,19,28,.94); border: 1px solid rgba(255,255,255,.22); border-radius: 16px; padding: 8px; box-shadow: 0 18px 44px rgba(0,0,0,.55); z-index: 7; pointer-events: none; }
+.dock-preview img { width: 100%; border-radius: 10px; display: block; }
+.dock-preview small { display: block; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255,255,255,.8); font-size: 11px; }
+.dock-panel { position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%); width: 380px; max-width: calc(100vw - 24px); background: rgba(20,21,32,.92); backdrop-filter: blur(24px) saturate(1.5); border: 1px solid rgba(255,255,255,.2); border-radius: 22px; box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 18px 44px rgba(0,0,0,.55); padding: 16px; z-index: 8; box-sizing: border-box; }
+.dock-agent { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; }
+.dock-agent small { margin-left: auto; color: rgba(255,255,255,.55); font-size: 11px; text-align: right; }
+.dock-panel-note { display: block; margin-top: 10px; color: rgba(255,255,255,.55); }
+.dock-media-head { display: flex; gap: 12px; align-items: center; }
+.dock-media-head img, .dock-media-head .dock-cover { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; }
+.dock-track-big { width: auto; flex: 1; }
+.dock-track-big b { font-size: 15px; } .dock-track-big small { font-size: 12px; }
+.dock-seek { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; font-variant-numeric: tabular-nums; }
+.dock-seek input { flex: 1; accent-color: #4ade80; }
+.dock-media-controls { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.dock-media-controls button { border: 0; background: rgba(255,255,255,.1); color: #fff; border-radius: 10px; min-width: 38px; height: 34px; cursor: pointer; font-size: 14px; }
+.dock-media-controls button.on { background: rgba(74,222,128,.3); }
+.dock-vol { display: inline-flex; align-items: center; gap: 5px; flex: 1; }
+.dock-vol input { flex: 1; accent-color: #fff; }
+.dock-lyrics { min-height: 52px; display: flex; flex-direction: column; justify-content: center; gap: 4px; margin-top: 10px; text-align: center; }
+.dock-lyrics small { color: rgba(255,255,255,.55); }
+.dock-wave { height: 52px; display: flex; align-items: center; justify-content: center; gap: 3px; margin-top: 10px; }
+.dock-wave i { width: 3px; border-radius: 2px; background: rgba(150,200,255,.85); }
+.dock-wave.playing i { animation: dock-wave 900ms ease-in-out infinite alternate; }
+@keyframes dock-wave { from { scale: 1 .45; } to { scale: 1 1.25; } }
+html[data-reduce-gpu="1"] .dock-cat, html[data-reduce-gpu="1"] .dock-panel { backdrop-filter: none; background: rgba(22,23,34,.96); }
+html[data-reduce-gpu="1"] .dock-wave.playing i { animation: none; }
+@media (prefers-reduced-motion: reduce) { .dock-wave.playing i { animation: none; } }

@@ -15,7 +15,7 @@ use tauri::Manager;
 pub const DOCK_W: f64 = 1180.0;
 /// Taller than the bar: tooltips, the note toast and the bounce +
 /// magnification peak live above the tiles and clipped at 96px.
-pub const DOCK_H: f64 = 136.0;
+pub const DOCK_H: f64 = 340.0;
 
 #[derive(Serialize, Clone)]
 pub struct RecentWindow {
@@ -285,23 +285,17 @@ enum SmartHide {
 /// maximized window.
 fn smart_hide_decision(
     fg: Foreground,
-    visible: bool,
-    at_edge: bool,
-    over_bar: bool,
-    left_ms_ago: Option<u64>,
+    _visible: bool,
+    _at_edge: bool,
+    _over_bar: bool,
+    _left_ms_ago: Option<u64>,
 ) -> SmartHide {
     match fg {
         Foreground::Fullscreen => SmartHide::Hide,
         Foreground::Normal => SmartHide::Show,
-        Foreground::Maximized => {
-            if at_edge || (visible && over_bar) {
-                SmartHide::Show
-            } else if visible && left_ms_ago.map(|ms| ms < 600).unwrap_or(false) {
-                SmartHide::Keep
-            } else {
-                SmartHide::Hide
-            }
-        }
+        // Floating categories stay over maximized apps (Dark's
+        // screenshot spec); only true fullscreen hides the Dock.
+        Foreground::Maximized => SmartHide::Show,
     }
 }
 
@@ -529,6 +523,186 @@ pub fn dock_trash(window: tauri::WebviewWindow) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+
+#[derive(Serialize, Clone)]
+pub struct DockPinOut { pub name: String, pub path: String }
+
+/// Real Windows taskbar pins (User Pinned\TaskBar shortcuts), so
+/// the center category mirrors Dark's taskbar instead of defaults.
+#[tauri::command]
+pub async fn dock_taskbar_pins(window: tauri::WebviewWindow) -> Vec<DockPinOut> {
+    if dock_only(&window).is_err() { return Vec::new(); }
+    tauri::async_runtime::spawn_blocking(|| {
+        let Ok(appdata) = std::env::var("APPDATA") else { return Vec::new() };
+        let dir = std::path::Path::new(&appdata)
+            .join("Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar");
+        let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+        let mut out: Vec<DockPinOut> = rd.flatten().filter_map(|e| {
+            let path = e.path();
+            if path.extension().and_then(|x| x.to_str()).map(|x| x.eq_ignore_ascii_case("lnk")) != Some(true) { return None; }
+            Some(DockPinOut {
+                name: path.file_stem()?.to_string_lossy().into_owned(),
+                path: path.to_string_lossy().into_owned(),
+            })
+        }).collect();
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out.truncate(12);
+        out
+    }).await.unwrap_or_default()
+}
+
+#[derive(Serialize, Clone)]
+pub struct AgentOut { pub name: String, pub running: bool, pub detail: String }
+
+/// Detect known AI agent processes by exe name. Limits/usage are
+/// NOT invented: no local source exposes Claude/Codex weekly or
+/// 5h limits, so detail says unknown honestly.
+#[tauri::command]
+pub async fn dock_agents(window: tauri::WebviewWindow) -> Vec<AgentOut> {
+    if dock_only(&window).is_err() { return Vec::new(); }
+    tauri::async_runtime::spawn_blocking(agent_list).await.unwrap_or_default()
+}
+
+const AGENTS: &[(&str, &[&str])] = &[
+    ("Claude Code", &["claude"]), ("Codex", &["codex"]),
+    ("Muse", &["muse"]), ("Grok", &["grok"]),
+    ("Antigravity", &["antigravity"]), ("OpenCode", &["opencode"]),
+    ("Cursor", &["cursor"]), ("Windsurf", &["windsurf"]),
+    ("Aider", &["aider"]), ("Gemini CLI", &["gemini"]),
+    ("Copilot", &["copilot"]), ("Ollama", &["ollama"]),
+    ("LM Studio", &["lm studio", "lmstudio"]), ("Continue", &["continue"]),
+];
+
+#[cfg(not(windows))]
+fn agent_list() -> Vec<AgentOut> { Vec::new() }
+
+#[cfg(windows)]
+fn agent_list() -> Vec<AgentOut> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let mut names: Vec<String> = Vec::new();
+    unsafe {
+        if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            if Process32FirstW(snap, &mut e).is_ok() {
+                loop {
+                    let raw = &e.szExeFile;
+                    let len = raw.iter().position(|c| *c == 0).unwrap_or(raw.len());
+                    names.push(String::from_utf16_lossy(&raw[..len]).to_lowercase());
+                    if Process32NextW(snap, &mut e).is_err() { break; }
+                }
+            }
+            let _ = windows::Win32::Foundation::CloseHandle(snap);
+        }
+    }
+    // Window titles catch web agents (Muse/Grok in a browser tab
+    // or app window) that have no own process name.
+    let titles: Vec<String> = windows_state().recent.iter()
+        .map(|w| format!("{} {}", w.app, w.title).to_lowercase()).collect();
+    AGENTS.iter().map(|(label, keys)| {
+        let running = keys.iter().any(|k| {
+            names.iter().any(|n| n.trim_end_matches(".exe") == *k)
+                || titles.iter().any(|t| t.contains(k))
+        });
+        AgentOut {
+            name: label.to_string(),
+            running,
+            detail: if running { "running · limits unknown (no local source)".into() }
+                    else { "not detected".into() },
+        }
+    }).collect()
+}
+
+/// Live window preview thumbnail (PrintWindow) for Recent hover.
+#[tauri::command]
+pub async fn dock_preview(window: tauri::WebviewWindow, hwnd: isize) -> Option<String> {
+    if dock_only(&window).is_err() { return None; }
+    tauri::async_runtime::spawn_blocking(move || window_preview(hwnd)).await.ok().flatten()
+}
+
+#[cfg(not(windows))]
+fn window_preview(_hwnd: isize) -> Option<String> { None }
+
+#[cfg(windows)]
+fn window_preview(hwnd: isize) -> Option<String> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
+        ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    };
+    use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    unsafe {
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        let mut rect = RECT::default();
+        GetWindowRect(hwnd, &mut rect).ok()?;
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        if w < 40 || h < 40 || w > 8000 || h > 8000 { return None; }
+        let screen = GetDC(None);
+        let dc = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(dc, bmp.into());
+        // PW_RENDERFULLCONTENT (2): capture DWM-composited content.
+        let ok = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(2)).as_bool();
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32,
+                biCompression: BI_RGB.0, ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut px = vec![0u8; (w as usize) * (h as usize) * 4];
+        let got = if ok { GetDIBits(dc, bmp, 0, h as u32, Some(px.as_mut_ptr() as *mut _), &mut info, DIB_RGB_COLORS) } else { 0 };
+        SelectObject(dc, old);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(dc);
+        ReleaseDC(None, screen);
+        if got == 0 { return None; }
+        // Downscale to 320 wide, BGRA -> RGBA, PNG data URL.
+        let tw = 320i32.min(w);
+        let th = ((h as f64) * (tw as f64 / w as f64)).round().max(1.0) as i32;
+        let mut rgba = vec![0u8; (tw as usize) * (th as usize) * 4];
+        for y in 0..th {
+            let sy = (y as f64 * h as f64 / th as f64) as i32;
+            for x in 0..tw {
+                let sx = (x as f64 * w as f64 / tw as f64) as i32;
+                let si = ((sy * w + sx) as usize) * 4;
+                let di = ((y * tw + x) as usize) * 4;
+                rgba[di] = px[si + 2]; rgba[di + 1] = px[si + 1];
+                rgba[di + 2] = px[si]; rgba[di + 3] = 255;
+            }
+        }
+        let mut png: Vec<u8> = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png, tw as u32, th as u32);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut writer = enc.write_header().ok()?;
+            writer.write_image_data(&rgba).ok()?;
+        }
+        use base64::Engine;
+        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    }
+}
+
+/// Tray cluster click targets: real Windows settings pages.
+#[tauri::command]
+pub fn dock_open_settings(window: tauri::WebviewWindow, kind: String) -> Result<(), String> {
+    dock_only(&window)?;
+    let uri = match kind.as_str() {
+        "wifi" => "ms-settings:network-wifi",
+        "volume" => "ms-settings:sound",
+        "battery" => "ms-settings:batterysaver",
+        "calendar" => "ms-settings:dateandtime",
+        "weather" => "ms-settings:regionlanguage",
+        _ => return Err("unknown".into()),
+    };
+    shell_open(uri)
 }
 
 /// Honest tray reveal: restore the real Windows taskbar (guard

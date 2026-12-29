@@ -23,7 +23,7 @@ pub struct Battery {
 
 #[tauri::command]
 pub fn battery(window: tauri::WebviewWindow) -> Battery {
-    if window.label() != "notch" {
+    if !matches!(window.label(), "notch" | "dock") {
         return Battery { has_battery: false, percent: 0, charging: false, plugged: true, saver: false, seconds_left: -1 };
     }
     let mut s = SYSTEM_POWER_STATUS::default();
@@ -44,7 +44,7 @@ pub fn battery(window: tauri::WebviewWindow) -> Battery {
 /// "My location" through Windows Location services. Nothing leaves the PC here.
 #[tauri::command]
 pub async fn geolocate(window: tauri::WebviewWindow) -> Result<(f64, f64), String> {
-    if window.label() != "notch" && window.label() != "settings" {
+    if !matches!(window.label(), "notch" | "dock") && window.label() != "settings" {
         return Err("not allowed".into());
     }
     tauri::async_runtime::spawn_blocking(|| {
@@ -118,7 +118,7 @@ pub(crate) fn open_refused(path: &str) -> Option<&'static str> {
 
 #[tauri::command]
 pub fn open_path(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
-    if window.label() != "notch" {
+    if !matches!(window.label(), "notch" | "dock") {
         return Err("not allowed".into());
     }
     if let Some(why) = open_refused(&path) {
@@ -137,7 +137,7 @@ pub fn open_path(window: tauri::WebviewWindow, path: String) -> Result<(), Strin
 
 #[tauri::command]
 pub fn reveal_path(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
-    if window.label() != "notch" {
+    if !matches!(window.label(), "notch" | "dock") {
         return Err("not allowed".into());
     }
     // Same UNC refusal as open_path: revealing a share can hang and leak
@@ -169,7 +169,7 @@ pub fn open_url(window: tauri::WebviewWindow, url: String) -> Result<(), String>
 /// Put files from the Shelf on the clipboard so they can be pasted in Explorer.
 #[tauri::command]
 pub fn copy_files(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
-    if window.label() != "notch" {
+    if !matches!(window.label(), "notch" | "dock") {
         return Err("not allowed".into());
     }
     if paths.len() > 500 || paths.iter().any(|p| is_unc(p)) {
@@ -226,7 +226,7 @@ pub fn open_settings(app: &AppHandle, section: Option<&str>) {
 
 #[tauri::command]
 pub fn show_settings(app: AppHandle, window: tauri::WebviewWindow, section: Option<String>) {
-    if window.label() != "notch" { return; }
+    if !matches!(window.label(), "notch" | "dock") { return; }
     open_settings(&app, section.as_deref());
 }
 

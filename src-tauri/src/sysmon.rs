@@ -220,7 +220,7 @@ fn drop_cached_endpoint(flow: windows::Win32::Media::Audio::EDataFlow) {
 /// "overlay" volume event broadcasts.
 #[tauri::command]
 pub fn volume_get(window: tauri::WebviewWindow) -> (f32, bool) {
-    if window.label() != "notch" { return (0.0, false); }
+    if !matches!(window.label(), "notch" | "dock") { return (0.0, false); }
     volume_get_inner()
 }
 
@@ -234,7 +234,7 @@ fn volume_get_inner() -> (f32, bool) {
 /// Set system volume from a scalar 0.0-1.0 (the frontend slider sends v/100).
 #[tauri::command]
 pub fn volume_set(window: tauri::WebviewWindow, value: f64) {
-    if window.label() != "notch" { return; }
+    if !matches!(window.label(), "notch" | "dock") { return; }
     if let Some(ep) = command_endpoint() {
         if unsafe { ep.SetMasterVolumeLevelScalar(value.clamp(0.0, 1.0) as f32, std::ptr::null()) }.is_err() {
             drop_cached_endpoint(eRender);
@@ -244,7 +244,7 @@ pub fn volume_set(window: tauri::WebviewWindow, value: f64) {
 
 #[tauri::command]
 pub fn volume_set_mute(window: tauri::WebviewWindow, muted: bool) {
-    if window.label() != "notch" { return; }
+    if !matches!(window.label(), "notch" | "dock") { return; }
     volume_set_mute_inner(muted);
 }
 
@@ -290,7 +290,7 @@ fn mic_get_inner() -> Option<bool> {
 
 #[tauri::command]
 pub fn mic_get(window: tauri::WebviewWindow) -> Option<bool> {
-    if window.label() != "notch" { return None; }
+    if !matches!(window.label(), "notch" | "dock") { return None; }
     mic_get_inner()
 }
 
@@ -315,7 +315,7 @@ fn mic_set_mute_inner(muted: bool) -> Result<bool, Option<bool>> {
 
 #[tauri::command]
 pub fn mic_set_mute(window: tauri::WebviewWindow, muted: bool) -> Result<bool, String> {
-    if window.label() != "notch" { return Err("not allowed".into()); }
+    if !matches!(window.label(), "notch" | "dock") { return Err("not allowed".into()); }
     mic_set_mute_inner(muted).map_err(|actual| match actual {
         None => "No microphone".to_string(),
         Some(true) => "Microphone is still muted".to_string(),
@@ -457,7 +457,7 @@ fn audio_outputs_inner() -> Result<Vec<AudioOutput>, String> {
 
 #[tauri::command]
 pub fn audio_outputs(window: tauri::WebviewWindow) -> Result<Vec<AudioOutput>, String> {
-    if window.label() != "notch" {
+    if !matches!(window.label(), "notch" | "dock") {
         return Err("Audio devices are unavailable.".into());
     }
     audio_outputs_inner()
@@ -483,7 +483,7 @@ pub fn audio_output_set(
     window: tauri::WebviewWindow,
     id: String,
 ) -> Result<Vec<AudioOutput>, String> {
-    if window.label() != "notch" {
+    if !matches!(window.label(), "notch" | "dock") {
         return Err("Audio devices are unavailable.".into());
     }
     let before = audio_outputs_inner()?;

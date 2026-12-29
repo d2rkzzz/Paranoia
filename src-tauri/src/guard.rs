@@ -809,9 +809,16 @@ mod win {
         let handles = [parent, restore_event, fixed_event];
         'wait: loop {
             let waited = unsafe {
-                MsgWaitForMultipleObjects(Some(&handles), false, INFINITE, QS_ALLINPUT)
+                MsgWaitForMultipleObjects(Some(&handles), false, 300, QS_ALLINPUT)
             };
             match waited.0 {
+                // Tick: Explorer re-shows an autohide taskbar on
+                // bottom-edge hover; hide it again at once.
+                258 => {
+                    if all_trays().iter().any(|h| unsafe { IsWindowVisible(*h).as_bool() }) {
+                        rehide();
+                    }
+                }
                 // Parent died or restore was signalled.
                 0 | 1 | 2 => break 'wait,
                 // Messages are queued: drain them.

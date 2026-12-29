@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { fmtTime, mediaControl, useMedia, useMinuteClock } from "../lib/hooks";
+import { fmtDur, fmtTime, mediaControl, useMedia, useMinuteClock } from "../lib/hooks";
+import { useLyrics } from "../lib/lyrics";
+import { resolvePlace, weather, weatherText } from "../lib/world";
 import { DOCK_CATS, useSettings, type DockCat } from "../lib/store";
 import { magneticOffset, reorder, tooltipX, waveScale } from "../lib/dock-motion";
 
@@ -16,7 +18,7 @@ const CAT_LABEL: Record<DockCat, string> = {
 
 export function Dock() {
   const [s, patch] = useSettings();
-  const { media, cover } = useMedia(false);
+  const { media, cover, position } = useMedia(true);
   const now = useMinuteClock(false);
   const [recent, setRecent] = useState<Recent[]>([]);
   const [running, setRunning] = useState<string[]>([]);
@@ -35,6 +37,14 @@ export function Dock() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [bounce, setBounce] = useState("");
   const [note, setNote] = useState("");
+  const [panel, setPanel] = useState<"ai" | "media" | null>(null);
+  const [agents, setAgents] = useState<{ name: string; running: boolean; detail: string }[]>([]);
+  const [preview, setPreview] = useState<{ hwnd: number; img: string | null; title: string } | null>(null);
+  const [battery, setBattery] = useState<{ hasBattery: boolean; percent: number; charging: boolean } | null>(null);
+  const [volume, setVolume] = useState<[number, boolean]>([0, false]);
+  const [wx, setWx] = useState("");
+  const [lyricsOn, setLyricsOn] = useState(false);
+  const { ly, idx, current: lyricNow } = useLyrics(media, position, panel === "media" && lyricsOn);
   const pinRow = useRef<HTMLDivElement>(null);
   const raf = useRef(0);
   const noteTimer = useRef(0);
@@ -56,6 +66,41 @@ export function Dock() {
     void invoke<(string | null)[]>("dock_icons", { paths: s.dockPins.map((p) => p.path) })
       .then(setIcons).catch(() => setIcons([]));
   }, [s.dockEnabled, s.dockPins]);
+
+  useEffect(() => {
+    if (!s.dockEnabled) return;
+    const load = () => {
+      void invoke<typeof agents>("dock_agents").then(setAgents).catch(() => {});
+      void invoke<typeof battery>("battery").then(setBattery).catch(() => {});
+      void invoke<[number, boolean]>("volume_get").then(setVolume).catch(() => {});
+    };
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [s.dockEnabled]);
+
+  // Center pins mirror the real Windows taskbar pins; the old
+  // Explorer/Notepad/Calculator defaults get replaced once.
+  useEffect(() => {
+    if (!s.dockEnabled) return;
+    const isDefault = s.dockPins.length === 3 && s.dockPins.some((x) => /notepad/i.test(x.path));
+    if (!isDefault) return;
+    void invoke<{ name: string; path: string }[]>("dock_taskbar_pins")
+      .then((pins) => { if (pins.length) patch({ dockPins: pins }); })
+      .catch(() => {});
+  }, [s.dockEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!s.dockEnabled) return;
+    let alive = true;
+    const load = () => void resolvePlace(s.useMyLocation, s.place)
+      .then((place) => place ? weather(place, s.tempUnit) : null)
+      .then((w) => { if (alive && w) setWx(`${Math.round(w.temp)}${w.unit} ${weatherText(w.code)}`); })
+      .catch(() => {});
+    load();
+    const t = setInterval(load, 30 * 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [s.dockEnabled, s.useMyLocation, s.place, s.tempUnit]);
 
   useEffect(() => {
     // Rust smart-hide must never hide the bar mid-edit, and drag
@@ -143,12 +188,15 @@ export function Dock() {
   const cat = (id: DockCat) => {
     let body: React.ReactNode = null;
     if (id === "ai") {
-      // Honest: no configured source yet, never a fake green dot.
+      const runningAgents = agents.filter((a) => a.running);
       body = (
-        <div className="dock-ai" title="No AI status source configured yet">
-          <span className="dock-ai-dot" />
-          <span>AI<br /><small>unknown</small></span>
-        </div>
+        <button className="dock-ai dock-clickable" aria-label="AI agents"
+          onMouseEnter={(e) => showTip(e, runningAgents.length ? runningAgents.map((a) => a.name).join(", ") : "No AI agent detected")}
+          onMouseLeave={hideTip}
+          onClick={() => !edit && setPanel(panel === "ai" ? null : "ai")}>
+          <span className={`dock-ai-dot ${runningAgents.length ? "on" : ""}`} />
+          <span>AI<br /><small>{runningAgents.length ? `${runningAgents.length} running` : "none"}</small></span>
+        </button>
       );
     } else if (id === "pinned") {
       body = (
@@ -187,16 +235,22 @@ export function Dock() {
       );
     } else if (id === "recent") {
       body = recent.length ? recent.map((w) => (
-        <button key={w.hwnd} className="dock-recent"
-          onMouseEnter={(e) => showTip(e, `${w.app} — ${w.title}`)} onMouseLeave={hideTip}
+        <button key={w.hwnd} className="dock-tile dock-recent-tile" aria-label={`${w.app} — ${w.title}`}
+          onMouseEnter={(e) => {
+            showTip(e, `${w.app} — ${w.title}`);
+            setPreview({ hwnd: w.hwnd, img: null, title: w.title });
+            void invoke<string | null>("dock_preview", { hwnd: w.hwnd })
+              .then((img) => setPreview((cur) => cur?.hwnd === w.hwnd ? { ...cur, img } : cur))
+              .catch(() => {});
+          }}
+          onMouseLeave={() => { hideTip(); setPreview(null); }}
           onClick={() => !edit && void invoke("dock_focus", { hwnd: w.hwnd }).catch((e) => say(String(e)))}>
           {w.icon ? <img src={w.icon} alt="" draggable={false} /> : <span className="dock-recent-ico">{w.app.slice(0, 1)}</span>}
-          <span className="dock-recent-txt"><b>{w.app}</b><small>{w.title}</small></span>
         </button>
       )) : <span className="dock-empty">No windows</span>;
     } else if (id === "media") {
       body = (
-        <div className="dock-media">
+        <div className="dock-media dock-clickable" role="button" tabIndex={0} aria-label="Open media player" onClick={() => !edit && setPanel(panel === "media" ? null : "media")}>
           {cover ? <img src={cover} alt="" /> : <span className="dock-cover" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
           </span>}
@@ -204,25 +258,42 @@ export function Dock() {
             <b>{media.has ? media.title : "Nothing playing"}</b>
             <small>{media.has ? media.artist : "Media"}</small>
           </span>
-          <button aria-label="Previous" onClick={() => !edit && void mediaControl("prev")}>⏮</button>
-          <button aria-label={media.playing ? "Pause" : "Play"} onClick={() => !edit && void mediaControl("toggle")}>
+          <button aria-label="Previous" onClick={(e) => { e.stopPropagation(); if (!edit) void mediaControl("prev"); }}>⏮</button>
+          <button aria-label={media.playing ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); if (!edit) void mediaControl("toggle"); }}>
             {media.playing ? "⏸" : "▶"}
           </button>
-          <button aria-label="Next" onClick={() => !edit && void mediaControl("next")}>⏭</button>
+          <button aria-label="Next" onClick={(e) => { e.stopPropagation(); if (!edit) void mediaControl("next"); }}>⏭</button>
         </div>
       );
     } else {
+      const open = (kind: string) => !edit && void invoke("dock_open_settings", { kind }).catch((e) => say(String(e)));
       body = (
         <>
-          <button className="dock-tray"
+          <button className="dock-tray" aria-label="Show hidden tray icons"
             onMouseEnter={(e) => showTip(e, "Show the real Windows taskbar and tray")} onMouseLeave={hideTip}
             onClick={() => !edit && void invoke("dock_tray_reveal").then(() => say("Taskbar back. Toggle Dock off/on to hide it again.")).catch((e) => say(String(e)))}>
-            Tray »
+            ^
           </button>
-          <span className="dock-clock">
+          <button className="dock-sys" aria-label="Wi-Fi settings" onClick={() => open("wifi")}
+            onMouseEnter={(e) => showTip(e, "Wi-Fi")} onMouseLeave={hideTip}>📶</button>
+          <button className="dock-sys" aria-label="Volume settings" onClick={() => open("volume")}
+            onMouseEnter={(e) => showTip(e, volume[1] ? "Muted" : `Volume ${Math.round(volume[0] * 100)}%`)} onMouseLeave={hideTip}>
+            {volume[1] ? "🔇" : "🔊"}<small>{Math.round(volume[0] * 100)}%</small>
+          </button>
+          {battery?.hasBattery && (
+            <button className="dock-sys" aria-label="Battery settings" onClick={() => open("battery")}
+              onMouseEnter={(e) => showTip(e, `Battery ${battery.percent}%${battery.charging ? " charging" : ""}`)} onMouseLeave={hideTip}>
+              🔋<small>{battery.percent}%</small>
+            </button>
+          )}
+          {wx && (
+            <button className="dock-sys dock-wx" aria-label="Weather" onClick={() => open("weather")}
+              onMouseEnter={(e) => showTip(e, wx)} onMouseLeave={hideTip}>{wx.split(" ")[0]}</button>
+          )}
+          <button className="dock-clock dock-clickable" aria-label="Calendar and time settings" onClick={() => open("calendar")}>
             <b>{fmtTime(now, s.use24h)}</b>
-            <small>{now.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small>
-          </span>
+            <small>{now.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</small>
+          </button>
           <span className="dock-sep" aria-hidden="true" />
           <button className="dock-tile dock-trash" aria-label="Recycle Bin"
             onMouseEnter={(e) => showTip(e, "Recycle Bin")} onMouseLeave={hideTip}
@@ -256,6 +327,63 @@ export function Dock() {
         <span>{tip.text}</span>
       </div>
       {note && <div className={`dock-note ${noteOpen ? "open" : ""}`} role="status">{note}</div>}
+      {preview?.img && (
+        <div className="dock-preview" role="img" aria-label={preview.title}>
+          <img src={preview.img} alt="" />
+          <small>{preview.title}</small>
+        </div>
+      )}
+      {panel === "ai" && (
+        <div className="dock-panel" role="dialog" aria-label="AI agents">
+          <b>AI agents</b>
+          {agents.map((a) => (
+            <div key={a.name} className="dock-agent">
+              <span className={`dock-ai-dot ${a.running ? "on" : ""}`} />
+              <span>{a.name}</span><small>{a.detail}</small>
+            </div>
+          ))}
+          <small className="dock-panel-note">Weekly / 5h limits: no local source exposes them, so Paranoia shows unknown instead of inventing numbers.</small>
+        </div>
+      )}
+      {panel === "media" && (
+        <div className="dock-panel dock-media-panel" role="dialog" aria-label="Media player">
+          <div className="dock-media-head">
+            {cover ? <img src={cover} alt="" /> : <span className="dock-cover" aria-hidden="true">♪</span>}
+            <span className="dock-track dock-track-big">
+              <b>{media.has ? media.title : "Nothing playing"}</b>
+              <small>{media.has ? `${media.artist}${media.album ? ` · ${media.album}` : ""}` : media.app || "Media"}</small>
+            </span>
+          </div>
+          <div className="dock-seek">
+            <small>{fmtDur(position)}</small>
+            <input type="range" min={0} max={Math.max(1, media.duration)} value={Math.min(position, media.duration || 0)}
+              aria-label="Seek" disabled={!media.canSeek || !media.duration}
+              onChange={(e) => void mediaControl("seek", Number(e.target.value))} />
+            <small>{fmtDur(media.duration)}</small>
+          </div>
+          <div className="dock-media-controls">
+            <button aria-label="Previous" onClick={() => void mediaControl("prev")}>⏮</button>
+            <button aria-label={media.playing ? "Pause" : "Play"} onClick={() => void mediaControl("toggle")}>{media.playing ? "⏸" : "▶"}</button>
+            <button aria-label="Next" onClick={() => void mediaControl("next")}>⏭</button>
+            <span className="dock-vol">
+              <span aria-hidden="true">{volume[1] ? "🔇" : "🔊"}</span>
+              <input type="range" min={0} max={100} value={Math.round(volume[0] * 100)} aria-label="Volume"
+                onChange={(e) => { const v = Number(e.target.value) / 100; setVolume([v, false]); void invoke("volume_set", { value: v }).catch(() => {}); }} />
+            </span>
+            <button className={lyricsOn ? "on" : ""} aria-pressed={lyricsOn} onClick={() => setLyricsOn(!lyricsOn)}>Lyrics</button>
+          </div>
+          {lyricsOn ? (
+            <div className="dock-lyrics">
+              <b>{lyricNow || (ly === undefined ? "Loading lyrics…" : "No lyrics found")}</b>
+              {ly?.synced[idx + 1] && <small>{ly.synced[idx + 1].text}</small>}
+            </div>
+          ) : (
+            <div className={`dock-wave ${media.playing ? "playing" : ""}`} aria-hidden="true">
+              {Array.from({ length: 36 }, (_, i) => <i key={i} style={{ animationDelay: `${(i % 9) * 90}ms`, height: `${6 + ((i * 37) % 20)}px` }} />)}
+            </div>
+          )}
+        </div>
+      )}
       <div className="dock-bar" role="toolbar" aria-label="Paranoia Dock">
         {(s.dockOrder.length ? s.dockOrder : DOCK_CATS).map(cat)}
         {edit && (
