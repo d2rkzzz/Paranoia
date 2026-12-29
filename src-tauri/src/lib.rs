@@ -1185,6 +1185,7 @@ pub fn run() {
             dock::dock_open_settings,
             guard::guard_restore_wait,
             dock::dock_edit_state,
+            dock::dock_hit_rects,
             kv::settings_list_op,
         ])
         .build(tauri::generate_context!())

@@ -82,6 +82,27 @@ static RECONCILER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// Last dock_state poll from the Dock window (its 2s heartbeat).
 static HEARTBEAT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static HOTKEY_NOTIFIED_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Visible pill/panel rects (logical, window-relative) reported by
+/// the Dock frontend. The 340px transparent window must only eat
+/// clicks on these; gaps and the area above pass through.
+static HIT_RECTS: std::sync::Mutex<Vec<[f64; 4]>> = std::sync::Mutex::new(Vec::new());
+
+fn point_in_rects(rects: &[[f64; 4]], x: f64, y: f64) -> bool {
+    if rects.is_empty() {
+        return y >= DOCK_H - 92.0; // pre-report fallback: bottom strip
+    }
+    rects.iter().any(|r| x >= r[0] - 2.0 && x <= r[0] + r[2] + 2.0 && y >= r[1] - 2.0 && y <= r[1] + r[3] + 2.0)
+}
+
+#[tauri::command]
+pub fn dock_hit_rects(window: tauri::WebviewWindow, rects: Vec<[f64; 4]>) {
+    if dock_only(&window).is_err() { return; }
+    let clean: Vec<[f64; 4]> = rects.into_iter().take(32)
+        .filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0)
+        .map(|r| [r[0].clamp(-64.0, 4096.0), r[1].clamp(-64.0, 1024.0), r[2].clamp(0.0, 4096.0), r[3].clamp(0.0, 1024.0)])
+        .collect();
+    if let Ok(mut g) = HIT_RECTS.lock() { *g = clean; }
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -100,7 +121,7 @@ pub fn apply(app: &tauri::AppHandle, enabled: bool) {
     if let Some(win) = app.get_webview_window("dock") {
         if enabled {
             place(&win);
-            crate::notch::set_click_through(&win, false);
+            crate::notch::set_click_through(&win, true);
             crate::notch::show_no_activate(&win);
             start_smart_hide_watcher(app);
         } else {
@@ -199,8 +220,8 @@ pub fn dock_edit_state(window: tauri::WebviewWindow, app: tauri::AppHandle, edit
             refresh_smart_hide(&app);
         } else if let Some(win) = app.get_webview_window("dock") {
             if DOCK_ON.load(std::sync::atomic::Ordering::Relaxed) {
-                crate::notch::set_click_through(&win, false);
                 crate::notch::show_no_activate(&win);
+                refresh_smart_hide(&app);
             }
         }
     }
@@ -209,7 +230,7 @@ pub fn dock_edit_state(window: tauri::WebviewWindow, app: tauri::AppHandle, edit
 /// Smart-hide watcher: CSS alone left a 1180px always-on-top window
 /// over fullscreen games stealing clicks. The real window hides;
 /// a bottom-edge cursor check reveals it over maximized windows.
-/// 200ms tick only while Dock is on; foreground events refresh
+/// 50ms tick only while Dock is on (click-through hit-test); foreground events refresh
 /// instantly via refresh_smart_hide. The same tick is the guard /
 /// Dock watchdog (checked once a second).
 fn start_smart_hide_watcher(app: &tauri::AppHandle) {
@@ -221,11 +242,11 @@ fn start_smart_hide_watcher(app: &tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut tick = 0u64;
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(200));
+            std::thread::sleep(std::time::Duration::from_millis(50));
             if DOCK_ON.load(Ordering::Relaxed) {
                 refresh_smart_hide(&app);
                 tick += 1;
-                if tick % 5 == 0 {
+                if tick % 20 == 0 {
                     watchdog(&app);
                 }
             }
@@ -301,7 +322,7 @@ fn smart_hide_decision(
 
 pub fn refresh_smart_hide(app: &tauri::AppHandle) {
     use std::sync::atomic::Ordering;
-    if !DOCK_ON.load(Ordering::Relaxed) || DOCK_EDIT.load(Ordering::Relaxed) {
+    if !DOCK_ON.load(Ordering::Relaxed) {
         return;
     }
     let Some(win) = app.get_webview_window("dock") else { return };
@@ -314,13 +335,17 @@ pub fn refresh_smart_hide(app: &tauri::AppHandle) {
         LEFT_AT_MS.store(now_ms(), Ordering::Relaxed);
     }
     let left = LEFT_AT_MS.load(Ordering::Relaxed);
-    let decision = smart_hide_decision(
+    let decision = if DOCK_EDIT.load(Ordering::Relaxed) {
+        SmartHide::Show // edit never hides, but gaps still pass clicks
+    } else {
+        smart_hide_decision(
         foreground_state(),
         visible,
         cursor_at_bottom_edge(&win),
         over,
         (left != 0).then(|| now_ms().saturating_sub(left)),
-    );
+        )
+    };
     match decision {
         SmartHide::Hide => {
             crate::notch::set_click_through(&win, true);
@@ -333,7 +358,9 @@ pub fn refresh_smart_hide(app: &tauri::AppHandle) {
                 place(&win);
                 crate::notch::show_no_activate(&win);
             }
-            crate::notch::set_click_through(&win, false);
+            // Only visible pills/panel eat clicks; transparent
+            // window area and category gaps click through.
+            crate::notch::set_click_through(&win, !cursor_over_hit(&win));
         }
     }
 }
@@ -356,6 +383,22 @@ fn cursor_at_bottom_edge(_win: &tauri::WebviewWindow) -> bool {
 #[cfg(not(windows))]
 fn cursor_over_dock(_win: &tauri::WebviewWindow) -> bool {
     false
+}
+#[cfg(not(windows))]
+fn cursor_over_hit(_win: &tauri::WebviewWindow) -> bool {
+    true
+}
+#[cfg(windows)]
+fn cursor_over_hit(win: &tauri::WebviewWindow) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let Ok(pos) = win.outer_position() else { return true };
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_err() { return true; }
+    let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
+    let x = (pt.x - pos.x) as f64 / scale;
+    let y = (pt.y - pos.y) as f64 / scale;
+    HIT_RECTS.lock().map(|g| point_in_rects(&g, x, y)).unwrap_or(true)
 }
 
 fn dock_only(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -1028,6 +1071,16 @@ mod tests {
         assert_eq!(smart_hide_decision(Maximized, true, false, false, Some(900)), Show);
         assert_eq!(smart_hide_decision(Fullscreen, true, true, true, None), Hide);
         assert_eq!(smart_hide_decision(Normal, false, false, false, None), Show);
+    }
+
+    #[test]
+    fn hit_rects_pass_gaps_and_transparent_area() {
+        let rects = [[0.0, 260.0, 120.0, 60.0], [140.0, 260.0, 200.0, 60.0]];
+        assert!(point_in_rects(&rects, 60.0, 290.0));
+        assert!(!point_in_rects(&rects, 130.0, 290.0)); // gap
+        assert!(!point_in_rects(&rects, 60.0, 100.0)); // above pills
+        assert!(point_in_rects(&[], 60.0, 300.0)); // fallback strip
+        assert!(!point_in_rects(&[], 60.0, 100.0));
     }
 
     #[test]

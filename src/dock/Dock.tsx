@@ -18,7 +18,9 @@ const CAT_LABEL: Record<DockCat, string> = {
 
 export function Dock() {
   const [s, patch] = useSettings();
-  const { media, cover, position } = useMedia(true);
+  const [panel, setPanel] = useState<"ai" | "media" | null>(null);
+  // Tick position only while media panel open; collapsed pill uses events.
+  const { media, cover, position } = useMedia(s.dockEnabled && panel === "media");
   const now = useMinuteClock(false);
   const [recent, setRecent] = useState<Recent[]>([]);
   const [running, setRunning] = useState<string[]>([]);
@@ -37,7 +39,6 @@ export function Dock() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [bounce, setBounce] = useState("");
   const [note, setNote] = useState("");
-  const [panel, setPanel] = useState<"ai" | "media" | null>(null);
   const [agents, setAgents] = useState<{ name: string; running: boolean; detail: string }[]>([]);
   const [preview, setPreview] = useState<{ hwnd: number; img: string | null; title: string } | null>(null);
   const [battery, setBattery] = useState<{ hasBattery: boolean; percent: number; charging: boolean } | null>(null);
@@ -108,6 +109,21 @@ export function Dock() {
     void invoke("dock_edit_state", { editing: s.dockEdit }).catch(() => {});
     if (!s.dockEdit) { setDragCat(null); setDragPin(null); setGapCat(null); setGapPin(null); }
   }, [s.dockEdit]);
+
+  // Report exact visible rects so Rust click-through covers only
+  // pills/panel/preview; transparent 340px window + gaps pass clicks.
+  useEffect(() => {
+    if (!s.dockEnabled) return;
+    const send = () => {
+      const els = document.querySelectorAll(".dock-cat, .dock-panel, .dock-preview, .dock-note.open");
+      const rects = [...els].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+      void invoke("dock_hit_rects", { rects }).catch(() => {});
+    };
+    const raf = requestAnimationFrame(send);
+    const t = setInterval(send, 1000);
+    window.addEventListener("resize", send);
+    return () => { cancelAnimationFrame(raf); clearInterval(t); window.removeEventListener("resize", send); };
+  }, [s.dockEnabled, panel, preview, s.dockEdit, recent, agents, wx, media.title]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
