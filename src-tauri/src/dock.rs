@@ -1022,17 +1022,10 @@ mod tests {
     fn smart_hide_keeps_bar_reachable_over_maximized() {
         use Foreground::*;
         use SmartHide::*;
-        // Hidden: only the edge strip reveals.
-        assert_eq!(smart_hide_decision(Maximized, false, true, false, None), Show);
-        assert_eq!(smart_hide_decision(Maximized, false, false, true, None), Hide);
-        // Shown: anywhere over the bar keeps it (the old bug hid
-        // it as soon as the cursor left the 4px strip).
-        assert_eq!(smart_hide_decision(Maximized, true, false, true, None), Show);
-        // Just left: grace. Long gone: hide.
-        assert_eq!(smart_hide_decision(Maximized, true, false, false, Some(200)), Keep);
-        assert_eq!(smart_hide_decision(Maximized, true, false, false, Some(900)), Hide);
-        assert_eq!(smart_hide_decision(Maximized, true, false, false, None), Hide);
-        // Fullscreen always hides; normal always shows.
+        // Floating categories stay over maximized apps; only
+        // true fullscreen hides the Dock.
+        assert_eq!(smart_hide_decision(Maximized, false, false, false, None), Show);
+        assert_eq!(smart_hide_decision(Maximized, true, false, false, Some(900)), Show);
         assert_eq!(smart_hide_decision(Fullscreen, true, true, true, None), Hide);
         assert_eq!(smart_hide_decision(Normal, false, false, false, None), Show);
     }
