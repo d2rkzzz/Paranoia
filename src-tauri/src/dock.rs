@@ -172,7 +172,28 @@ pub fn restore_after_capture(app: &tauri::AppHandle) {
     }
 }
 
+/// Ordered worker: building a webview from a synchronous command
+/// deadlocks on Windows (Tauri docs), so every apply — first enable
+/// included — runs on one background thread, FIFO. A quick on/off
+/// in Settings can never land out of order.
+fn ordered_queue<T: Send + 'static>(mut f: impl FnMut(T) + Send + 'static) -> std::sync::mpsc::Sender<T> {
+    let (tx, rx) = std::sync::mpsc::channel::<T>();
+    std::thread::spawn(move || {
+        while let Ok(item) = rx.recv() {
+            f(item);
+        }
+    });
+    tx
+}
+
 pub fn apply(app: &tauri::AppHandle, enabled: bool) {
+    use std::sync::OnceLock;
+    static QUEUE: OnceLock<std::sync::mpsc::Sender<(tauri::AppHandle, bool)>> = OnceLock::new();
+    let tx = QUEUE.get_or_init(|| ordered_queue(|(app, enabled)| apply_now(&app, enabled)));
+    let _ = tx.send((app.clone(), enabled));
+}
+
+fn apply_now(app: &tauri::AppHandle, enabled: bool) {
     use std::sync::atomic::Ordering;
     DOCK_ON.store(enabled, Ordering::Relaxed);
     LAST_CLICK_THROUGH.store(-1, Ordering::Relaxed);
@@ -512,7 +533,7 @@ fn dock_only(window: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn dock_apply(window: tauri::WebviewWindow, app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+pub async fn dock_apply(window: tauri::WebviewWindow, app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     if !matches!(window.label(), "settings" | "dock" | "notch") {
         return Err("not allowed".into());
     }
@@ -1164,6 +1185,15 @@ fn press_start_key() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apply_queue_keeps_order() {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let tx = ordered_queue(move |v: u32| { let _ = done_tx.send(v); });
+        for v in [1, 0, 1, 0] { tx.send(v).unwrap(); }
+        let got: Vec<u32> = (0..4).map(|_| done_rx.recv().unwrap()).collect();
+        assert_eq!(got, vec![1, 0, 1, 0]);
+    }
 
     fn w(app: &str) -> RecentWindow {
         RecentWindow { hwnd: 1, title: app.into(), app: app.into(), icon: None, path: String::new() }
