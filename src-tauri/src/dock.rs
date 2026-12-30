@@ -173,9 +173,10 @@ pub fn restore_after_capture(app: &tauri::AppHandle) {
 }
 
 /// Ordered worker: building a webview from a synchronous command
-/// deadlocks on Windows (Tauri docs), so every apply — first enable
-/// included — runs on one background thread, FIFO. A quick on/off
-/// in Settings can never land out of order.
+/// deadlocks on Windows (Tauri docs), so the command itself only
+/// queues synchronously (invocation order preserved) and one
+/// background thread builds/shows the window, FIFO. An async
+/// command would race: Tauri runs each as a separate task.
 fn ordered_queue<T: Send + 'static>(mut f: impl FnMut(T) + Send + 'static) -> std::sync::mpsc::Sender<T> {
     let (tx, rx) = std::sync::mpsc::channel::<T>();
     std::thread::spawn(move || {
@@ -533,7 +534,7 @@ fn dock_only(window: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn dock_apply(window: tauri::WebviewWindow, app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+pub fn dock_apply(window: tauri::WebviewWindow, app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     if !matches!(window.label(), "settings" | "dock" | "notch") {
         return Err("not allowed".into());
     }
