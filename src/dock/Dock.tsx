@@ -50,6 +50,7 @@ export function Dock() {
   const raf = useRef(0);
   const noteTimer = useRef(0);
   const bounceTimer = useRef(0);
+  const tipRaf = useRef(0);
 
   useEffect(() => {
     if (!s.dockEnabled) return;
@@ -84,12 +85,11 @@ export function Dock() {
   // Explorer/Notepad/Calculator defaults get replaced once.
   useEffect(() => {
     if (!s.dockEnabled) return;
-    const isDefault = s.dockPins.length === 3 && s.dockPins.some((x) => /notepad/i.test(x.path));
-    if (!isDefault) return;
+    if (s.dockPinsImported) return;
     void invoke<{ name: string; path: string }[]>("dock_taskbar_pins")
-      .then((pins) => { if (pins.length) patch({ dockPins: pins }); })
+      .then((pins) => patch(pins.length ? { dockPins: pins, dockPinsImported: true } : { dockPinsImported: true }))
       .catch(() => {});
-  }, [s.dockEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s.dockEnabled, s.dockPinsImported]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!s.dockEnabled) return;
@@ -115,7 +115,7 @@ export function Dock() {
   useEffect(() => {
     if (!s.dockEnabled) return;
     const send = () => {
-      const els = document.querySelectorAll(".dock-cat, .dock-panel, .dock-preview, .dock-note.open, .dock-done");
+      const els = document.querySelectorAll(".dock-cat, .dock-panel, .dock-note.open, .dock-done");
       const rects = [...els].map((el) => {
         const r = el.getBoundingClientRect();
         // Magnified/bouncing pinned icons grow above their pill;
@@ -161,9 +161,10 @@ export function Dock() {
     const w = Math.min(260, Math.ceil(text.length * 6.8) + 20);
     const x = tooltipX(r.left - root.left + r.width / 2, w, root.width);
     setTip((t) => ({ text, x, w, show: t.show, snap: !t.show }));
-    requestAnimationFrame(() => setTip((t) => ({ ...t, show: true, snap: false })));
+    cancelAnimationFrame(tipRaf.current);
+    tipRaf.current = requestAnimationFrame(() => setTip((t) => ({ ...t, show: true, snap: false })));
   };
-  const hideTip = () => setTip((t) => ({ ...t, show: false }));
+  const hideTip = () => { cancelAnimationFrame(tipRaf.current); setTip((t) => ({ ...t, show: false })); };
   const launch = (name: string, path: string) => {
     setBounce(name);
     window.clearTimeout(bounceTimer.current);
@@ -202,9 +203,16 @@ export function Dock() {
       }));
     });
   };
-  const pinRunning = (path: string) => {
-    const stem = path.split(/[\\/]/).pop()?.replace(/\.(exe|lnk)$/i, "").toLowerCase() ?? "";
-    return running.includes(stem);
+  const pinRunning = (path: string, name: string) => {
+    const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const stem = norm(path.split(/[\\/]/).pop()?.replace(/\.(exe|lnk)$/i, "") ?? "");
+    const label = norm(name);
+    const aliases: Record<string, string> = {
+      visualstudiocode: "code", fileexplorer: "explorer", microsoftedge: "msedge",
+      googlechrome: "chrome", windowsterminal: "windowsterminal", settings: "systemsettings",
+    };
+    const wanted = [stem, label, aliases[label] ?? ""];
+    return running.some((r) => wanted.includes(norm(r)));
   };
 
   const cat = (id: DockCat) => {
@@ -225,19 +233,19 @@ export function Dock() {
         <div className="dock-pinrow" ref={pinRow}
           onMouseMove={wave}
           onMouseLeave={() => { cancelAnimationFrame(raf.current); setScales([]); setOffsets([]); hideTip(); }}>
-          <button className="dock-tile dock-start" aria-label="Start"
+          <span className="dock-pinwrap"><button className="dock-tile dock-start" aria-label="Start"
             onMouseEnter={(e) => showTip(e, "Start")} onMouseLeave={hideTip}
             style={{ transform: `translateX(${offsets[0] ?? 0}px) scale(${scales[0] ?? 1})` }}
             onClick={() => !edit && void invoke("dock_start").catch((e) => say(String(e)))}>
             <span className="dock-win"><i /><i /><i /><i /></span>
-          </button>
+          </button><i className="dock-dot" /></span>
           {s.dockPins.map((pin, i) => (
             <span key={pin.path + i} className={`dock-pinwrap ${gapPin === i && dragPin !== null && dragPin !== i ? "drop-gap" : ""}`}
               draggable={edit}
-              onDragStart={(e) => { e.stopPropagation(); setDragPin(i); }}
+              onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData("text/plain", pin.path); e.dataTransfer.effectAllowed = "move"; setDragPin(i); }}
               onDragOver={(e) => { e.stopPropagation(); if (edit) { e.preventDefault(); setGapPin(i); } }}
               onDragLeave={() => setGapPin((g) => (g === i ? null : g))}
-              onDrop={(e) => { e.stopPropagation(); dropPin(i); }}
+              onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropPin(i); }}
               onDragEnd={() => { setDragPin(null); setGapPin(null); }}>
               <button className={`dock-tile ${bounce === pin.name ? "dock-bounce" : ""}`}
                 aria-label={pin.name}
@@ -250,7 +258,7 @@ export function Dock() {
                 <button className="dock-x" aria-label={`Unpin ${pin.name}`}
                   onClick={() => patch({ dockPins: s.dockPins.filter((_, j) => j !== i) })}>×</button>
               )}
-              <i className={`dock-dot ${pinRunning(pin.path) ? "on" : ""}`} />
+              <i className={`dock-dot ${pinRunning(pin.path, pin.name) ? "on" : ""}`} />
             </span>
           ))}
         </div>
@@ -329,10 +337,10 @@ export function Dock() {
       <section key={id} className={`dock-cat ${dragCat === id ? "dragging" : ""} ${gapCat === id && dragCat !== null && dragCat !== id ? "drop-gap" : ""}`}
         aria-label={CAT_LABEL[id]}
         draggable={edit}
-        onDragStart={() => setDragCat(id)}
+        onDragStart={(e) => { e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; setDragCat(id); }}
         onDragOver={(e) => { if (edit) { e.preventDefault(); setGapCat(id); } }}
         onDragLeave={() => setGapCat((g) => (g === id ? null : g))}
-        onDrop={() => dropCat(id)}
+        onDrop={(e) => { e.preventDefault(); dropCat(id); }}
         onDragEnd={() => { setDragCat(null); setDragPin(null); setGapCat(null); setGapPin(null); }}>
         {edit && <span className="dock-handle" title={`Drag ${CAT_LABEL[id]}`}>⠿<small>{CAT_LABEL[id]}</small></span>}
         {body}

@@ -238,6 +238,9 @@ pub fn volume_set(window: tauri::WebviewWindow, value: f64) {
     if let Some(ep) = command_endpoint() {
         if unsafe { ep.SetMasterVolumeLevelScalar(value.clamp(0.0, 1.0) as f32, std::ptr::null()) }.is_err() {
             drop_cached_endpoint(eRender);
+        } else if value > 0.0 {
+            // Slider above zero means audible; don't lie unmuted.
+            let _ = unsafe { ep.SetMute(false, std::ptr::null()) };
         }
     }
 }

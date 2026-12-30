@@ -278,6 +278,7 @@ export type Settings = {
   dockEdit: boolean;
   dockOrder: DockCat[];
   dockPins: DockPin[];
+  dockPinsImported: boolean;
   notchStyle: "classic" | "floating" | "glass";
   /** Glass look, 0..100 each (see lib/glass.ts). Only used by the Glass style. */
   glassFrost: number;
@@ -372,6 +373,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dockEdit: false,
   dockOrder: [...DOCK_CATS],
   dockPins: DOCK_DEFAULT_PINS,
+  dockPinsImported: false,
   notchStyle: "classic",
   glassFrost: GLASS_DEFAULT.frost,
   glassTint: GLASS_DEFAULT.tint,
@@ -557,6 +559,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     dockEdit: bool(s.dockEdit, d.dockEdit),
     dockOrder,
     dockPins,
+    dockPinsImported: bool(s.dockPinsImported, d.dockPinsImported),
     notchStyle: oneOf(s.notchStyle, ["classic", "floating", "glass"] as const, d.notchStyle),
     glassFrost: glass.frost,
     glassTint: glass.tint,

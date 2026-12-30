@@ -561,9 +561,11 @@ fn cached_icon(path: &str) -> Option<String> {
         }
     }
     let icon = crate::shelf::icon_data_url(path);
-    if let Ok(mut guard) = CACHE.lock() {
-        if let Some(map) = guard.as_mut() {
-            map.insert(key, icon.clone());
+    if icon.is_some() {
+        if let Ok(mut guard) = CACHE.lock() {
+            if let Some(map) = guard.as_mut() {
+                map.insert(key, icon.clone());
+            }
         }
     }
     icon
@@ -786,10 +788,14 @@ fn window_preview(hwnd: isize) -> Option<String> {
         let mut rect = RECT::default();
         GetWindowRect(hwnd, &mut rect).ok()?;
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-        if w < 40 || h < 40 || w > 8000 || h > 8000 { return None; }
+        if w < 40 || h < 40 || w > 4096 || h > 4096 || (w as i64) * (h as i64) > 16_000_000 { return None; }
+        if windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool() { return None; }
         let screen = GetDC(None);
+        if screen.is_invalid() { return None; }
         let dc = CreateCompatibleDC(Some(screen));
+        if dc.is_invalid() { ReleaseDC(None, screen); return None; }
         let bmp = CreateCompatibleBitmap(screen, w, h);
+        if bmp.is_invalid() { let _ = DeleteDC(dc); ReleaseDC(None, screen); return None; }
         let old = SelectObject(dc, bmp.into());
         // PW_RENDERFULLCONTENT (2): capture DWM-composited content.
         let ok = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(2)).as_bool();
@@ -844,7 +850,7 @@ pub fn dock_open_settings(window: tauri::WebviewWindow, kind: String) -> Result<
         "volume" => "ms-settings:sound",
         "battery" => "ms-settings:batterysaver",
         "calendar" => "ms-settings:dateandtime",
-        "weather" => "ms-settings:regionlanguage",
+        "weather" => "msnweather:",
         _ => return Err("unknown".into()),
     };
     shell_open(uri)

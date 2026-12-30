@@ -370,9 +370,9 @@ function DockSection() {
         <Toggle on={s.dockEdit} onChange={(v) => patch({ dockEdit: v })} />
       </Opt>
       <Opt title="Reset layout" desc="Category order and pinned apps back to the default.">
-        <button className="btn" onClick={() => patch({ dockOrder: [...DOCK_CATS], dockPins: DOCK_DEFAULT_PINS })}>Reset</button>
+        <button className="btn" onClick={() => patch({ dockOrder: [...DOCK_CATS], dockPins: DOCK_DEFAULT_PINS, dockPinsImported: false })}>Reset</button>
       </Opt>
-      <p className="hint">Dock look and mechanisms adapted from rustyfiles (MIT) with Dark's categories; see THIRD-PARTY-NOTICES. AI status shows unknown until a source is configured. Tray » shows the real Windows taskbar and tray; toggle Dock off and on to hide it again.</p>
+      <p className="hint">Dock look and mechanisms adapted from rustyfiles (MIT) with Dark's categories; see THIRD-PARTY-NOTICES. AI status shows unknown until a source is configured. Tray ^ shows the real Windows taskbar and tray; toggle Dock off and on to hide it again.</p>
     </>
   );
 }
