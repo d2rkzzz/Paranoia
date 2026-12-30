@@ -86,6 +86,11 @@ static HOTKEY_NOTIFIED_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::At
 /// the Dock frontend. The 340px transparent window must only eat
 /// clicks on these; gaps and the area above pass through.
 static HIT_RECTS: std::sync::Mutex<Vec<[f64; 4]>> = std::sync::Mutex::new(Vec::new());
+static LAST_CLICK_THROUGH: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+
+pub fn is_on() -> bool {
+    DOCK_ON.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 fn point_in_rects(rects: &[[f64; 4]], x: f64, y: f64) -> bool {
     if rects.is_empty() {
@@ -111,14 +116,72 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Create the Dock window on first enable only. Released installs
+/// with Dock off must not pay a hidden WebView + media/cover events.
+fn ensure_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(win) = app.get_webview_window("dock") {
+        return Some(win);
+    }
+    let win = crate::portable::apply(
+        tauri::WebviewWindowBuilder::new(app, "dock", tauri::WebviewUrl::App("index.html".into()))
+            .title("Paranoia Dock")
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .focused(false)
+            .focusable(false)
+            .inner_size(DOCK_W, DOCK_H),
+    )
+    .build()
+    .ok()?;
+    crate::notch::make_tool_window(&win);
+    crate::notch::set_no_activate(&win, true);
+    let dw = win.clone();
+    win.on_window_event(move |e| {
+        if matches!(e, tauri::WindowEvent::ScaleFactorChanged { .. })
+            && dw.is_visible().unwrap_or(false)
+        {
+            place(&dw);
+        }
+    });
+    Some(win)
+}
+
+static CAPTURE_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Snip/OCR snapshot must not freeze the Dock into the capture.
+pub fn hide_for_capture(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("dock") {
+        if win.is_visible().unwrap_or(false) {
+            CAPTURE_HIDDEN.store(true, std::sync::atomic::Ordering::Relaxed);
+            crate::notch::hide_window(&win);
+        }
+    }
+}
+
+pub fn restore_after_capture(app: &tauri::AppHandle) {
+    if CAPTURE_HIDDEN.swap(false, std::sync::atomic::Ordering::Relaxed)
+        && DOCK_ON.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        note_heartbeat();
+        refresh_smart_hide(app);
+    }
+}
+
 pub fn apply(app: &tauri::AppHandle, enabled: bool) {
     use std::sync::atomic::Ordering;
     DOCK_ON.store(enabled, Ordering::Relaxed);
+    LAST_CLICK_THROUGH.store(-1, Ordering::Relaxed);
     GUARD_WANTED.store(enabled, Ordering::Relaxed);
     if enabled {
         HEARTBEAT_MS.store(now_ms(), Ordering::Relaxed);
     }
-    if let Some(win) = app.get_webview_window("dock") {
+    let win = if enabled { ensure_window(app) } else { app.get_webview_window("dock") };
+    if let Some(win) = win {
         if enabled {
             place(&win);
             crate::notch::set_click_through(&win, true);
@@ -134,6 +197,10 @@ pub fn apply(app: &tauri::AppHandle, enabled: bool) {
 /// Tray reveal / update / exit: guard wanted off, Dock setting
 /// untouched. The watchdog must not re-hide the taskbar behind
 /// the user's back; toggling Dock off/on re-arms it.
+pub fn note_heartbeat() {
+    HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn guard_wanted_off(app: &tauri::AppHandle) {
     GUARD_WANTED.store(false, std::sync::atomic::Ordering::Relaxed);
     kick_reconciler(app);
@@ -215,6 +282,7 @@ fn notify_note(app: &tauri::AppHandle, label: &str) {
 #[tauri::command]
 pub fn dock_edit_state(window: tauri::WebviewWindow, app: tauri::AppHandle, editing: bool) {
     if dock_only(&window).is_ok() {
+        note_heartbeat();
         DOCK_EDIT.store(editing, std::sync::atomic::Ordering::Relaxed);
         if !editing {
             refresh_smart_hide(&app);
@@ -244,8 +312,10 @@ fn start_smart_hide_watcher(app: &tauri::AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(50));
             if DOCK_ON.load(Ordering::Relaxed) {
-                refresh_smart_hide(&app);
                 tick += 1;
+                // Cursor/click-through at 50ms; foreground fullscreen
+                // state only needs 200ms.
+                refresh_smart_hide_inner(&app, tick % 4 == 0);
                 if tick % 20 == 0 {
                     watchdog(&app);
                 }
@@ -262,6 +332,11 @@ fn watchdog(app: &tauri::AppHandle) {
         return;
     }
     match crate::guard::running_state(app) {
+        None if crate::guard::take_intentional_restore(app) => {
+            // Rescue hotkey / installer restored on purpose: wanted
+            // off, never re-hide behind the user's back.
+            GUARD_WANTED.store(false, Ordering::Relaxed);
+        }
         None => kick_reconciler(app), // guard killed: bring it back
         Some(state) if !state.hotkey_ok => {
             if HOTKEY_NOTIFIED_PID.swap(state.guard_pid, Ordering::Relaxed) != state.guard_pid {
@@ -321,8 +396,12 @@ fn smart_hide_decision(
 }
 
 pub fn refresh_smart_hide(app: &tauri::AppHandle) {
+    refresh_smart_hide_inner(app, true);
+}
+
+fn refresh_smart_hide_inner(app: &tauri::AppHandle, check_foreground: bool) {
     use std::sync::atomic::Ordering;
-    if !DOCK_ON.load(Ordering::Relaxed) {
+    if !DOCK_ON.load(Ordering::Relaxed) || CAPTURE_HIDDEN.load(Ordering::Relaxed) {
         return;
     }
     let Some(win) = app.get_webview_window("dock") else { return };
@@ -335,21 +414,43 @@ pub fn refresh_smart_hide(app: &tauri::AppHandle) {
         LEFT_AT_MS.store(now_ms(), Ordering::Relaxed);
     }
     let left = LEFT_AT_MS.load(Ordering::Relaxed);
+    static LAST_FOREGROUND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    if check_foreground {
+        LAST_FOREGROUND.store(match foreground_state() {
+            Foreground::Normal => 0,
+            Foreground::Maximized => 1,
+            Foreground::Fullscreen => 2,
+        }, Ordering::Relaxed);
+    }
+    let foreground = match LAST_FOREGROUND.load(Ordering::Relaxed) {
+        1 => Foreground::Maximized,
+        2 => Foreground::Fullscreen,
+        _ => Foreground::Normal,
+    };
     let decision = if DOCK_EDIT.load(Ordering::Relaxed) {
         SmartHide::Show // edit never hides, but gaps still pass clicks
     } else {
         smart_hide_decision(
-        foreground_state(),
+        foreground,
         visible,
         cursor_at_bottom_edge(&win),
         over,
         (left != 0).then(|| now_ms().saturating_sub(left)),
         )
     };
+    // Change-only window style/visibility: resetting every 50ms
+    // tick was pure idle cost (the Island already does this).
+    let set_click = |ignore: bool| {
+        if LAST_CLICK_THROUGH.swap(ignore as i8, Ordering::Relaxed) != ignore as i8 {
+            crate::notch::set_click_through(&win, ignore);
+        }
+    };
     match decision {
         SmartHide::Hide => {
-            crate::notch::set_click_through(&win, true);
-            crate::notch::hide_window(&win);
+            set_click(true);
+            if visible {
+                crate::notch::hide_window(&win);
+            }
             LEFT_AT_MS.store(0, Ordering::Relaxed);
         }
         SmartHide::Keep => {}
@@ -357,10 +458,11 @@ pub fn refresh_smart_hide(app: &tauri::AppHandle) {
             if !visible {
                 place(&win);
                 crate::notch::show_no_activate(&win);
+                note_heartbeat();
             }
             // Only visible pills/panel eat clicks; transparent
             // window area and category gaps click through.
-            crate::notch::set_click_through(&win, !cursor_over_hit(&win));
+            set_click(!cursor_over_hit(&win));
         }
     }
 }

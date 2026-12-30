@@ -108,6 +108,10 @@ pub struct Inner {
     /// hotkey: the paste-to-target destination (0 = none recorded).
     paste_target: isize,
     forced: bool,
+    /// Explicit hotkey/tray open may stay over fullscreen until it
+    /// collapses. Separate from forced: cursor entering the panel
+    /// clears forced, which used to hide it under the cursor.
+    allow_over_fullscreen: bool,
     /// A file drag from Explorer/the desktop is over the notch. While set,
     /// nothing may collapse, peek, fullscreen-hide, resize or toggle
     /// click-through: any of those mid-OLE-drag cancels drop delivery, so
@@ -534,7 +538,7 @@ fn plan_expanded(st: &mut Inner, value: bool) -> Option<ExpandedPlan> {
     if (!value && st.dragging) || st.expanded == value { return None; }
     st.expanded = value;
     if value { Some(ExpandedPlan::Expand { scale: st.scale(), pill_bottom: st.pill_bottom() }) }
-    else { st.forced = false; st.pinned = false; st.text_entry = false; Some(ExpandedPlan::Collapse { hold_pill: st.hold_pill }) }
+    else { st.forced = false; st.allow_over_fullscreen = false; st.pinned = false; st.text_entry = false; Some(ExpandedPlan::Collapse { hold_pill: st.hold_pill }) }
 }
 fn apply_expanded(app: &AppHandle, win: &WebviewWindow, plan: Option<ExpandedPlan>) {
     let Some(plan) = plan else { return };
@@ -781,12 +785,13 @@ pub fn start_poller(app: AppHandle) {
                 let mut act = Act::None;
                 if let Some(fs) = fs {
                     let fs = fs && st.hide_fullscreen;
-                    if fs && !st.hidden_for_fullscreen && !st.dragging && !(st.forced && st.expanded) {
+                    if fs && !st.hidden_for_fullscreen && !st.dragging && !(st.allow_over_fullscreen && st.expanded) {
                         // Hide over a fullscreen app, unless the user just
                         // opened the panel on purpose (hotkey/tray): that
                         // explicit open wins until it collapses.
                         st.expanded = false;
                         st.forced = false;
+                        st.allow_over_fullscreen = false;
                         st.pinned = false;
                         st.text_entry = false;
                         st.hidden_for_fullscreen = true;
@@ -1110,7 +1115,7 @@ pub fn open_panel(app: &AppHandle, tab: &str) {
     set_expanded(app, &win, true, |st| {
         if st.hidden_for_fullscreen || st.user_hidden { st.hidden_for_fullscreen = false; st.user_hidden = false; show_no_activate(&win); let _ = app.emit("notch-hidden", false); }
         if st.peeking { st.peeking = false; let _ = app.emit_to("notch", "notch-peek", false); }
-        st.forced = true; true
+        st.forced = true; st.allow_over_fullscreen = true; true
     });
     let _ = app.emit_to("notch", "notch-open", tab.to_string());
     if tab != "clipboard" {
@@ -1139,6 +1144,7 @@ pub fn toggle_hidden(app: &AppHandle) -> bool {
         if st.user_hidden {
             st.expanded = false;
             st.forced = false;
+            st.allow_over_fullscreen = false;
             st.pinned = false;
             st.text_entry = false;
             st.dragging = false;

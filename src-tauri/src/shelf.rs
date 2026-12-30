@@ -15,17 +15,19 @@ use tauri::{AppHandle, Emitter, Manager};
 struct ShelfDrag {
     over: bool,
     added: Option<usize>,
+    /// Why nothing was added: "network" | "full" | "duplicate" | "save".
+    reason: Option<&'static str>,
     /// Drop carried no usable path: flash "Nothing to add", not the
     /// duplicate-drop label added == 0 would otherwise pick.
     empty: bool,
 }
 
 fn emit_drag(app: &AppHandle, over: bool, added: Option<usize>) {
-    emit_drag_empty(app, over, added, false);
+    emit_drag_empty(app, over, added, false, None);
 }
 
-fn emit_drag_empty(app: &AppHandle, over: bool, added: Option<usize>, empty: bool) {
-    let _ = app.emit_to("notch", "shelf-drag", ShelfDrag { over, added, empty });
+fn emit_drag_empty(app: &AppHandle, over: bool, added: Option<usize>, empty: bool, reason: Option<&'static str>) {
+    let _ = app.emit_to("notch", "shelf-drag", ShelfDrag { over, added, empty, reason });
 }
 
 /// True when a drop carried no usable path at all.
@@ -41,7 +43,7 @@ const SHELF_CAP: usize = 200;
 /// Returns how many were actually added (case-insensitive dedupe, UNC
 /// refused, cap enforced). 0 also when the save failed: success is
 /// never reported for a write that did not reach disk.
-pub fn add_paths(app: &AppHandle, paths: &[std::path::PathBuf]) -> usize {
+pub fn add_paths(app: &AppHandle, paths: &[std::path::PathBuf]) -> (usize, Option<&'static str>) {
     let kv = app.state::<crate::kv::Kv>();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -50,6 +52,7 @@ pub fn add_paths(app: &AppHandle, paths: &[std::path::PathBuf]) -> usize {
     // Whole read-modify-write under the kv lock: a concurrent drop or
     // picker add cannot clobber this one with a stale list.
     let mut added = 0usize;
+    let mut reason: Option<&'static str> = None;
     let saved = kv.update_and_emit(app, "shelf", |current| {
         let mut list: Vec<serde_json::Value> = current
             .and_then(|v| v.as_array().cloned())
@@ -61,12 +64,21 @@ pub fn add_paths(app: &AppHandle, paths: &[std::path::PathBuf]) -> usize {
         let mut add: Vec<serde_json::Value> = Vec::new();
         for path in paths {
             if list.len() + add.len() >= SHELF_CAP {
+                reason = Some("full");
                 break;
             }
             let s = path.to_string_lossy().trim().to_string();
             // UNC never enters the shelf: probing/opening it later would
             // reach out to a network host the dropper chose.
-            if s.is_empty() || is_unc(&s) || !known.insert(s.to_lowercase()) {
+            if s.is_empty() {
+                continue;
+            }
+            if is_unc(&s) {
+                reason = Some("network");
+                continue;
+            }
+            if !known.insert(s.to_lowercase()) {
+                if reason.is_none() { reason = Some("duplicate"); }
                 continue;
             }
             // Full name kept; the tile strips the extension once for display
@@ -81,7 +93,13 @@ pub fn add_paths(app: &AppHandle, paths: &[std::path::PathBuf]) -> usize {
         add.append(&mut list);
         Some(serde_json::Value::Array(add))
     });
-    if saved { added } else { 0 }
+    if saved {
+        (added, if added > 0 { None } else { reason })
+    } else if added > 0 {
+        (0, Some("save"))
+    } else {
+        (0, reason)
+    }
 }
 
 pub fn on_drag_over(app: &AppHandle) {
@@ -99,8 +117,8 @@ pub fn on_drag_leave(app: &AppHandle) {
 
 pub fn on_drop(app: &AppHandle, paths: Vec<std::path::PathBuf>) {
     let empty = drop_empty(&paths);
-    let added = add_paths(app, &paths);
-    emit_drag_empty(app, false, Some(added), empty);
+    let (added, reason) = add_paths(app, &paths);
+    emit_drag_empty(app, false, Some(added), empty, reason);
     crate::notch::set_dragging(app, false);
 }
 
@@ -120,8 +138,8 @@ pub fn shelf_add_files(app: AppHandle, window: tauri::WebviewWindow) {
             if let Some(paths) = paths {
                 let paths: Vec<std::path::PathBuf> =
                     paths.into_iter().filter_map(|p| p.into_path().ok()).collect();
-                let added = add_paths(&handle, &paths);
-                emit_drag(&handle, false, Some(added));
+                let (added, reason) = add_paths(&handle, &paths);
+                emit_drag_empty(&handle, false, Some(added), false, reason);
             }
         });
 }

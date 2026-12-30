@@ -133,6 +133,19 @@ fn state_path(app: &tauri::AppHandle) -> PathBuf {
     crate::portable::data_dir(app).join("shell-guard.json")
 }
 
+/// Marker the guard leaves on an intentional restore (rescue hotkey,
+/// installer/Chocolatey fixed event, toggle). The Dock watchdog must
+/// not treat that exit like a killed guard and re-hide the taskbar.
+/// spawn_guard clears it, so a killed guard leaves no marker and the
+/// watchdog still respawns it.
+fn restored_marker_path(state_path: &Path) -> PathBuf {
+    state_path.with_file_name("shell-guard-restored")
+}
+
+pub fn take_intentional_restore(app: &tauri::AppHandle) -> bool {
+    std::fs::remove_file(restored_marker_path(&state_path(app))).is_ok()
+}
+
 /// Missing vs corrupt matters: a torn state file (power loss after
 /// hiding) must still trigger a restore, not read as "never hidden".
 enum StateRead {
@@ -351,6 +364,7 @@ pub fn guard_restore_wait(window: tauri::WebviewWindow, app: tauri::AppHandle) -
 }
 
 fn spawn_guard(state_path: &Path) {
+    let _ = std::fs::remove_file(restored_marker_path(state_path));
     let Ok(exe) = std::env::current_exe() else { return };
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("--shell-guard")
@@ -877,6 +891,7 @@ mod win {
             restored = restore(state);
         }
         if restored {
+            let _ = std::fs::write(restored_marker_path(state_path), b"1");
             let _ = std::fs::remove_file(state_path);
         }
         unsafe {

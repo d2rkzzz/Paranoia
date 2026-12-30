@@ -134,13 +134,17 @@ pub fn wait_after_pid() {
 /// rename back over Paranoia.exe by hand.
 pub fn mark_healthy() {
     let Some(dir) = portable_dir() else { return };
-    // Only the real exe name proves the swap landed; running the
-    // .old/.new file by hand must not delete the fallback.
-    let is_main = std::env::current_exe()
+    // Any exe name proves the swap landed (users rename the portable
+    // exe); only running the .old/.new fallback by hand must not
+    // delete it.
+    let is_fallback = std::env::current_exe()
         .ok()
-        .and_then(|e| e.file_name().and_then(|n| n.to_str()).map(|n| n.eq_ignore_ascii_case("Paranoia.exe")))
-        .unwrap_or(false);
-    if !is_main {
+        .and_then(|e| e.file_name().and_then(|n| n.to_str()).map(|n| {
+            let n = n.to_lowercase();
+            n.ends_with(".old.exe") || n.ends_with(".new.exe")
+        }))
+        .unwrap_or(true);
+    if is_fallback {
         return;
     }
     std::thread::spawn(move || {

@@ -814,13 +814,17 @@ export function Notch() {
 
   // Rust WindowEvent::DragDrop path: sole shelf writer. It saves,
   // broadcasts kv-changed, and this event carries the one flash.
-  useEvent<{ over: boolean; added: number | null; empty: boolean }>("shelf-drag", (p) => {
+  useEvent<{ over: boolean; added: number | null; empty: boolean; reason?: string | null }>("shelf-drag", (p) => {
     setDragOver(p.over);
     if (p.over) { setShelfPage("shelf"); setTab("shelf"); }
     if (p.added != null) {
       setShelfPage("shelf");
       setTab("shelf");
-      flash(p.empty ? "Nothing to add to the Shelf" : p.added ? `Added ${p.added} to the Shelf` : "Already on the Shelf", "shelf");
+      flash(p.empty ? "Nothing to add to the Shelf" : p.added ? `Added ${p.added} to the Shelf`
+        : p.reason === "network" ? "Network paths cannot go on the Shelf"
+        : p.reason === "full" ? "Shelf is full (200 items)"
+        : p.reason === "save" ? "Shelf could not save"
+        : "Already on the Shelf", "shelf");
     }
   });
 

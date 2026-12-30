@@ -850,36 +850,8 @@ pub fn run() {
             }
             notch::show_no_activate(&notch);
 
-            // Dock alpha window: created hidden; shown only when the
-            // user turns Dock on (Settings > Dock). Guard hides the
-            // taskbar in step via dock::apply.
-            let dock_win = portable::apply(WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("index.html".into()))
-                .title("Paranoia Dock")
-                .decorations(false)
-                .transparent(true)
-                .shadow(false)
-                .resizable(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .visible(false)
-                .focused(false)
-                .focusable(false)
-                .inner_size(dock::DOCK_W, dock::DOCK_H))
-                .build()?;
-            notch::make_tool_window(&dock_win);
-            notch::set_no_activate(&dock_win, true);
-            // Re-place the Dock on DPI/scale changes too, not just
-            // the notch: stale coordinates clipped it off-screen.
-            {
-                let dw = dock_win.clone();
-                dock_win.on_window_event(move |e| {
-                    if matches!(e, tauri::WindowEvent::ScaleFactorChanged { .. })
-                        && dw.is_visible().unwrap_or(false)
-                    {
-                        dock::place(&dw);
-                    }
-                });
-            }
+            // Dock window is created lazily on first enable
+            // (dock::apply): Dock-off installs pay no hidden WebView.
             {
                 let enabled = app.state::<kv::Kv>().get("settings")
                     .and_then(|s| s.get("dockEnabled").and_then(|v| v.as_bool()))
@@ -976,19 +948,13 @@ pub fn run() {
                 }
             }
 
-            // Notification mirroring is opt-in (README/PRIVACY), but
-            // the defaultsV2 pass forced it on and could re-force it
-            // on every launch while autostart kept failing. Turn it
-            // back off once for those installs; the user can enable
-            // it themselves in Settings > General.
+            // Notification mirroring is opt-in for fresh installs
+            // (store default false). Never force it off on upgrade:
+            // a deliberate on and an old forced-on look identical in
+            // saved settings, and overriding the user is worse.
             {
                 let kv = app.state::<kv::Kv>();
                 if kv.get("defaultsV4").is_none() {
-                    if kv.get("defaultsV2").is_some() {
-                        let mut settings = kv.get("settings").and_then(|v| v.as_object().cloned()).unwrap_or_default();
-                        settings.insert("winNotifications".into(), serde_json::Value::Bool(false));
-                        kv.set_and_emit(&handle, "settings", serde_json::Value::Object(settings));
-                    }
                     let _ = kv.set("defaultsV4", serde_json::Value::Bool(true));
                 }
             }
@@ -1044,6 +1010,9 @@ pub fn run() {
                             }
                         }
                         Layout | Wake | ShellRestart => {
+                            if matches!(ev, Wake) {
+                                dock::note_heartbeat();
+                            }
                             let state = h.state::<notch::NotchState>();
                             let info = state.0.lock().ok().and_then(|st| {
                                 (!st.dragging()).then(|| (st.monitor().to_string(), st.expanded(), st.scale(), st.pill_bottom()))

@@ -1550,7 +1550,10 @@ function Shortcuts() {
         return;
       }
       const clash = SHORTCUT_ACTIONS.find(
-        ([a]) => a !== action && norm(s.shortcuts[a] ?? SHORTCUT_DEFAULTS[a]) === norm(combo),
+        // Developer-only actions are not registered while Developer
+        // mode is off, so they cannot clash.
+        ([a]) => a !== action && (s.developerMode || (a !== "guard" && a !== "export"))
+          && norm(s.shortcuts[a] ?? SHORTCUT_DEFAULTS[a]) === norm(combo),
       );
       if (clash) {
         setDupMsg(`${combo} is already used for "${clash[1]}". Pick a different combination.`);

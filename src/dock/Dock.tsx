@@ -115,15 +115,21 @@ export function Dock() {
   useEffect(() => {
     if (!s.dockEnabled) return;
     const send = () => {
-      const els = document.querySelectorAll(".dock-cat, .dock-panel, .dock-preview, .dock-note.open");
-      const rects = [...els].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+      const els = document.querySelectorAll(".dock-cat, .dock-panel, .dock-preview, .dock-note.open, .dock-done");
+      const rects = [...els].map((el) => {
+        const r = el.getBoundingClientRect();
+        // Magnified/bouncing pinned icons grow above their pill;
+        // keep that top edge clickable instead of click-through.
+        const lift = el.getAttribute("aria-label") === "Pinned apps" ? 30 : 0;
+        return [r.left, r.top - lift, r.width, r.height + lift];
+      });
       void invoke("dock_hit_rects", { rects }).catch(() => {});
     };
     const raf = requestAnimationFrame(send);
     const t = setInterval(send, 1000);
     window.addEventListener("resize", send);
     return () => { cancelAnimationFrame(raf); clearInterval(t); window.removeEventListener("resize", send); };
-  }, [s.dockEnabled, panel, preview, s.dockEdit, recent, agents, wx, media.title]);
+  }, [s.dockEnabled, panel, preview, s.dockEdit, recent, agents, wx, media.title, dragCat, dragPin, gapCat, gapPin, s.dockPins, s.dockOrder]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

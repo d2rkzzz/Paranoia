@@ -982,6 +982,31 @@ fn has_secret_assignment(lower: &str) -> bool {
         .any(|pat| lower.contains(pat))
 }
 
+/// Capture-time version: word boundary + a real value, so ordinary
+/// text like "Forgot password: reset here" is still recorded while
+/// "password=hunter2x" is not.
+fn has_strict_secret_assignment(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    for key in ["password", "passwd", "pwd", "api_key", "api-key", "apikey", "secret", "token"] {
+        let mut from = 0;
+        while let Some(pos) = lower[from..].find(key) {
+            let start = from + pos;
+            let boundary = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+            let rest = lower[start + key.len()..].trim_start();
+            if boundary {
+                if let Some(v) = rest.strip_prefix('=').or_else(|| rest.strip_prefix(':')) {
+                    let value = v.trim_start().trim_matches(['"', '\'']);
+                    if value.chars().take_while(|c| !c.is_whitespace()).count() >= 6 {
+                        return true;
+                    }
+                }
+            }
+            from = start + key.len();
+        }
+    }
+    false
+}
+
 /// JWT shape: three base64url segments.
 fn is_jwt_shape(t: &str) -> bool {
     let parts: Vec<&str> = t.split('.').collect();
@@ -1036,7 +1061,7 @@ fn capture_secret(text: &str) -> bool {
     for pat in ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "akia", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "aiza"] {
         if has_prefixed_token(&lower, pat, 8) { return true; }
     }
-    has_secret_assignment(&lower) || is_jwt_shape(t) || is_luhn_card(t)
+    has_strict_secret_assignment(&lower) || is_jwt_shape(t) || is_luhn_card(t)
 }
 
 fn ask_paste_allowed(kind: &str, text: &str) -> bool {
@@ -1520,6 +1545,9 @@ mod tests {
         assert!(!capture_secret("hello world notes"));
         assert!(!capture_secret("meeting at 1735689600000"));
         assert!(!capture_secret("trip to slovakia2024"));
+        assert!(!capture_secret("Forgot password: reset here"));
+        assert!(!capture_secret("token: see docs page"));
+        assert!(capture_secret("password: hunter2x"));
         assert!(!capture_secret("the sk- prefix means secret key"));
         assert!(!capture_secret("bearer of bad news"));
     }

@@ -99,6 +99,7 @@ fn encode_png(w: u32, h: u32, bgra: &[u8]) -> Option<String> {
 /// OCR could not start: say so in the notch instead of doing nothing
 /// (or leaving a black selection screen up).
 fn fail(app: &AppHandle, label: &str) {
+    crate::dock::restore_after_capture(app);
     // A failed capture must not keep the frozen screen (tens of MB
     // at 4K) alive in OcrState until the next OCR run.
     if let Ok(mut s) = app.state::<OcrState>().0.lock() {
@@ -128,6 +129,7 @@ fn begin_mode(app: &AppHandle, snip: bool) {
         // Collapse the open panel first and let the close animation finish so
         // Paranoia itself is not frozen into the snapshot.
         let _ = app.emit_to("notch", "ocr-collapse", ());
+        crate::dock::hide_for_capture(&app);
         thread::sleep(std::time::Duration::from_millis(500));
         if app.state::<OcrState>().1.load(Ordering::SeqCst) != gen { return; }
         let Some(cap) = capture_monitor_at_cursor() else {
@@ -193,6 +195,7 @@ pub fn ocr_cancel(app: AppHandle, window: tauri::WebviewWindow, state: State<'_,
     if let Some(w) = app.get_webview_window("ocr") {
         let _ = w.hide();
     }
+    crate::dock::restore_after_capture(&app);
     crate::notch::open_panel(&app, "tools");
 }
 
@@ -325,8 +328,15 @@ pub async fn ocr_recognize(app: AppHandle, window: tauri::WebviewWindow, x: f64,
     if let Ok(mut s) = app.state::<OcrState>().0.lock() {
         *s = None;
     }
-    let text = text?;
+    let text = match text {
+        Ok(t) => t,
+        Err(e) => {
+            crate::dock::restore_after_capture(&app);
+            return Err(e);
+        }
+    };
     if app.state::<OcrState>().1.load(Ordering::SeqCst) != gen {
+        crate::dock::restore_after_capture(&app);
         return Err("cancelled".into());
     }
     if let Ok(mut s) = app.state::<OcrState>().0.lock() {
@@ -349,6 +359,7 @@ pub async fn ocr_recognize(app: AppHandle, window: tauri::WebviewWindow, x: f64,
             }
         }
     }
+    crate::dock::restore_after_capture(&app);
     crate::notch::open_panel(&app, "tools");
     let _ = app.emit_to("notch", "ocr-result", serde_json::json!({ "text": text.clone(), "copied": copied }));
     Ok(text)
@@ -424,8 +435,15 @@ pub async fn snip_finish(app: AppHandle, window: tauri::WebviewWindow, png: Stri
         }
     }).await.map_err(|e| e.to_string())?;
     if let Ok(mut s) = app.state::<OcrState>().0.lock() { *s = None; }
-    let label = out?;
+    let label = match out {
+        Ok(l) => l,
+        Err(e) => {
+            crate::dock::restore_after_capture(&app);
+            return Err(e);
+        }
+    };
     if let Some(wn) = app.get_webview_window("ocr") { let _ = wn.hide(); }
+    crate::dock::restore_after_capture(&app);
     crate::notch::open_panel(&app, "tools");
     let _ = app.emit_to("notch", "overlay", serde_json::json!({ "kind": "note", "value": 0, "on": true, "label": label, "icon": "check" }));
     Ok(label)
