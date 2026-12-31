@@ -982,23 +982,19 @@ fn has_secret_assignment(lower: &str) -> bool {
         .any(|pat| lower.contains(pat))
 }
 
-/// Capture-time version: word boundary + a real value, so ordinary
-/// text like "Forgot password: reset here" is still recorded while
-/// "password=hunter2x" is not.
+/// Capture-time version: a real value only, no word boundary, so
+/// "accessToken=..." and "userPassword: ..." are skipped while
+/// ordinary "Forgot password: reset here" (short value) is recorded.
 fn has_strict_secret_assignment(lower: &str) -> bool {
-    let bytes = lower.as_bytes();
     for key in ["password", "passwd", "pwd", "api_key", "api-key", "apikey", "secret", "token"] {
         let mut from = 0;
         while let Some(pos) = lower[from..].find(key) {
             let start = from + pos;
-            let boundary = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
             let rest = lower[start + key.len()..].trim_start();
-            if boundary {
-                if let Some(v) = rest.strip_prefix('=').or_else(|| rest.strip_prefix(':')) {
-                    let value = v.trim_start().trim_matches(['"', '\'']);
-                    if value.chars().take_while(|c| !c.is_whitespace()).count() >= 6 {
-                        return true;
-                    }
+            if let Some(v) = rest.strip_prefix('=').or_else(|| rest.strip_prefix(':')) {
+                let value = v.trim_start().trim_matches(['"', '\'']);
+                if value.chars().take_while(|c| !c.is_whitespace()).count() >= 6 {
+                    return true;
                 }
             }
             from = start + key.len();
@@ -1548,6 +1544,8 @@ mod tests {
         assert!(!capture_secret("Forgot password: reset here"));
         assert!(!capture_secret("token: see docs page"));
         assert!(capture_secret("password: hunter2x"));
+        assert!(capture_secret("accessToken=abcdef123456"));
+        assert!(capture_secret("userPassword: mysecret123"));
         assert!(!capture_secret("the sk- prefix means secret key"));
         assert!(!capture_secret("bearer of bad news"));
     }
