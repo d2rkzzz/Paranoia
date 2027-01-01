@@ -1018,7 +1018,7 @@ export function Notch() {
     });
   }, [pw, ph, top, scale, openScale, winScale, openW, openH]);
 
-  // HyperGlass: rustyfiles' rf-glass engine draws the live screen behind
+  // HyperGlass: glass engine' rf-glass engine draws the live screen behind
   // the island, bent and frosted. Rust tracks the pill/panel rects above
   // and eases the glass shape with the island morph. Battery motion or a
   // failed engine keeps the frosted CSS wash (glass-fallback class).

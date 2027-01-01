@@ -159,7 +159,7 @@ export function Dock() {
         const r = el.getBoundingClientRect();
         // Magnified/bouncing pinned icons grow above their pill;
         // keep that top edge clickable instead of click-through.
-        const lift = el.getAttribute("aria-label") === "Pinned apps" ? 34 : 0; // rustyfiles WINDOW_HEADROOM
+        const lift = el.getAttribute("aria-label") === "Pinned apps" ? 34 : 0; // glass engine WINDOW_HEADROOM
         return [r.left, r.top - lift, r.width, r.height + lift];
       });
       void invoke("dock_hit_rects", { rects }).catch(() => {});

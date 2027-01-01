@@ -1178,7 +1178,7 @@ pub fn notch_set_hold(window: tauri::WebviewWindow, state: State<'_, NotchState>
 }
 
 // ---------------------------------------------------------------- HyperGlass
-// The glass engine is rustyfiles' rf-glass crate, copied exactly through a
+// The glass engine is glass engine' rf-glass crate, copied exactly through a
 // pinned git dependency (MIT, THIRD-PARTY-NOTICES.md): it captures the live
 // screen behind the window, keeps this window out of that capture, and a
 // pixel shader bends and frosts it into a DirectComposition swap chain
