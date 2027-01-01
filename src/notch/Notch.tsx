@@ -1008,6 +1008,8 @@ export function Notch() {
   const openW = s.minimal ? (shownTab === "home" ? MINIMAL_HOME_W : MIN_W) : OPEN_W;
   const baseOpenH = s.minimal ? (shownTab === "home" ? (s.lyrics && media.has ? 224 : 211) : shownTab === "tools" ? 372 : MIN_H) : (shownTab === "home" ? 402 : OPEN_H);
   const openH = baseOpenH;
+  const w = open ? openW : pw;
+  const h = open ? openH : ph;
   const scale = Math.min(s.notchScale, 150) / 100;
   const openScale = Math.min(1.5, scale * (s.openScale / 100));
   const winScale = Math.max(scale, openScale);
@@ -1068,14 +1070,12 @@ export function Notch() {
   return (
     <div className="notch-root">
       <Services panelOpen={open} />
-      <span aria-hidden="true" className={`notch-shoulder left ${open ? "open" : ""} s-${s.notchStyle}`} style={{ "--pill-w": `${pw}px`, "--open-w": `${openW}px`, "--notch-scale": open ? openScale : scale } as CSSProperties} />
-      <span aria-hidden="true" className={`notch-shoulder right ${open ? "open" : ""} s-${s.notchStyle}`} style={{ "--pill-w": `${pw}px`, "--open-w": `${openW}px`, "--notch-scale": open ? openScale : scale } as CSSProperties} />
       <div
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
         data-palette={s.albumPalette && media.has && coverTint ? "1" : "0"}
         className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${s.minimal && shownTab === "tools" ? "minimal-tools" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${s.notchStyle === "glass" && !glassOn ? "glass-fallback" : ""} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
-        style={{ width: openW, height: openH, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--open-w": `${openW}px`, "--open-h": `${openH}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint, ...(s.albumPalette && media.has ? { "--track-accent": coverTint } : {}) } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
+        style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint, ...(s.albumPalette && media.has ? { "--track-accent": coverTint } : {}) } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
         onMouseDown={(e) => { if (!open && e.button === 0 && !fileCardShowing && !(ov?.snoozeTodoId || ov?.updateVersion || ov?.meetingUrl) && !(e.target as HTMLElement).closest("button")) { setOpen(true); void invoke("notch_expand").catch(() => {}); } }}
       >
