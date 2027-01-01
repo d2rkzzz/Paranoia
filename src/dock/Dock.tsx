@@ -16,6 +16,45 @@ const CAT_LABEL: Record<DockCat, string> = {
   tray: "Tray and time",
 };
 
+
+// One SVG icon set, 18px, 1.8 stroke (unslop: no emoji icons).
+const I = ({ d, fill }: { d: string; fill?: boolean }) => (
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
+    fill={fill ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8"
+    strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
+);
+const IconPrev = () => <I fill d="M6 5v14M18 5v14l-9-7z" />;
+const IconNext = () => <I fill d="M18 5v14M6 5v14l9-7z" />;
+const IconPlay = () => <I fill d="M7 4.5v15l13-7.5z" />;
+const IconPause = () => <I fill d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" />;
+const IconChevronUp = () => <I d="M5 15l7-7 7 7" />;
+const IconWifi = () => <I d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.6 16a6 6 0 0 1 6.8 0" />;
+const IconVolume = () => <I d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />;
+const IconMute = () => <I d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4zM15.5 9.5l5 5M20.5 9.5l-5 5" />;
+const IconMusic = () => <I d="M9 18V5l12-2v13" />;
+const IconGrip = () => (
+  <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="currentColor">
+    <circle cx="9" cy="5" r="1.6" /><circle cx="15" cy="5" r="1.6" />
+    <circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" />
+    <circle cx="9" cy="19" r="1.6" /><circle cx="15" cy="19" r="1.6" />
+  </svg>
+);
+const IconBattery = ({ percent, charging }: { percent: number; charging: boolean }) => (
+  <svg viewBox="0 0 28 24" width="24" height="18" aria-hidden="true" fill="none"
+    stroke="currentColor" strokeWidth="1.6">
+    <rect x="2" y="7" width="21" height="10" rx="3" />
+    <path d="M25.5 10.5v3" strokeLinecap="round" />
+    <rect x="4" y="9" width={Math.max(1.5, 17 * Math.min(100, percent) / 100)} height="6" rx="1.5"
+      fill={charging ? "#4ade80" : "currentColor"} stroke="none" />
+  </svg>
+);
+const IconTrash = () => (
+  <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 7h16M9.5 7V4.5h5V7m-7 0 1 12.5h7L16.5 7M10 11v5.5M14 11v5.5" />
+  </svg>
+);
+
 export function Dock() {
   const [s, patch] = useSettings();
   const [panel, setPanel] = useState<"ai" | "media" | null>(null);
@@ -120,7 +159,7 @@ export function Dock() {
         const r = el.getBoundingClientRect();
         // Magnified/bouncing pinned icons grow above their pill;
         // keep that top edge clickable instead of click-through.
-        const lift = el.getAttribute("aria-label") === "Pinned apps" ? 30 : 0;
+        const lift = el.getAttribute("aria-label") === "Pinned apps" ? 34 : 0; // rustyfiles WINDOW_HEADROOM
         return [r.left, r.top - lift, r.width, r.height + lift];
       });
       void invoke("dock_hit_rects", { rects }).catch(() => {});
@@ -288,11 +327,11 @@ export function Dock() {
             <b>{media.has ? media.title : "Nothing playing"}</b>
             <small>{media.has ? media.artist : "Media"}</small>
           </span>
-          <button aria-label="Previous" onClick={(e) => { e.stopPropagation(); if (!edit) void mediaControl("prev"); }}>⏮</button>
+          <button aria-label="Previous" onClick={(e) => { e.stopPropagation(); if (!edit) void mediaControl("prev"); }}><IconPrev /></button>
           <button aria-label={media.playing ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); if (!edit) void mediaControl("toggle"); }}>
-            {media.playing ? "⏸" : "▶"}
+            {media.playing ? <IconPause /> : <IconPlay />}
           </button>
-          <button aria-label="Next" onClick={(e) => { e.stopPropagation(); if (!edit) void mediaControl("next"); }}>⏭</button>
+          <button aria-label="Next" onClick={(e) => { e.stopPropagation(); if (!edit) void mediaControl("next"); }}><IconNext /></button>
         </div>
       );
     } else {
@@ -302,18 +341,19 @@ export function Dock() {
           <button className="dock-tray" aria-label="Show hidden tray icons"
             onMouseEnter={(e) => showTip(e, "Show the real Windows taskbar and tray")} onMouseLeave={hideTip}
             onClick={() => !edit && void invoke("dock_tray_reveal").then(() => say("Taskbar back. Toggle Dock off/on to hide it again.")).catch((e) => say(String(e)))}>
-            ^
+            <IconChevronUp />
           </button>
           <button className="dock-sys" aria-label="Wi-Fi settings" onClick={() => open("wifi")}
-            onMouseEnter={(e) => showTip(e, "Wi-Fi")} onMouseLeave={hideTip}>📶</button>
+            onMouseEnter={(e) => showTip(e, "Wi-Fi")} onMouseLeave={hideTip}><IconWifi /></button>
           <button className="dock-sys" aria-label="Volume settings" onClick={() => open("volume")}
+            onWheel={(e) => { if (edit) return; const v = Math.min(1, Math.max(0, volume[0] + (e.deltaY < 0 ? 0.02 : -0.02))); setVolume([v, false]); void invoke("volume_set", { value: v }).catch(() => {}); }}
             onMouseEnter={(e) => showTip(e, volume[1] ? "Muted" : `Volume ${Math.round(volume[0] * 100)}%`)} onMouseLeave={hideTip}>
-            {volume[1] ? "🔇" : "🔊"}<small>{Math.round(volume[0] * 100)}%</small>
+            {volume[1] ? <IconMute /> : <IconVolume />}<small>{Math.round(volume[0] * 100)}%</small>
           </button>
           {battery?.hasBattery && (
             <button className="dock-sys" aria-label="Battery settings" onClick={() => open("battery")}
               onMouseEnter={(e) => showTip(e, `Battery ${battery.percent}%${battery.charging ? " charging" : ""}`)} onMouseLeave={hideTip}>
-              🔋<small>{battery.percent}%</small>
+              <IconBattery percent={battery.percent} charging={battery.charging} /><small>{battery.percent}%</small>
             </button>
           )}
           {wx && (
@@ -324,16 +364,10 @@ export function Dock() {
             <b>{fmtTime(now, s.use24h)}</b>
             <small>{now.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</small>
           </button>
-          <span className="dock-sep" aria-hidden="true" />
-          <button className="dock-tile dock-trash" aria-label="Recycle Bin"
-            onMouseEnter={(e) => showTip(e, "Recycle Bin")} onMouseLeave={hideTip}
-            onClick={() => !edit && void invoke("dock_trash").catch((e) => say(String(e)))}>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6M14 11v6" /></svg>
-          </button>
         </>
       );
     }
-    return (
+    const section = (
       <section key={id} className={`dock-cat ${dragCat === id ? "dragging" : ""} ${gapCat === id && dragCat !== null && dragCat !== id ? "drop-gap" : ""}`}
         aria-label={CAT_LABEL[id]}
         draggable={edit}
@@ -342,9 +376,22 @@ export function Dock() {
         onDragLeave={() => setGapCat((g) => (g === id ? null : g))}
         onDrop={(e) => { e.preventDefault(); dropCat(id); }}
         onDragEnd={() => { setDragCat(null); setDragPin(null); setGapCat(null); setGapPin(null); }}>
-        {edit && <span className="dock-handle" title={`Drag ${CAT_LABEL[id]}`}>⠿<small>{CAT_LABEL[id]}</small></span>}
+        {edit && <span className="dock-handle" title={`Drag ${CAT_LABEL[id]}`}><IconGrip /><small>{CAT_LABEL[id]}</small></span>}
         {body}
       </section>
+    );
+    if (id !== "tray") return section;
+    return (
+      <span key="tray-wrap" className="dock-traywrap">
+        {section}
+        <section className="dock-cat dock-trash-cat" aria-label="Recycle Bin">
+          <button className="dock-trash" aria-label="Recycle Bin"
+            onMouseEnter={(e) => showTip(e, "Recycle Bin")} onMouseLeave={hideTip}
+            onClick={() => !edit && void invoke("dock_trash").catch((e) => say(String(e)))}>
+            <IconTrash />
+          </button>
+        </section>
+      </span>
     );
   };
 
@@ -378,7 +425,7 @@ export function Dock() {
       {panel === "media" && (
         <div className="dock-panel dock-media-panel" role="dialog" aria-label="Media player">
           <div className="dock-media-head">
-            {cover ? <img src={cover} alt="" /> : <span className="dock-cover" aria-hidden="true">♪</span>}
+            {cover ? <img src={cover} alt="" /> : <span className="dock-cover" aria-hidden="true"><IconMusic /></span>}
             <span className="dock-track dock-track-big">
               <b>{media.has ? media.title : "Nothing playing"}</b>
               <small>{media.has ? `${media.artist}${media.album ? ` · ${media.album}` : ""}` : media.app || "Media"}</small>
@@ -392,11 +439,11 @@ export function Dock() {
             <small>{fmtDur(media.duration)}</small>
           </div>
           <div className="dock-media-controls">
-            <button aria-label="Previous" onClick={() => void mediaControl("prev")}>⏮</button>
-            <button aria-label={media.playing ? "Pause" : "Play"} onClick={() => void mediaControl("toggle")}>{media.playing ? "⏸" : "▶"}</button>
-            <button aria-label="Next" onClick={() => void mediaControl("next")}>⏭</button>
+            <button aria-label="Previous" onClick={() => void mediaControl("prev")}><IconPrev /></button>
+            <button aria-label={media.playing ? "Pause" : "Play"} onClick={() => void mediaControl("toggle")}>{media.playing ? <IconPause /> : <IconPlay />}</button>
+            <button aria-label="Next" onClick={() => void mediaControl("next")}><IconNext /></button>
             <span className="dock-vol">
-              <span aria-hidden="true">{volume[1] ? "🔇" : "🔊"}</span>
+              <span aria-hidden="true" className="dock-vol-ico">{volume[1] ? <IconMute /> : <IconVolume />}</span>
               <input type="range" min={0} max={100} value={Math.round(volume[0] * 100)} aria-label="Volume"
                 onChange={(e) => { const v = Number(e.target.value) / 100; setVolume([v, false]); void invoke("volume_set", { value: v }).catch(() => {}); }} />
             </span>

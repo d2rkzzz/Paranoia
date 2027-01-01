@@ -43,14 +43,14 @@ const eq = (name: string, got: unknown, want: unknown) => {
     if (out[to] !== list[from]) ok = false;
     const d = rnd() * 400 - 200;
     const w = waveScale(d);
-    if (w < 1 || w > 1.45) ok = false;
+    if (w < 1 || w > 1.55) ok = false;
     const m = magneticOffset(d);
-    if (Math.abs(m) > 5 || (Math.abs(d) >= 110 && m !== 0)) ok = false;
+    if (Math.abs(m) > 5 || (Math.abs(d) >= 135 && m !== 0)) ok = false;
     const x = tooltipX(rnd() * 1400 - 100, 120, 1180);
     if (x < 0 || x > 1060) ok = false;
   }
   eq("dock motion invariants x100", ok, true);
-  eq("waveScale centre", waveScale(0), 1.45);
+  eq("waveScale centre", waveScale(0), 1.55);
   eq("waveScale far", waveScale(500), 1);
   eq("reorder noop out of range", reorder([1, 2], 5, 0), [1, 2]);
 }

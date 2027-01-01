@@ -1,23 +1,32 @@
 /** Pure Dock motion math (unit-tested invariants in logic tests).
- *  Ideas adapted from transitions.dev patterns (traveling tooltip,
- *  reorder gap, magnetic snap, fast exit); code is Paranoia's own. */
+ *  Magnification translated from rustyfiles (MIT, gelenmedya/rustyfiles
+ *  crates/rf-win/src/dock/magnify.rs + layout.rs, read 2027-01-01):
+ *  icon rest 44px, gap 10px, raised-cosine bell reaching 2.5 slots
+ *  (135px) each side, full-strength peak 1.55x, 160ms presence fade.
+ *  Reimplemented for Tauri/React (transform only); the GPUI code
+ *  itself cannot drop in. Traveling tooltip / reorder gap /
+ *  magnetic snap adapted from transitions.dev patterns. */
 
-/** macOS/RustyFiles magnification: raised-cosine wave, peak 1.45x
- *  at the cursor, ±110px influence, transform only. */
+export const DOCK_ICON_REST = 44;
+export const DOCK_ICON_GAP = 10;
+export const DOCK_MAGNIFY_PEAK = 1.55;
+export const DOCK_MAGNIFY_REACH = 2.5 * (DOCK_ICON_REST + DOCK_ICON_GAP); // 135
+
+/** rustyfiles bell: 1 at the pointer, 0 at REACH and beyond,
+ *  raised cosine between (zero slope at both ends, no kink). */
 export function waveScale(distance: number): number {
-  const R = 110;
   const d = Math.abs(distance);
-  if (d >= R) return 1;
-  return 1 + 0.45 * 0.5 * (1 + Math.cos((Math.PI * d) / R));
+  if (d >= DOCK_MAGNIFY_REACH) return 1;
+  const bell = 0.5 * (1 + Math.cos((Math.PI * d) / DOCK_MAGNIFY_REACH));
+  return 1 + (DOCK_MAGNIFY_PEAK - 1) * bell;
 }
 
 /** Magnetic pull toward the cursor: signed, bounded ±5px, strongest
  *  near the tile centre, zero outside the wave radius. */
 export function magneticOffset(signedDistance: number): number {
-  const R = 110;
-  if (Math.abs(signedDistance) >= R) return 0;
+  if (Math.abs(signedDistance) >= DOCK_MAGNIFY_REACH) return 0;
   const pull = Math.sign(signedDistance) * Math.min(5, Math.abs(signedDistance) * 0.09);
-  return pull * (waveScale(signedDistance) - 1) / 0.45;
+  return pull * (waveScale(signedDistance) - 1) / (DOCK_MAGNIFY_PEAK - 1);
 }
 
 /** Move one item; always a permutation of the input (invariant:

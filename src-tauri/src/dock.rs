@@ -1,8 +1,10 @@
-//! Dock: one floating glass bar at the bottom edge, RustyFiles-style
-//! (one-bar glass, real app icons, running dots) with Dark's own
-//! categories. Dock mechanisms adapted from rustyfiles (MIT, see
-//! THIRD-PARTY-NOTICES.md); the bar itself is Paranoia code, since
-//! rustyfiles' dock is native GPUI and cannot drop into Tauri.
+//! Dock: separate floating glass category pills at the bottom edge
+//! with Dark's own categories. Sizes/mechanisms translated from
+//! rustyfiles source actually read (MIT, gelenmedya/rustyfiles
+//! layout.rs/magnify.rs/look.rs/plan.rs; see THIRD-PARTY-NOTICES.md)
+//! and reimplemented for Tauri/React, since rustyfiles' dock is
+//! native GPUI and cannot drop in. Only the notch rf-glass engine
+//! is copied rustyfiles code.
 //! ShellGuard owns
 //! hiding/restoring the Windows taskbar; this module only places the
 //! dock window and serves its small command set (recent windows,
@@ -12,7 +14,10 @@
 use serde::Serialize;
 use tauri::Manager;
 
-pub const DOCK_W: f64 = 1180.0;
+/// Wide enough for every category pill at natural width (72px
+/// pills, 44px icons, 12px gaps): the old 1180 window squeezed
+/// media/tray text into overlap. Clamped to the monitor in place().
+pub const DOCK_W: f64 = 1560.0;
 /// Taller than the bar: tooltips, the note toast and the bounce +
 /// magnification peak live above the tiles and clipped at 96px.
 pub const DOCK_H: f64 = 340.0;
@@ -53,13 +58,13 @@ pub fn place(win: &tauri::WebviewWindow) {
         .or_else(|| win.current_monitor().ok().flatten());
     if let Some(m) = mon {
         let s = m.scale_factor();
-        // Clamp to the monitor: at 175-200% DPI the fixed 1180
+        // Clamp to the monitor: at high DPI the fixed width
         // logical width overflowed both screen edges.
         let max_w = (m.size().width as i32 - (16.0 * s).round() as i32).max(320);
         let w = ((DOCK_W * s).round() as i32).min(max_w);
         let h = (DOCK_H * s).round() as i32;
         let x = m.position().x + (m.size().width as i32 - w) / 2;
-        let y = m.position().y + m.size().height as i32 - h - (6.0 * s).round() as i32;
+        let y = m.position().y + m.size().height as i32 - h;
         let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
         let _ = win.set_size(tauri::PhysicalSize::new(w as u32, h as u32));
     }
