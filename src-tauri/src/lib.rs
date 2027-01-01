@@ -850,16 +850,10 @@ pub fn run() {
             }
             notch::show_no_activate(&notch);
 
-            // Dock window is created lazily on first enable
-            // (dock::apply): Dock-off installs pay no hidden WebView.
-            {
-                let enabled = app.state::<kv::Kv>().get("settings")
-                    .and_then(|s| s.get("dockEnabled").and_then(|v| v.as_bool()))
-                    .unwrap_or(false);
-                if enabled {
-                    dock::apply(&handle, true);
-                }
-            }
+            // Dock is dormant until its redesign is ready: never
+            // create its window or hide the taskbar, and restore
+            // the taskbar for installs that had it on.
+            dock::apply(&handle, false);
             // Re-center when the display layout or scaling changes.
             let n2 = notch.clone();
             let h2 = handle.clone();

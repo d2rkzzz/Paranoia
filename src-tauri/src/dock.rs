@@ -192,11 +192,14 @@ fn ordered_queue<T: Send + 'static>(mut f: impl FnMut(T) + Send + 'static) -> st
     tx
 }
 
-pub fn apply(app: &tauri::AppHandle, enabled: bool) {
+pub fn apply(app: &tauri::AppHandle, _enabled: bool) {
+    // Dormant until the Dock redesign is ready: every apply is
+    // forced off, so no caller can show the Dock or hide the
+    // taskbar. Code stays for the later redesign.
     use std::sync::OnceLock;
     static QUEUE: OnceLock<std::sync::mpsc::Sender<(tauri::AppHandle, bool)>> = OnceLock::new();
     let tx = QUEUE.get_or_init(|| ordered_queue(|(app, enabled)| apply_now(&app, enabled)));
-    let _ = tx.send((app.clone(), enabled));
+    let _ = tx.send((app.clone(), false));
 }
 
 fn apply_now(app: &tauri::AppHandle, enabled: bool) {
