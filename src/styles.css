@@ -4033,8 +4033,8 @@ html[data-reduce-gpu="1"] .dock-bounce, html[data-reduce-gpu="1"] .dock-wave.pla
 .notch-shoulder.right.open{transform:translate3d(calc(var(--open-w,680px)/2 * var(--notch-scale,1)),0,0);}
 .notch-shoulder.s-floating,.notch-shoulder.s-glass{opacity:0;}
 /* Cover FLIP-feel + track crossfade, transform/opacity only. */
-.cover{animation:cover-flip var(--notch-open-ms) var(--notch-ease-open),cover-in var(--notch-track-xfade-ms) var(--notch-ease-open);transition:none;}
-@keyframes cover-flip{from{transform:translate3d(-18px,-10px,0) scale(.24);}to{transform:translate3d(0,0,0) scale(1);}}
+.cover{transform-origin:top left;animation:cover-flip 340ms var(--notch-ease-open) both;transition:none;}
+@keyframes cover-flip{from{opacity:.9;transform:translate3d(96px,-34px,0) scale(.22);}60%{opacity:1;}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}
 .ambient-bg,.ambient-fallback{transition:opacity var(--notch-palette-xfade-ms) var(--notch-ease-open);animation:ambient-in var(--notch-palette-xfade-ms) var(--notch-ease-open);}
 .ly{transition:opacity var(--notch-lyric-step-ms) var(--notch-ease-open),transform var(--notch-lyric-step-ms) var(--notch-ease-open);}
 .ly-in{animation:ly-in var(--notch-lyric-step-ms) var(--notch-ease-open);}
