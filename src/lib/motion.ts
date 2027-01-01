@@ -24,7 +24,7 @@ export function useMotionOK(): boolean {
 }
 
 /** Closed-form critically-damped spring (bounce = 0, never overshoots),
- *  modelled on glass engine' dock spring: value + velocity are exact at
+ *  modelled on rustyfiles' dock spring: value + velocity are exact at
  *  any t, so retargeting mid-flight keeps the current velocity instead
  *  of restarting from zero like a CSS transition. omega 22/s settles a
  *  tab-width move in ~0.35s, matching the old 0.34s indicator glide. */

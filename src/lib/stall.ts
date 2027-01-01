@@ -1,6 +1,6 @@
 /**
  * Dev-only frame-stall tracer for the notch window (inspired by
- * glass engine' ui_stall). Imported only behind import.meta.env.DEV in
+ * rustyfiles' ui_stall). Imported only behind import.meta.env.DEV in
  * main.tsx, so release builds strip it entirely — zero runtime cost.
  */
 export function startStallTracer() {

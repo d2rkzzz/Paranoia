@@ -1,10 +1,10 @@
 //! Dock: separate floating glass category pills at the bottom edge
-//! with Dark's own categories. Sizes/mechanisms based on
-//! glass engine source actually read (MIT, gelenmedya/glass engine
+//! with Dark's own categories. Sizes/mechanisms translated from
+//! rustyfiles source actually read (MIT, gelenmedya/rustyfiles
 //! layout.rs/magnify.rs/look.rs/plan.rs; see THIRD-PARTY-NOTICES.md)
-//! and reimplemented for Tauri/React, since glass engine' dock is
+//! and reimplemented for Tauri/React, since rustyfiles' dock is
 //! native GPUI and cannot drop in. Only the notch rf-glass engine
-//! is copied glass engine code.
+//! is copied rustyfiles code.
 //! ShellGuard owns
 //! hiding/restoring the Windows taskbar; this module only places the
 //! dock window and serves its small command set (recent windows,
@@ -734,7 +734,7 @@ pub async fn dock_taskbar_pins(window: tauri::WebviewWindow) -> Vec<DockPinOut> 
 pub struct AgentOut { pub name: String, pub running: bool, pub detail: String }
 
 /// Detect known AI agent processes by exe name. Limits/usage are
-/// NOT invented: no local source exposes weekly or
+/// NOT invented: no local source exposes Claude/Codex weekly or
 /// 5h limits, so detail says unknown honestly.
 #[tauri::command]
 pub async fn dock_agents(window: tauri::WebviewWindow) -> Vec<AgentOut> {
@@ -742,7 +742,15 @@ pub async fn dock_agents(window: tauri::WebviewWindow) -> Vec<AgentOut> {
     tauri::async_runtime::spawn_blocking(agent_list).await.unwrap_or_default()
 }
 
-const AGENTS: &[(&str, &[&str])] = &[];
+const AGENTS: &[(&str, &[&str])] = &[
+    ("Claude Code", &["claude"]), ("Codex", &["codex"]),
+    ("Muse", &["muse"]), ("Grok", &["grok"]),
+    ("Antigravity", &["antigravity"]), ("OpenCode", &["opencode"]),
+    ("Cursor", &["cursor"]), ("Windsurf", &["windsurf"]),
+    ("Aider", &["aider"]), ("Gemini CLI", &["gemini"]),
+    ("Copilot", &["copilot"]), ("Ollama", &["ollama"]),
+    ("LM Studio", &["lm studio", "lmstudio"]), ("Continue", &["continue"]),
+];
 
 #[cfg(not(windows))]
 fn agent_list() -> Vec<AgentOut> { Vec::new() }
@@ -768,7 +776,8 @@ fn agent_list() -> Vec<AgentOut> {
             let _ = windows::Win32::Foundation::CloseHandle(snap);
         }
     }
-    // Window titles catch web agents with no own process name.
+    // Window titles catch web agents (Muse/Grok in a browser tab
+    // or app window) that have no own process name.
     let titles: Vec<String> = windows_state().recent.iter()
         .map(|w| format!("{} {}", w.app, w.title).to_lowercase()).collect();
     AGENTS.iter().map(|(label, keys)| {

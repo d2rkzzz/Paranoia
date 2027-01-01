@@ -132,7 +132,7 @@ export function Tools() {
     if (!animate) {
       // First paint / resize / reduced motion: snap with the transition
       // suspended, then reflow and restore, so the pill never glides in
-      // from segment 0 (motion tabs-sliding rule).
+      // from segment 0 (transitions.dev tabs-sliding rule).
       ind.style.transition = "none";
       ind.style.transform = `translate3d(${tx}px, 0, 0)`;
       ind.style.width = `${tw}px`;

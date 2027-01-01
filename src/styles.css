@@ -113,7 +113,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 1px 6px; border-radius: 6p
 .island.s-floating.open { border-radius: 26px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); }
 .island.s-glass {
   top: 8px; border-radius: 20px;
-  /* HyperGlass: the rf-glass engine (glass engine, MIT) draws the live
+  /* HyperGlass: the rf-glass engine (rustyfiles, MIT) draws the live
      screen behind the island, bent and frosted, in a composition swap
      chain behind this WebView. CSS only lays a thin dark wash over it
      so white text stays readable on a bright backdrop; the rim, bend
@@ -429,7 +429,6 @@ html[data-win="alarm"] body { background: #07060b; }
      --dur-panel so a duration tweak keeps morph and delay in sync. */
   --dur-morph: calc(var(--dur-panel) + 30ms);
   --dur-morph-delay: calc(var(--dur-morph) - 150ms);
-  --notch-open-ms: 290ms;
 }
 button, .tab, .nav, .item, .widget, .wopt, .style-opt, .chip, .check {
   transition: background 0.18s var(--ease), color 0.18s var(--ease), border-color 0.18s var(--ease),
@@ -687,30 +686,6 @@ button.about-row:hover { background: rgba(255,255,255,0.04); }
     box-shadow var(--dur-morph) var(--ease),
     opacity var(--dur-morph) var(--ease), transform var(--dur-morph) var(--ease);
   contain: layout style;
-}
-/* Open only: faster Dynamic Island morph. Closed pill, glass, cover and
-   wavebeats keep their original geometry and animations untouched. */
-.island.open {
-  transition: width var(--notch-open-ms) var(--ease), height var(--notch-open-ms) var(--ease),
-    border-radius var(--notch-open-ms) var(--ease), top var(--notch-open-ms) var(--ease),
-    box-shadow var(--notch-open-ms) var(--ease),
-    opacity var(--notch-open-ms) var(--ease), transform var(--notch-open-ms) var(--ease);
-}
-.island.open .panel {
-  transition: opacity 0.16s var(--ease) 140ms, visibility 0s 140ms, pointer-events 0s 140ms;
-}
-.island.open .panel .cover:not(.cover-spin):not(.cover-bouncy) {
-  transform-origin: top left;
-  animation: cover-open-move 340ms var(--ease) both;
-}
-@keyframes cover-open-move {
-  from { opacity: .9; transform: translate3d(96px, -34px, 0) scale(.22); }
-  60% { opacity: 1; }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .island.open, .island.open .panel { transition-duration: 0.01ms !important; transition-delay: 0s !important; }
-  .island.open .panel .cover:not(.cover-spin):not(.cover-bouncy) { animation: none; }
 }
 .island.mini:hover { transform: translateX(-50%) scale(calc(var(--notch-scale, 1) * 1.08)); }
 .pill { transition: opacity 0.16s var(--ease); }
@@ -1429,6 +1404,22 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
 }
 .island.s-classic .panel { padding-top: 0; }
 .island.s-classic .panel-inner { padding-top: 6px; }
+/* Cover FLIP overlay: starts on the pill cover's exact spot, lands on
+   the panel cover as the morph ends. Transform only; the inner img
+   keeps its own spin/bounce animation. */
+.cover-flip {
+  position: absolute; z-index: 5; pointer-events: none;
+  animation: cover-flip var(--dur-morph) var(--ease) both;
+}
+.cover-flip .cover { animation: none; }
+.cover-flip .cover.cover-spin { animation: cover-spin var(--spin-seconds, 14s) linear infinite; }
+.cover-flip .cover.cover-bouncy { animation: cover-bounce 1.6s var(--ease-spring) infinite; }
+@keyframes cover-flip {
+  from { transform: translate3d(var(--flip-x), var(--flip-y), 0) scale(var(--flip-s)); }
+  to { transform: translate3d(0, 0, 0) scale(1); }
+}
+.island.cover-flipping .panel .music-top .cover { opacity: 0; animation: none; }
+@media (prefers-reduced-motion: reduce) { .cover-flip { animation: none; } }
 /* Peek must not change the morph's timing mid-flight. */
 .island.peek {
   transition: opacity 0.14s ease-out, width var(--dur-morph) var(--ease),
@@ -2161,7 +2152,7 @@ html[data-reduce-gpu="1"] .panel-page > * > *:not(.undo-toast) {
 }
 
 
-/* ---- motion batch ----
+/* ---- transitions.dev batch (Jakub Antalik, ship-in-product license) ----
    Self-drawing checkbox, dropdown morph, error shake, toast fast exit,
    song title swap. Transform/opacity only, no layout shift;
    reduced-motion global rule + Reduce GPU below cover every piece. */
@@ -3069,7 +3060,7 @@ button:disabled, input:disabled, select:disabled { transition: opacity .18s var(
 
 /* HyperGlass inner surfaces: rf-glass draws one bent/frosted shape
    behind the whole island, so inner cards cannot each run the engine.
-   Instead they go translucent milky (glass engine tint/frost look: pale
+   Instead they go translucent milky (rustyfiles tint/frost look: pale
    wash, hairline rim, inset top light) and the real glass shows
    through them. Scoped to glass mode; classic/island stay opaque. */
 .island.s-glass {
@@ -3912,8 +3903,8 @@ html[data-reduce-gpu="1"] .awake-dur-ind { transition: none; }
 .cmd-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-reduce-gpu="1"] .cmd-row { transition: none; }
 
-/* Dock redesign (2027-01-01). Sizes based on glass engine
-   source actually read (MIT, gelenmedya/glass engine):
+/* Dock redesign (2027-01-01). Sizes translated from rustyfiles
+   source actually read (MIT, gelenmedya/rustyfiles):
    crates/rf-win/src/dock/layout.rs — middle island 72px, radius 24,
    icon rest 44, island padding 12, icon gap 10, island gap >= 8,
    bottom margin 4, side margin 12, separator 1px;
@@ -3922,7 +3913,8 @@ html[data-reduce-gpu="1"] .cmd-row { transition: none; }
    secondary 70%; plan.rs — right buttons 32, gap 4, separator
    20 tall, clock pad 8 / time 13px / date 12px, status glyph 18.
    Reimplemented in CSS for Tauri/React; only the rf-glass engine
-   in the notch is copied glass engine code. Scroll over sound changes volume by 2% a notch.
+   in the notch is copied rustyfiles code. Wisp (MIT, SumirSeth/wisp)
+   mechanism stolen: scroll over sound = volume 2% a notch.
    Separate floating category pills, real gaps, one height,
    nothing overlaps: the window is wide enough for natural widths. */
 html[data-win="dock"], html[data-win="dock"] body, html[data-win="dock"] #root { background: transparent; }

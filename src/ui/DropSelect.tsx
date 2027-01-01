@@ -3,7 +3,7 @@ import { Icon } from "./Icon";
 
 type Opt = { value: string; label: string; disabled?: boolean };
 
-/** Settings dropdown that morphs out of its own button (motion
+/** Settings dropdown that morphs out of its own button (transitions.dev
  *  menu-dropdown: origin-aware scale + fade, close faster than open).
  *  Native <select> popups cannot be animated, so the options are read
  *  from the same <option> children a select would take. */

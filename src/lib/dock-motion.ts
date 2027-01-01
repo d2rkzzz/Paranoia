@@ -1,18 +1,18 @@
 /** Pure Dock motion math (unit-tested invariants in logic tests).
- *  Magnification based on glass engine (MIT, gelenmedya/glass engine
+ *  Magnification translated from rustyfiles (MIT, gelenmedya/rustyfiles
  *  crates/rf-win/src/dock/magnify.rs + layout.rs, read 2027-01-01):
  *  icon rest 44px, gap 10px, raised-cosine bell reaching 2.5 slots
  *  (135px) each side, full-strength peak 1.55x, 160ms presence fade.
  *  Reimplemented for Tauri/React (transform only); the GPUI code
  *  itself cannot drop in. Traveling tooltip / reorder gap /
- *  magnetic snap based on motion patterns. */
+ *  magnetic snap adapted from transitions.dev patterns. */
 
 export const DOCK_ICON_REST = 44;
 export const DOCK_ICON_GAP = 10;
 export const DOCK_MAGNIFY_PEAK = 1.55;
 export const DOCK_MAGNIFY_REACH = 2.5 * (DOCK_ICON_REST + DOCK_ICON_GAP); // 135
 
-/** glass engine bell: 1 at the pointer, 0 at REACH and beyond,
+/** rustyfiles bell: 1 at the pointer, 0 at REACH and beyond,
  *  raised cosine between (zero slope at both ends, no kink). */
 export function waveScale(distance: number): number {
   const d = Math.abs(distance);

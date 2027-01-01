@@ -341,12 +341,15 @@ animations or fast pollers).
 
 ## Credits
 
-- Made by **d2rkzzz**.
+- Made by **d2rkzzz**, inspired by the notch and Dynamic Island apps on macOS, iOS and
+  Windows that proved a pill at the top of the screen is a good idea.
 - Lyrics by [LRCLIB](https://lrclib.net), a community-contributed database.
 - Weather and geocoding by [Open-Meteo](https://open-meteo.com).
 - Prayer times by [Aladhan](https://aladhan.com).
 - Currency rates by [open.er-api.com](https://open.er-api.com).
-- Glass backdrop: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- The Glass backdrop is drawn by the `rf-glass` crate from
+  [rustyfiles](https://github.com/gelenmedya/rustyfiles) (MIT), used as published;
+  see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - Built with [Tauri](https://tauri.app), React and Rust.
 - Paranoia is free. If it earns a place on your screen, you can
   [buy me a coffee](https://ko-fi.com/d2rkzzz).

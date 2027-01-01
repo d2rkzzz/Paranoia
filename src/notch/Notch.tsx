@@ -896,6 +896,37 @@ export function Notch() {
   const shownTab: Tab = dragOver ? "shelf" : tab;
   const badgePresence = usePresence(shownTab !== "calendar" && notes.length > 0 ? notes.length : null);
   const motionOK = useMotionOK();
+  // Cover FLIP: on open, an overlay copy of the cover starts exactly
+  // where the pill cover sat and glides to the panel cover's spot while
+  // the island morphs. Pill/panel themselves are untouched; the panel
+  // cover is hidden only until the overlay lands on it.
+  const islandRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
+  const [coverFlip, setCoverFlip] = useState<{ x: number; y: number; scale: number; left: number; top: number; size: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open) { setCoverFlip(null); return; }
+    if (was || !motionOK || shownTab !== "home" || !media.has || !cover || s.coverStyle === "off") return;
+    const island = islandRef.current;
+    const pillCover = island?.querySelector<HTMLElement>(".pill .pill-cover, .pill .mini-cover");
+    const panelCover = island?.querySelector<HTMLElement>(".panel .music-top .cover");
+    if (!island || !pillCover || !panelCover) return;
+    const rel = (el: HTMLElement) => {
+      let x = 0, y = 0, n: HTMLElement | null = el;
+      while (n && n !== island) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent as HTMLElement | null; }
+      return { cx: x + el.offsetWidth / 2 - island.offsetWidth / 2, cy: y + el.offsetHeight / 2, top: y };
+    };
+    const from = rel(pillCover), to = rel(panelCover);
+    setCoverFlip({
+      x: from.cx - to.cx, y: from.cy - to.cy,
+      scale: pillCover.offsetWidth / panelCover.offsetWidth,
+      left: to.cx - panelCover.offsetWidth / 2, top: to.top, size: panelCover.offsetWidth,
+    });
+    const t = window.setTimeout(() => setCoverFlip(null), 470);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   // Directional page slide: compare tab order (visible order, full order
   // for a hidden section opened explicitly). Same tab = no slide.
   const prevTabRef = useRef<Tab>(shownTab);
@@ -1020,7 +1051,7 @@ export function Notch() {
     });
   }, [pw, ph, top, scale, openScale, winScale, openW, openH]);
 
-  // HyperGlass: glass engine' rf-glass engine draws the live screen behind
+  // HyperGlass: rustyfiles' rf-glass engine draws the live screen behind
   // the island, bent and frosted. Rust tracks the pill/panel rects above
   // and eases the glass shape with the island morph. Battery motion or a
   // failed engine keeps the frosted CSS wash (glass-fallback class).
@@ -1074,7 +1105,8 @@ export function Notch() {
         data-state={open ? "open" : mini ? "mini" : "closed"}
         data-playing={media.playing ? "1" : "0"}
         data-palette={s.albumPalette && media.has && coverTint ? "1" : "0"}
-        className={`island ${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${s.minimal && shownTab === "tools" ? "minimal-tools" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${s.notchStyle === "glass" && !glassOn ? "glass-fallback" : ""} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
+        ref={islandRef}
+        className={`island ${coverFlip ? "cover-flipping " : ""}${s.minimal ? "minimal" : ""} ${s.minimal && shownTab === "home" ? "minimal-home" : ""} ${s.minimal && shownTab === "tools" ? "minimal-tools" : ""} ${!s.minimal && shownTab === "home" ? "home-open" : ""} ${s.minimal && shownTab === "home" && s.lyrics && media.has ? "minimal-home-lyrics" : ""} s-${s.notchStyle} ${s.notchStyle === "glass" && !glassOn ? "glass-fallback" : ""} ${dynOn ? "dyn-on" : ""} ${dragOver ? "drag-over" : ""} ${open ? "open" : ""} ${peek && !open ? "peek" : ""} ${mini ? "mini" : ""}`}
         style={{ width: w, height: h, "--pill-w": `${pw}px`, "--pill-h": `${ph}px`, "--notch-scale": open ? openScale : scale, "--spin-seconds": `${s.coverSpinSeconds}s`, "--pill-glow": s.pillTitleGlowIntensity / 100, ...(coverTint ? { "--cover-tint": coverTint, ...(s.albumPalette && media.has ? { "--track-accent": coverTint } : {}) } : {}), ...(dynOn && dynImg ? { backgroundImage: `linear-gradient(180deg, rgba(10,10,16,0.42), rgba(10,10,16,0.60)), url(${dynImg})`, backgroundSize: "cover", backgroundPosition: "center" } : {}) } as CSSProperties}
         onPointerMove={(e) => { if (s.spotlight && s.motion === "fluid") onSpotMove(e); }}
         onMouseDown={(e) => { if (!open && e.button === 0 && !fileCardShowing && !(ov?.snoozeTodoId || ov?.updateVersion || ov?.meetingUrl) && !(e.target as HTMLElement).closest("button")) { setOpen(true); void invoke("notch_expand").catch(() => {}); } }}
@@ -1268,6 +1300,11 @@ export function Notch() {
           )}
         </div>
 
+        {coverFlip && cover && (
+          <span className="cover-flip" aria-hidden="true" style={{ left: `calc(50% + ${coverFlip.left}px)`, top: coverFlip.top, width: coverFlip.size, height: coverFlip.size, "--flip-x": `${coverFlip.x}px`, "--flip-y": `${coverFlip.y}px`, "--flip-s": coverFlip.scale } as CSSProperties}>
+            <img className={`cover cover-${s.coverStyle} ${media.playing ? "playing" : "paused-cover"}`} src={cover} alt="" style={{ width: "100%", height: "100%" }} />
+          </span>
+        )}
         <div
           className="panel"
           aria-hidden={!open}
