@@ -11,6 +11,8 @@ ignore = [
   { id = "RUSTSEC-2026-0724", reason = "zbus Linux-only, not in Windows build" },
   { id = "RUSTSEC-2026-0740", reason = "zbus Linux-only, not in Windows build" },
   { id = "RUSTSEC-2026-0741", reason = "zvariant Linux-only, not in Windows build" },
+  { id = "RUSTSEC-2026-0751", reason = "zgvariant Linux-only, not in Windows build" },
+  { id = "RUSTSEC-2026-0752", reason = "zbus Linux-only, not in Windows build" },
 ]
 
 [licenses]
