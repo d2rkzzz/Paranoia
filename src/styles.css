@@ -429,6 +429,13 @@ html[data-win="alarm"] body { background: #07060b; }
      --dur-panel so a duration tweak keeps morph and delay in sync. */
   --dur-morph: calc(var(--dur-panel) + 30ms);
   --dur-morph-delay: calc(var(--dur-morph) - 150ms);
+  --notch-ease-open: cubic-bezier(0.22, 1, 0.36, 1);
+  --notch-ease-close: cubic-bezier(0.4, 0, 0.2, 1);
+  --notch-open-ms: 290ms; --notch-close-ms: 230ms;
+  --notch-controls-in-delay: 80ms; --notch-controls-in-ms: 160ms; --notch-controls-out-ms: 80ms;
+  --notch-track-xfade-ms: 380ms; --notch-palette-xfade-ms: 380ms;
+  --notch-lyric-step-ms: 200ms; --notch-text-out-ms: 80ms; --notch-text-in-ms: 140ms;
+  --notch-shoulder-r: 12px;
 }
 button, .tab, .nav, .item, .widget, .wopt, .style-opt, .chip, .check {
   transition: background 0.18s var(--ease), color 0.18s var(--ease), border-color 0.18s var(--ease),
@@ -681,10 +688,8 @@ button.about-row:hover { background: rgba(255,255,255,0.04); }
   /* Every property on the same clock, no overshoot easing: staggered
      durations (radius/top/transform ending before width/height) each
      landed as their own last-frame snap at the end of the morph. */
-  transition: width var(--dur-morph) var(--ease), height var(--dur-morph) var(--ease),
-    border-radius var(--dur-morph) var(--ease), top var(--dur-morph) var(--ease),
-    box-shadow var(--dur-morph) var(--ease),
-    opacity var(--dur-morph) var(--ease), transform var(--dur-morph) var(--ease);
+  transition: clip-path var(--notch-close-ms) var(--notch-ease-close),
+    opacity var(--notch-close-ms) var(--notch-ease-close);
   contain: layout style;
 }
 .island.mini:hover { transform: translateX(-50%) scale(calc(var(--notch-scale, 1) * 1.08)); }
@@ -1379,7 +1384,7 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
   width: var(--pill-w, 186px); height: var(--pill-h, 32px);
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 12px; gap: 10px;
-  transition: width var(--dur-morph) var(--ease), height var(--dur-morph) var(--ease);
+  transition: opacity var(--notch-text-out-ms) var(--notch-ease-close);
 }
 .island.mini .pill-row { justify-content: center; padding: 0; gap: 0; }
 .panel {
@@ -1406,10 +1411,7 @@ html[data-reduce-gpu="1"] .idle-bg { animation: none; }
 .island.s-classic .panel-inner { padding-top: 6px; }
 /* Peek must not change the morph's timing mid-flight. */
 .island.peek {
-  transition: opacity 0.14s ease-out, width var(--dur-morph) var(--ease),
-    height var(--dur-morph) var(--ease), border-radius var(--dur-morph) var(--ease),
-    top var(--dur-morph) var(--ease), box-shadow var(--dur-morph) var(--ease),
-    transform var(--dur-morph) var(--ease);
+  transition: opacity 0.14s ease-out, clip-path var(--notch-close-ms) var(--notch-ease-close);
 }
 
 /* ------------------------------------------------ microinteractions */
@@ -4005,3 +4007,39 @@ html[data-reduce-gpu="1"] .dock-cat, html[data-reduce-gpu="1"] .dock-panel, html
 html[data-reduce-gpu="1"] .dock-tile, html[data-reduce-gpu="1"] .dock-cat, html[data-reduce-gpu="1"] .dock-pinwrap, html[data-reduce-gpu="1"] .dock-tip, html[data-reduce-gpu="1"] .dock-note { transition: none; }
 html[data-reduce-gpu="1"] .dock-bounce, html[data-reduce-gpu="1"] .dock-wave.playing i, html[data-reduce-gpu="1"] .dock-panel { animation: none; }
 @media (prefers-reduced-motion: reduce) { .dock-tile, .dock-cat, .dock-pinwrap, .dock-tip, .dock-note { transition: none; } .dock-bounce, .dock-wave.playing i, .dock-panel { animation: none; } }
+
+/* Dynamic Island clip morph: fixed geometry, clip-path only. */
+.island{
+  clip-path: inset(0 calc((var(--open-w,680px) - var(--pill-w,186px))/2) calc(var(--open-h,402px) - var(--pill-h,32px)) calc((var(--open-w,680px) - var(--pill-w,186px))/2) round 0 0 22px 22px);
+  transition: clip-path var(--notch-close-ms) var(--notch-ease-close), opacity var(--notch-close-ms) var(--notch-ease-close);
+  pointer-events:none;
+}
+.island.open{
+  clip-path: inset(0 0 0 0 round 0 0 30px 30px);
+  transition: clip-path var(--notch-open-ms) var(--notch-ease-open), opacity var(--notch-open-ms) var(--notch-ease-open);
+}
+.island.s-floating,.island.s-glass{clip-path: inset(0 calc((var(--open-w,680px) - var(--pill-w,186px))/2) calc(var(--open-h,402px) - var(--pill-h,32px)) calc((var(--open-w,680px) - var(--pill-w,186px))/2) round 20px);}
+.island.s-floating.open,.island.s-glass.open{clip-path: inset(0 0 0 0 round 26px);}
+.island .pill{pointer-events:auto;transition:opacity var(--notch-text-in-ms) var(--notch-ease-open);}
+.island.open .pill{opacity:0;pointer-events:none;visibility:hidden;transition:opacity var(--notch-text-out-ms) var(--notch-ease-close),visibility 0s var(--notch-text-out-ms);}
+.island .panel{pointer-events:none;opacity:0;visibility:hidden;transform:translate3d(0,6px,0);transition:opacity var(--notch-controls-out-ms) var(--notch-ease-close),transform var(--notch-controls-out-ms) var(--notch-ease-close),visibility 0s var(--notch-controls-out-ms);}
+.island.open .panel{pointer-events:auto;opacity:1;visibility:visible;transform:translate3d(0,0,0);transition:opacity var(--notch-controls-in-ms) var(--notch-ease-open) var(--notch-controls-in-delay),transform var(--notch-controls-in-ms) var(--notch-ease-open) var(--notch-controls-in-delay),visibility 0s var(--notch-controls-in-delay);}
+/* Concave shoulders outside clipped shell, same clock. */
+.notch-shoulder{position:absolute;top:0;width:var(--notch-shoulder-r);height:var(--notch-shoulder-r);pointer-events:none;z-index:2;background:radial-gradient(circle at 0 100%,transparent calc(var(--notch-shoulder-r) - 1px),#000 var(--notch-shoulder-r));transition:transform var(--notch-close-ms) var(--notch-ease-close),opacity var(--notch-close-ms) var(--notch-ease-close);}
+.notch-shoulder.left{left:50%;transform:translate3d(calc(-1 * var(--pill-w,186px)/2 * var(--notch-scale,1) - var(--notch-shoulder-r)),0,0) scaleX(-1);}
+.notch-shoulder.right{left:50%;transform:translate3d(calc(var(--pill-w,186px)/2 * var(--notch-scale,1)),0,0);}
+.notch-shoulder.open{transition:transform var(--notch-open-ms) var(--notch-ease-open),opacity var(--notch-open-ms) var(--notch-ease-open);}
+.notch-shoulder.left.open{transform:translate3d(calc(-1 * var(--open-w,680px)/2 * var(--notch-scale,1) - var(--notch-shoulder-r)),0,0) scaleX(-1);}
+.notch-shoulder.right.open{transform:translate3d(calc(var(--open-w,680px)/2 * var(--notch-scale,1)),0,0);}
+.notch-shoulder.s-floating,.notch-shoulder.s-glass{opacity:0;}
+/* Cover FLIP-feel + track crossfade, transform/opacity only. */
+.cover{animation:cover-flip var(--notch-open-ms) var(--notch-ease-open),cover-in var(--notch-track-xfade-ms) var(--notch-ease-open);transition:none;}
+@keyframes cover-flip{from{transform:translate3d(-18px,-10px,0) scale(.24);}to{transform:translate3d(0,0,0) scale(1);}}
+.ambient-bg,.ambient-fallback{transition:opacity var(--notch-palette-xfade-ms) var(--notch-ease-open);animation:ambient-in var(--notch-palette-xfade-ms) var(--notch-ease-open);}
+.ly{transition:opacity var(--notch-lyric-step-ms) var(--notch-ease-open),transform var(--notch-lyric-step-ms) var(--notch-ease-open);}
+.ly-in{animation:ly-in var(--notch-lyric-step-ms) var(--notch-ease-open);}
+.pill-lyric{overflow:hidden;animation:ly-in var(--notch-text-in-ms) var(--notch-ease-open) var(--notch-text-out-ms) both;}
+.island[data-state="open"] .bars i,.island[data-playing="0"] .bars i{animation-play-state:paused !important;}
+html[data-reduce-gpu="1"] .island,html[data-reduce-gpu="1"] .notch-shoulder,html[data-reduce-gpu="1"] .island .panel,html[data-reduce-gpu="1"] .island .pill{transition:opacity 1ms linear !important;}
+html[data-reduce-gpu="1"] .bars i{animation:none !important;}
+@media (prefers-reduced-motion: reduce){.island,.notch-shoulder,.island .panel,.island .pill{transition-duration:0.01ms !important;transition-delay:0s !important;}}
